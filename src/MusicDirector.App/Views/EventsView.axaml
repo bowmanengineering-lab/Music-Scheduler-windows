@@ -49,7 +49,7 @@
     <Border Classes="card">
       <StackPanel Spacing="6">
         <TextBlock Classes="muted" Text="{Binding CountLabel}" />
-        <DataGrid ItemsSource="{Binding Events}" AutoGenerateColumns="False" MaxHeight="640">
+        <DataGrid x:Name="Grid" ItemsSource="{Binding Events}" AutoGenerateColumns="False" MaxHeight="640">
           <DataGrid.Columns>
             <DataGridTextColumn Header="ID" Binding="{Binding Event.EventId}" Width="90" FontFamily="Consolas" FontWeight="Bold" />
             <DataGridTemplateColumn Header="Type" Width="100">

@@ -55,7 +55,7 @@
     <TextBlock Classes="label" Text="MUSIC CATEGORIES" />
     <Border Classes="card">
       <StackPanel>
-        <DataGrid ItemsSource="{Binding MusicCats}" AutoGenerateColumns="False" MaxHeight="520">
+        <DataGrid x:Name="MusicGrid" ItemsSource="{Binding MusicCats}" AutoGenerateColumns="False" MaxHeight="520">
           <DataGrid.Columns>
             <DataGridTemplateColumn Header="Code" Width="76">
               <DataGridTemplateColumn.CellTemplate><DataTemplate>
@@ -87,7 +87,7 @@
     </StackPanel>
     <Border Classes="card">
       <StackPanel>
-        <DataGrid ItemsSource="{Binding NonMusicCats}" AutoGenerateColumns="False" MaxHeight="400">
+        <DataGrid x:Name="NonMusicGrid" ItemsSource="{Binding NonMusicCats}" AutoGenerateColumns="False" MaxHeight="400">
           <DataGrid.Columns>
             <DataGridTemplateColumn Header="Code" Width="76">
               <DataGridTemplateColumn.CellTemplate><DataTemplate>

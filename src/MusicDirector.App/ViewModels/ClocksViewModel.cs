@@ -207,16 +207,16 @@ public sealed partial class ClocksViewModel : ViewModelBase
 
     public Category? CategoryById(string id) => _categories.FirstOrDefault(c => c.Id == id);
 
-    public override Task OnActivatedAsync() => RunAsync(() => Load(keepSelection: true));
+    public override Task OnActivatedAsync() => RunAsync(() => LoadAsync(keepSelection: true));
 
-    private void Load(bool keepSelection)
+    /// <summary>Fetch off the UI thread, then apply on it. Callers await this, so the lists are
+    /// up to date on the next line (a posted OnUi update would not be).</summary>
+    private async Task LoadAsync(bool keepSelection)
     {
         var t = _main.Tenant;
-        var clocks = _main.State.Clocks.ListClocks(t);
-        var cats = _main.State.Library.ListCategories(t);
-        var stats = _main.State.Library.CategoryStats(t);
-        var breaks = _main.State.Library.ListEvents(t, "spot_break", activeOnly: true);
-        OnUi(() =>
+        var (clocks, cats, stats, breaks) = await Task.Run(() => (
+            _main.State.Clocks.ListClocks(t), _main.State.Library.ListCategories(t), _main.State.Library.CategoryStats(t),
+            _main.State.Library.ListEvents(t, "spot_break", activeOnly: true)));
         {
             _categories = cats; _stats = stats;
             foreach (var e in breaks) _eventCache[e.EventId] = e;
@@ -236,7 +236,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
                 else if (!IsDirty) Apply(fresh);
                 else Selected = fresh;
             }
-        });
+        }
     }
 
     private void Apply(Clock c)
@@ -433,8 +433,9 @@ public sealed partial class ClocksViewModel : ViewModelBase
         {
             var clock = await Task.Run(() => _main.State.Clocks.CreateClock(_main.Tenant, NewName.Trim(), NewDescription));
             ShowNew = false;
-            await Task.Run(() => Load(keepSelection: false));
-            Apply(Clocks.First(c => c.Clock.Id == clock.Id).Clock);
+            await LoadAsync(keepSelection: false);
+            var created = Clocks.FirstOrDefault(c => c.Clock.Id == clock.Id)?.Clock ?? clock;
+            Apply(created);
         }
         catch (Exception e) { await Dialogs.AlertAsync("Could not create clock: " + e.Message); }
     }
@@ -448,7 +449,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
             var id = Selected.Id; var name = ClockName.Trim();
             await Task.Run(() => _main.State.Clocks.UpdateClock(_main.Tenant, id, new ClockService.ClockUpdate { Name = name }));
             Selected.Name = name;
-            await Task.Run(() => Load(keepSelection: true));
+            await LoadAsync(keepSelection: true);
         }
         catch (Exception e) { await Dialogs.AlertAsync("Could not rename clock: " + e.Message); }
     }
@@ -463,7 +464,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
             var id = Selected.Id;
             await Task.Run(() => _main.State.Clocks.DeleteClock(_main.Tenant, id));
             Selected = null; Positions.Clear(); PositionsDirty = false; RulesDirty = false;
-            await Task.Run(() => Load(keepSelection: false));
+            await LoadAsync(keepSelection: false);
         }
         catch (Exception e) { await Dialogs.AlertAsync("Delete failed: " + e.Message); }
     }
@@ -508,7 +509,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
         {
             await Task.Run(() => _main.State.Clocks.UpdateClock(_main.Tenant, id, new ClockService.ClockUpdate { Positions = list }));
             PositionsDirty = false;
-            await Task.Run(() => Load(keepSelection: true));
+            await LoadAsync(keepSelection: true);
             if (Selected is not null && !RulesDirty) Apply(Selected);
             else if (Selected is not null) { _applying = true; Positions.Clear(); foreach (var p in Selected.Positions.OrderBy(p => p.OrderIndex)) Positions.Add(new PositionVm(this, p)); foreach (var p in Positions) ResolveEvent(p); _applying = false; Recompute(); }
         }
@@ -555,7 +556,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
             var id = Selected.Id;
             await Task.Run(() => _main.State.Clocks.UpdateClock(_main.Tenant, id, new ClockService.ClockUpdate { CategoryRules = obj }));
             RulesDirty = false;
-            await Task.Run(() => Load(keepSelection: true));
+            await LoadAsync(keepSelection: true);
             if (Selected is not null && !PositionsDirty) Apply(Selected);
         }
         catch (Exception e) { SaveError = e.Message.Length > 0 ? e.Message : "Save failed."; }

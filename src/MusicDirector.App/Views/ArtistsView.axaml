@@ -27,7 +27,7 @@
     <Border Classes="card">
       <StackPanel Spacing="8">
         <TextBox Text="{Binding Search}" Watermark="Search artists…" MaxWidth="300" HorizontalAlignment="Left" />
-        <DataGrid ItemsSource="{Binding Artists}" AutoGenerateColumns="False" MaxHeight="640">
+        <DataGrid x:Name="Grid" ItemsSource="{Binding Artists}" AutoGenerateColumns="False" MaxHeight="640">
           <DataGrid.Columns>
             <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" />
             <DataGridTemplateColumn Header="Aliases" Width="2*">

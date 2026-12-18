@@ -120,16 +120,5 @@
       </StackPanel>
     </Border>
 
-    <!-- Audio bar -->
-    <Border Classes="card" Padding="10,6" IsVisible="{Binding IsPlaying, Source={x:Static vm:LibraryViewModel.PlayerInstance}}">
-      <DockPanel>
-        <Button DockPanel.Dock="Right" Classes="xs" Content="✕" Click="OnStopAudio" />
-        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-          <TextBlock Text="▶" Foreground="{DynamicResource MdAccent}" />
-          <TextBlock Text="{Binding NowPlayingLabel, Source={x:Static vm:LibraryViewModel.PlayerInstance}}" FontSize="12" />
-          <TextBlock Text="{Binding PositionText, Source={x:Static vm:LibraryViewModel.PlayerInstance}}" Classes="mono" />
-        </StackPanel>
-      </DockPanel>
-    </Border>
   </StackPanel>
 </UserControl>

@@ -66,8 +66,34 @@ public static class Smoke
                 await vm.Navigate(page, param);
                 await Task.Delay(400);
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                if (vm.Current is ClocksViewModel cvm && cvm.Clocks.Count > 0) { await cvm.SelectClockCommand.ExecuteAsync(cvm.Clocks[0]); await Task.Delay(300); }
-                if (vm.Current is LibraryViewModel) await Task.Delay(400);
+                if (vm.Current is ClocksViewModel cvm)
+                {
+                    // create a clock, check it is selected and listed, then delete it again
+                    var n0 = cvm.Clocks.Count;
+                    await cvm.NewClockCommand.ExecuteAsync(null);
+                    cvm.NewName = "Smoke Clock"; cvm.NewDescription = "created by --smoke";
+                    await cvm.CreateClockCommand.ExecuteAsync(null);
+                    var okCreate = cvm.Selected?.Name == "Smoke Clock" && cvm.Clocks.Count == n0 + 1 && cvm.Clocks.Any(c => c.IsSelected && c.Name == "Smoke Clock");
+                    report.AppendLine($"    clock create: {(okCreate ? "ok" : "FAILED")} (selected={cvm.Selected?.Name}, count {n0}->{cvm.Clocks.Count})");
+                    if (!okCreate) failures++;
+                    if (cvm.Selected?.Name == "Smoke Clock") { state.Clocks.DeleteClock(t, cvm.Selected.Id); await cvm.OnActivatedAsync(); }
+                    if (cvm.Clocks.Count > 0) { await cvm.SelectClockCommand.ExecuteAsync(cvm.Clocks[0]); await Task.Delay(300); }
+                }
+                if (vm.Current is LibraryViewModel)
+                {
+                    await Task.Delay(400);
+                    // load a fixture into the player so the transport bar shows in library.png
+                    var wavDir = Environment.GetEnvironmentVariable("MD_SMOKE_WAVS");
+                    var wav = wavDir is { Length: > 0 } && Directory.Exists(wavDir) ? Directory.EnumerateFiles(wavDir, "*.wav").FirstOrDefault() : null;
+                    if (wav is not null)
+                    {
+                        var started = AudioPlayer.Instance.Play(wav, "smoke", "Smoke test — " + Path.GetFileName(wav));
+                        await Task.Delay(300);
+                        AudioPlayer.Instance.Pause();
+                        report.AppendLine($"    player: started={started} hasTrack={AudioPlayer.Instance.HasTrack} paused={AudioPlayer.Instance.IsPaused} err={AudioPlayer.Instance.Error}");
+                        if (!started || !AudioPlayer.Instance.HasTrack) failures++;
+                    }
+                }
                 if (vm.Current is CategoriesViewModel catVm) { catVm.NewMusicCommand.Execute(null); await Task.Delay(200); }
                 if (vm.Current is ImportViewModel ivm && Environment.GetEnvironmentVariable("MD_SMOKE_WAVS") is { Length: > 0 } wavs && Directory.Exists(wavs))
                 {
@@ -77,6 +103,7 @@ public static class Smoke
                 }
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 Save(window, Path.Combine(outDir, $"{name}.png"));
+                if (vm.Current is LibraryViewModel) AudioPlayer.Instance.Stop();
                 var err = (vm.Current as ViewModelBase)?.Error;
                 var newLines = sink.Lines.Skip(before).ToList();
                 report.AppendLine($"{name}: ok{(err is null ? "" : $" (page error: {err})")} bindingWarnings={newLines.Count}");

@@ -32,6 +32,13 @@ public sealed partial class AudioPlayer : ObservableObject, IDisposable
         _timer.Tick += (_, _) => Tick();
     }
 
+    /// <summary>A file is loaded (playing or paused); the transport bar shows while this is true.</summary>
+    public bool HasTrack => NowPlayingId is not null;
+    public bool IsPaused => HasTrack && !IsPlaying;
+    public string PlayPauseGlyph => IsPlaying ? "⏸" : "▶";
+    partial void OnNowPlayingIdChanged(string? value) { OnPropertyChanged(nameof(HasTrack)); OnPropertyChanged(nameof(IsPaused)); }
+    partial void OnIsPlayingChanged(bool value) { OnPropertyChanged(nameof(IsPaused)); OnPropertyChanged(nameof(PlayPauseGlyph)); }
+
     public string PositionText => $"{Fmt(PositionSeconds)} / {Fmt(DurationSeconds)}";
     private static string Fmt(double s) => s < 0 || double.IsNaN(s) ? "0:00" : $"{(int)s / 60}:{(int)s % 60:00}";
     partial void OnPositionSecondsChanged(double value) => OnPropertyChanged(nameof(PositionText));
@@ -79,11 +86,12 @@ public sealed partial class AudioPlayer : ObservableObject, IDisposable
         if (IsPlaying && NowPlayingId == id) Stop(); else Play(filePath, id, label, startSeconds, stopAtSeconds);
     }
 
+    /// <summary>Toggle pause; the file stays loaded so the bar keeps showing.</summary>
     public void Pause()
     {
         if (_out is null) return;
-        if (_out.PlaybackState == PlaybackState.Playing) { _out.Pause(); IsPlaying = false; }
-        else if (_out.PlaybackState == PlaybackState.Paused) { _out.Play(); IsPlaying = true; }
+        if (_out.PlaybackState == PlaybackState.Playing) { _out.Pause(); _timer.Stop(); IsPlaying = false; }
+        else if (_out.PlaybackState == PlaybackState.Paused) { _out.Play(); _timer.Start(); IsPlaying = true; }
     }
 
     public void Seek(double seconds)

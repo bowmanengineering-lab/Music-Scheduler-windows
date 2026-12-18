@@ -32,6 +32,7 @@
           <TextBlock Text="/" VerticalAlignment="Center" />
           <Button Classes="sm" Content="browse folder" Command="{Binding BrowseFolderCommand}" />
         </StackPanel>
+        <Button Classes="sm primary" Content="Import a folder…" Command="{Binding ImportFolderCommand}" HorizontalAlignment="Center" ToolTip.Tip="Pick a folder and import every WAV in it (and its subfolders) straight away" />
         <TextBlock Classes="muted" Text="Reads CART and SCOT chunks automatically" HorizontalAlignment="Center" />
       </StackPanel>
     </Border>

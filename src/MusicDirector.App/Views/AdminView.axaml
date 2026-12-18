@@ -32,7 +32,7 @@
       </StackPanel>
     </Border>
     <Border Classes="card">
-      <DataGrid ItemsSource="{Binding Stations}" AutoGenerateColumns="False">
+      <DataGrid x:Name="StationsGrid" ItemsSource="{Binding Stations}" AutoGenerateColumns="False">
         <DataGrid.Columns>
           <DataGridTextColumn Header="Name" Binding="{Binding Station.Name}" Width="2*" />
           <DataGridTextColumn Header="Code" Binding="{Binding Station.ShortCode}" Width="80" />
@@ -72,7 +72,7 @@
       </StackPanel>
     </Border>
     <Border Classes="card">
-      <DataGrid ItemsSource="{Binding Groups}" AutoGenerateColumns="False">
+      <DataGrid x:Name="GroupsGrid" ItemsSource="{Binding Groups}" AutoGenerateColumns="False">
         <DataGrid.Columns>
           <DataGridTextColumn Header="Name" Binding="{Binding Group.Name}" Width="2*" />
           <DataGridTextColumn Header="Code" Binding="{Binding Group.ShortCode}" Width="90" />

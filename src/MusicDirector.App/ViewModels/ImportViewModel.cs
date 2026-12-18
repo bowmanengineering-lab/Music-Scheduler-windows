@@ -188,6 +188,23 @@ public sealed partial class ImportViewModel : ViewModelBase
         await AddFolder(folder);
     }
 
+    /// <summary>Pick a folder and import everything in it (all WAVs, recursively) in one step.</summary>
+    [RelayCommand]
+    private async Task ImportFolder()
+    {
+        var folder = await Dialogs.PickFolderAsync("Select a folder to import (all WAV files in it and its subfolders)", _main.State.Settings.MusicFolder);
+        if (folder is null) return;
+        var before = Rows.ToHashSet();
+        await AddFolder(folder);
+        var added = Rows.Where(r => !before.Contains(r)).ToList();
+        if (added.Count == 0) { Error = "No WAV files were found in that folder."; return; }
+        var errors = added.Count(r => r.HasError);
+        var ok = await Dialogs.ConfirmAsync($"Import {added.Count} file{(added.Count == 1 ? "" : "s")} from\n{folder}\n\n{(errors > 0 ? $"{errors} could not be fully read (they import with what was found). " : "")}Songs without a category go to \"??\" inactive; you can set categories on the review list first instead.",
+            "Import folder", "Import now", "Review first");
+        if (!ok) return;
+        await ImportRows(added);
+    }
+
     public async Task AddFolder(string folder)
     {
         var root = Path.GetFileName(folder.TrimEnd('/', '\\'));
