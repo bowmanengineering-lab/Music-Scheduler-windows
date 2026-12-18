@@ -55,7 +55,7 @@ public static class Smoke
         var firstLog = state.Schedule.ListLogs(t).FirstOrDefault();
         var pages = new List<(string Name, string Page, object? Param)>
         {
-            ("dashboard", "dashboard", null), ("schedule", "schedule", null), ("log", "log", firstLog is null ? null : new LogEditViewModel.OpenRequest(firstLog.Id)),
+            ("schedule", "schedule", null), ("log", "log", firstLog is null ? null : new LogEditViewModel.OpenRequest(firstLog.Id)),
             ("grid", "grid", null), ("library", "library", null), ("clocks", "clocks", null), ("events", "events", null), ("rules", "rules", null),
             ("categories", "categories", null), ("artists", "artists", null), ("import", "import", null), ("ai", "ai", null), ("intros", "intros", null),
             ("settings", "settings", null), ("admin", "admin", null),
@@ -139,7 +139,7 @@ public static class Smoke
                     // open the candidates panel for a filled slot and load one candidate's map (song + artist plays)
                     await lvm.Pick(firstEntry);
                     var cand = lvm.Candidates.FirstOrDefault();
-                    if (cand is not null) await lvm.LoadCandidateMap(cand);
+                    if (cand is not null) await lvm.ShowCandidateMap(cand, pinned: true);
                     await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                     var okCand = lvm.PanelOpen && lvm.Candidates.Count > 0 && cand?.MapPlays is not null && cand.MapArtistPlays is not null;
                     report.AppendLine($"    candidates: {(okCand ? "ok" : "FAILED")} count={lvm.Candidates.Count} mapPlays={cand?.MapPlays?.Count} artistPlays={cand?.MapArtistPlays?.Count}");

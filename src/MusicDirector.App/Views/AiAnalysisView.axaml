@@ -30,7 +30,7 @@
     <!-- SETUP -->
     <Border Classes="card" IsVisible="{Binding IsSetup}" MaxWidth="900" HorizontalAlignment="Left">
       <StackPanel Spacing="10">
-        <TextBlock Classes="muted" TextWrapping="Wrap" Text="Claude AI analyzes each song's title &amp; artist and suggests the best matching category. Requires an Anthropic API key in Settings → AI Assistant." />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="The AI analyzer reads each song's title &amp; artist and suggests the best matching category. Requires an Anthropic API key in Settings → AI Assistant." />
         <TextBlock Classes="label" Text="Scope" />
         <StackPanel Spacing="2">
           <RadioButton Content="{Binding AllUncatLabel}" IsChecked="{Binding ScopeIsAll}" GroupName="scope" />

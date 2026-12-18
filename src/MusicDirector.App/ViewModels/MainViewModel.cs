@@ -30,7 +30,7 @@ public sealed partial class MainViewModel : ObservableObject
             RefreshStations();
             if (Current is not null) _ = Current.OnActivatedAsync();
         };
-        _ = Navigate("dashboard");
+        _ = Navigate("schedule");
     }
 
     public void RefreshStations()
@@ -56,7 +56,6 @@ public sealed partial class MainViewModel : ObservableObject
         _ = Navigate(page);
     }
 
-    public bool IsDashboard => Page == "dashboard";
     public bool IsSchedule => Page == "schedule";
     public bool IsLog => Page == "log";
     public bool IsGrid => Page == "grid";
@@ -74,7 +73,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnPageChanged(string value)
     {
-        foreach (var p in new[] { nameof(IsDashboard), nameof(IsSchedule), nameof(IsLog), nameof(IsGrid), nameof(IsLibrary), nameof(IsClocks), nameof(IsEvents), nameof(IsRules), nameof(IsCategories), nameof(IsArtists), nameof(IsImport), nameof(IsAi), nameof(IsIntros), nameof(IsSettings), nameof(IsAdmin) })
+        foreach (var p in new[] { nameof(IsSchedule), nameof(IsLog), nameof(IsGrid), nameof(IsLibrary), nameof(IsClocks), nameof(IsEvents), nameof(IsRules), nameof(IsCategories), nameof(IsArtists), nameof(IsImport), nameof(IsAi), nameof(IsIntros), nameof(IsSettings), nameof(IsAdmin) })
             OnPropertyChanged(p);
     }
 
@@ -101,7 +100,6 @@ public sealed partial class MainViewModel : ObservableObject
 
     private ViewModelBase Create(string page, object? parameter) => page switch
     {
-        "dashboard" => new DashboardViewModel(this),
         "schedule" => new ScheduleViewModel(this),
         "log" => new LogEditViewModel(this, parameter as LogEditViewModel.OpenRequest),
         "grid" => new WeekGridViewModel(this),
@@ -116,7 +114,7 @@ public sealed partial class MainViewModel : ObservableObject
         "intros" => new DetectIntrosViewModel(this),
         "settings" => new SettingsViewModel(this),
         "admin" => new AdminViewModel(this),
-        _ => new DashboardViewModel(this),
+        _ => new ScheduleViewModel(this),
     };
 
     public bool CanClose() => Current?.CanDeactivate() ?? true;

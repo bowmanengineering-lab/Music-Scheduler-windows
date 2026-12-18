@@ -142,14 +142,6 @@
               </StackPanel>
             </DockPanel>
             <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,1,0,0" />
-            <!-- bubble map -->
-            <Border DockPanel.Dock="Bottom" Padding="10" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,1,0,0" IsVisible="{Binding ShowBubble}">
-              <StackPanel Spacing="4">
-                <DockPanel><Button DockPanel.Dock="Right" Classes="xs" Content="✕" Command="{Binding HideBubbleCommand}" /><TextBlock Text="{Binding BubbleTitle}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" /></DockPanel>
-                <ctl:BubbleMapControl Plays="{Binding BubblePlays}" ArtistPlays="{Binding BubbleArtistPlays}" />
-                <Button Classes="sm primary" Content="Assign this song" Command="{Binding AssignSelectedCandidateCommand}" IsVisible="{Binding HasCandidateSelected}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-              </StackPanel>
-            </Border>
             <ScrollViewer Padding="10">
               <StackPanel Spacing="6">
                 <!-- Candidates tab -->
@@ -157,19 +149,11 @@
                   <TextBlock Classes="label" Text="{Binding CandidatesHeading}" />
                   <TextBlock Classes="muted" Text="Right-click a row and choose Replace (or Pick on an empty slot) to see candidates." IsVisible="{Binding !HasSelectedEntry}" TextWrapping="Wrap" />
                   <TextBlock Classes="muted" Text="Loading…" IsVisible="{Binding LoadingCandidates}" />
-                  <TextBlock Classes="muted" Text="Hover or click a candidate for its map (● this song, ○ same artist); double-click to assign." IsVisible="{Binding Candidates.Count}" TextWrapping="Wrap" />
-                  <ItemsControl ItemsSource="{Binding Candidates}">
+                  <TextBlock Classes="muted" Text="Hover a candidate to see its schedule map over the log; click to keep it open; double-click to assign." IsVisible="{Binding Candidates.Count}" TextWrapping="Wrap" />
+                  <ItemsControl ItemsSource="{Binding Candidates}" PointerExited="OnCandidatesLeft">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:CandidateRow">
-                        <Border Classes="cand" Classes.selected="{Binding Selected}" BorderBrush="{Binding BorderColor, Converter={StaticResource HexBrush}}" PointerPressed="OnCandidatePressed" DoubleTapped="OnCandidateTapped" PointerEntered="OnCandidateEntered" ToolTip.ShowDelay="350" ToolTip.Placement="Left">
-                          <ToolTip.Tip>
-                            <StackPanel Spacing="4" MaxWidth="420">
-                              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" />
-                              <TextBlock Text="{Binding Artist}" Classes="muted" />
-                              <ctl:BubbleMapControl Plays="{Binding MapPlays}" ArtistPlays="{Binding MapArtistPlays}" />
-                              <TextBlock Text="{Binding ViolationText}" Classes="danger" IsVisible="{Binding FailsHard}" TextWrapping="Wrap" />
-                            </StackPanel>
-                          </ToolTip.Tip>
+                        <Border Classes="cand" Classes.selected="{Binding Selected}" BorderBrush="{Binding BorderColor, Converter={StaticResource HexBrush}}" PointerPressed="OnCandidatePressed" DoubleTapped="OnCandidateTapped" PointerEntered="OnCandidateEntered">
                           <StackPanel>
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -234,6 +218,7 @@
             </ScrollViewer>
           </DockPanel>
         </Border>
+        <Panel>
         <Border Classes="card" Padding="0">
           <DataGrid x:Name="Grid" ItemsSource="{Binding Entries}" AutoGenerateColumns="False" CanUserSortColumns="False" SelectionMode="Single" HorizontalScrollBarVisibility="Auto">
             <DataGrid.Styles>
@@ -284,6 +269,26 @@
             </DataGrid.Columns>
           </DataGrid>
         </Border>
+        <!-- Schedule map: large, centred over the log -->
+        <Border IsVisible="{Binding ShowBubble}" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="900" Padding="22" CornerRadius="10"
+                Background="#F21B1D22" BorderBrush="{DynamicResource MdAccent}" BorderThickness="1" BoxShadow="0 8 32 0 #80000000">
+          <StackPanel Spacing="10">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Classes="sm" Content="✕" Command="{Binding HideBubbleCommand}" ToolTip.Tip="Close (Esc)" />
+              <StackPanel>
+                <TextBlock Text="{Binding BubbleTitle}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding BubbleArtist}" Classes="muted" FontSize="13" />
+              </StackPanel>
+            </DockPanel>
+            <ctl:BubbleMapControl Plays="{Binding BubblePlays}" ArtistPlays="{Binding BubbleArtistPlays}" Scale="1.9" />
+            <TextBlock Text="{Binding BubbleNote}" Classes="danger" TextWrapping="Wrap" IsVisible="{Binding BubbleNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="primary" Content="Assign this song" Command="{Binding AssignSelectedCandidateCommand}" IsVisible="{Binding HasCandidateSelected}" />
+              <TextBlock Classes="muted" Text="Hover other candidates to compare; click one to keep its map open." VerticalAlignment="Center" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        </Panel>
 
         <!-- Fill panel -->
       </DockPanel>

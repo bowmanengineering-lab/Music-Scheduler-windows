@@ -32,10 +32,7 @@
           </StackPanel>
         </DockPanel>
         <StackPanel Orientation="Horizontal" Spacing="2">
-          <Button Classes="nav" Classes.active="{Binding IsDashboard}" Content="Dashboard" Command="{Binding NavigateToCommand}" CommandParameter="dashboard" />
-          <Rectangle Width="1" Height="20" Fill="{DynamicResource MdBorder}" Margin="6,0" />
           <Button Classes="nav" Classes.active="{Binding IsSchedule}" Content="Schedule" Command="{Binding NavigateToCommand}" CommandParameter="schedule" />
-          <Button Classes="nav" Classes.active="{Binding IsLog}" Content="Edit Log" Command="{Binding NavigateToCommand}" CommandParameter="log" />
           <Button Classes="nav" Classes.active="{Binding IsGrid}" Content="Log Grid" Command="{Binding NavigateToCommand}" CommandParameter="grid" />
           <Rectangle Width="1" Height="20" Fill="{DynamicResource MdBorder}" Margin="6,0" />
           <Button Classes="nav" Classes.active="{Binding IsLibrary}" Content="Songs" Command="{Binding NavigateToCommand}" CommandParameter="library" />

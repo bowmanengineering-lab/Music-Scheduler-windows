@@ -151,6 +151,9 @@ public sealed partial class LogEditViewModel : ViewModelBase
     [ObservableProperty] private bool _showUnscheduled;
     [ObservableProperty] private IReadOnlyList<BubblePlay>? _bubblePlays;
     [ObservableProperty] private IReadOnlyList<BubblePlay>? _bubbleArtistPlays;
+    [ObservableProperty] private string _bubbleArtist = "";
+    [ObservableProperty] private string _bubbleNote = "";
+    private bool _bubblePinned;
     [ObservableProperty] private string _bubbleTitle = "";
     [ObservableProperty] private bool _showBubble;
     private List<Song> _libraryAll = new();
@@ -175,7 +178,7 @@ public sealed partial class LogEditViewModel : ViewModelBase
 
     partial void OnLogChanged(ScheduleService.LogView? value) { OnPropertyChanged(nameof(HasLog)); OnPropertyChanged(nameof(LogDate)); OnPropertyChanged(nameof(LogStation)); }
     partial void OnSelectedEntryChanged(EntryRow? value) { foreach (var e in Entries) e.Selected = e == value; OnPropertyChanged(nameof(CandidatesHeading)); OnPropertyChanged(nameof(HasSelectedEntry)); OnPropertyChanged(nameof(NoCandidates)); }
-    partial void OnSelectedCandidateChanged(CandidateRow? value) { foreach (var c in Candidates) c.Selected = c == value; OnPropertyChanged(nameof(HasCandidateSelected)); if (value is not null) _ = LoadBubble(value.Song); }
+    partial void OnSelectedCandidateChanged(CandidateRow? value) { foreach (var c in Candidates) c.Selected = c == value; OnPropertyChanged(nameof(HasCandidateSelected)); if (value is not null) _ = ShowCandidateMap(value, pinned: true); }
     partial void OnLoadingCandidatesChanged(bool value) => OnPropertyChanged(nameof(NoCandidates));
     partial void OnLibrarySearchChanged(string value) => ApplyLibrary();
     partial void OnLibraryCategoryChanged(CategoryChoice? value) { OnPropertyChanged(nameof(ShowLibraryCat)); _ = LoadLibrary(); }
@@ -334,8 +337,8 @@ public sealed partial class LogEditViewModel : ViewModelBase
     private void CloseLog()
     {
         TransitionPlayer.Instance.Stop();
-        Log = null; Entries.Clear(); SelectedEntry = null; Candidates.Clear(); ShowBubble = false; ShowUnscheduled = false; Error = null; PanelOpen = false;
-        _ = OnActivatedAsync();
+        Log = null; Entries.Clear(); SelectedEntry = null; Candidates.Clear(); ShowBubble = false; _bubblePinned = false; ShowUnscheduled = false; Error = null; PanelOpen = false;
+        _ = _main.Navigate("schedule");   // the Schedule page lists the logs
     }
 
     [RelayCommand] private void ClearSelection() { SelectedEntry = null; PanelOpen = false; }
@@ -463,15 +466,36 @@ public sealed partial class LogEditViewModel : ViewModelBase
 
     // ── Bubble map ────────────────────────────────────────────────────────────
 
-    /// <summary>Load the schedule map for an entry's song; the view shows it in a flyout by the row.</summary>
-    public Task ShowEntryBubble(EntryRow row) => row.HasSong ? LoadBubble(row.Entry.Song!, panel: false) : Task.CompletedTask;
-
-    private async Task LoadBubble(Song song, bool panel = true)
+    /// <summary>The 📅 button on a row: show that song's map in the large overlay, kept open until closed.</summary>
+    public Task ShowEntryBubble(EntryRow row)
     {
-        BubbleTitle = song.Title; ShowBubble = panel; BubblePlays = null; BubbleArtistPlays = null;
+        if (!row.HasSong) return Task.CompletedTask;
+        _bubblePinned = true; SelectedCandidate = null;
+        BubbleArtist = row.Artist; BubbleNote = "";
+        return LoadBubble(row.Entry.Song!);
+    }
+
+    private async Task LoadBubble(Song song)
+    {
+        BubbleTitle = song.Title; ShowBubble = true; BubblePlays = null; BubbleArtistPlays = null;
         var (plays, artist) = await LoadMaps(song);
+        if (BubbleTitle != song.Title) return;   // the pointer moved on
         BubblePlays = plays; BubbleArtistPlays = artist;
     }
+
+    /// <summary>Hovering (pinned false) or clicking (pinned true) a candidate shows its map over the log.</summary>
+    public async Task ShowCandidateMap(CandidateRow c, bool pinned)
+    {
+        if (!pinned && _bubblePinned) return;    // a pinned map stays until closed
+        _bubblePinned = pinned;
+        BubbleTitle = c.Title; BubbleArtist = c.Artist; BubbleNote = c.FailsHard ? "Fails hard rules: " + c.ViolationText : c.ViolationText.Length > 0 ? "Soft: " + c.ViolationText : "";
+        ShowBubble = true;
+        await LoadCandidateMap(c);
+        if (BubbleTitle == c.Title) { BubblePlays = c.MapPlays; BubbleArtistPlays = c.MapArtistPlays; }
+    }
+
+    /// <summary>The pointer left the candidate list: an unpinned map goes away.</summary>
+    public void CandidatesLeft() { if (!_bubblePinned) ShowBubble = false; }
 
     /// <summary>(this song's plays, the artist's other plays) as map points; empty lists on error.</summary>
     private async Task<(IReadOnlyList<BubblePlay> Song, IReadOnlyList<BubblePlay> Artist)> LoadMaps(Song song)
@@ -499,7 +523,7 @@ public sealed partial class LogEditViewModel : ViewModelBase
         c.MapPlays = plays; c.MapArtistPlays = artist;
     }
 
-    [RelayCommand] private void HideBubble() => ShowBubble = false;
+    [RelayCommand] private void HideBubble() { ShowBubble = false; _bubblePinned = false; }
 
     // ── Library tab ───────────────────────────────────────────────────────────
 

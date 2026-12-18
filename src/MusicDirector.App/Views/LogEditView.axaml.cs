@@ -83,23 +83,14 @@ public partial class LogEditView : UserControl
         if (c.FindAncestorOfType<DataGridRow>(true)?.DataContext is EntryRow row) _ = _vm.EditSong(row);
     }
 
-    /// <summary>Schedule map in a flyout beside the clicked button, so it is always fully in view.</summary>
+    /// <summary>The 📅 button: the song's schedule map in the large overlay over the log.</summary>
     private async void OnBubbleClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_vm is null || sender is not Button b || b.DataContext is not EntryRow row) return;
-        var map = new Controls.BubbleMapControl { DataContext = _vm };
-        map.Bind(Controls.BubbleMapControl.PlaysProperty, new Avalonia.Data.Binding(nameof(LogEditViewModel.BubblePlays)));
-        map.Bind(Controls.BubbleMapControl.ArtistPlaysProperty, new Avalonia.Data.Binding(nameof(LogEditViewModel.BubbleArtistPlays)));
-        var title = new TextBlock { FontWeight = Avalonia.Media.FontWeight.SemiBold, FontSize = 12, DataContext = _vm, MaxWidth = 360, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
-        title.Bind(TextBlock.TextProperty, new Avalonia.Data.Binding(nameof(LogEditViewModel.BubbleTitle)));
-        var flyout = new Flyout
-        {
-            Placement = PlacementMode.LeftEdgeAlignedTop, ShowMode = FlyoutShowMode.Transient,
-            Content = new StackPanel { Spacing = 6, Children = { title, map, new TextBlock { Text = "Loading…", FontSize = 11, Foreground = Avalonia.Media.Brushes.Gray, IsVisible = _vm.BubblePlays is null } } },
-        };
-        flyout.ShowAt(b);
         await _vm.ShowEntryBubble(row);
     }
+
+    private void OnCandidatesLeft(object? sender, PointerEventArgs e) => _vm?.CandidatesLeft();
 
     private void OnLogRowTapped(object? sender, TappedEventArgs e)
     {
@@ -108,7 +99,7 @@ public partial class LogEditView : UserControl
 
     private void OnCandidateEntered(object? sender, PointerEventArgs e)
     {
-        if (sender is Border b && b.DataContext is CandidateRow c && _vm is not null) _ = _vm.LoadCandidateMap(c);
+        if (sender is Border b && b.DataContext is CandidateRow c && _vm is not null) _ = _vm.ShowCandidateMap(c, pinned: false);
     }
 
     private void OnCandidatePressed(object? sender, PointerPressedEventArgs e)

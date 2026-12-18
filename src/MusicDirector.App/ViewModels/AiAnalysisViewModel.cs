@@ -147,7 +147,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     public bool AnyOption => OptCategory || OptKey || OptBpm || OptTitles || OptIntros;
     public bool ScopeEmpty => ScopeSongs.Count == 0;
     public bool ShowPaidNotice => !ScopeEmpty && (OptCategory || OptTitles);
-    public string PaidNotice => $"Will send {ScopeSongs.Count} songs ({ScopeLabel}) to Claude AI — paid API calls. You will be asked to confirm.";
+    public string PaidNotice => $"Will send {ScopeSongs.Count} songs ({ScopeLabel}) to the AI service — paid API calls. You will be asked to confirm.";
     public bool CanAnalyze => !ScopeEmpty && AnyOption;
     public string AnalyzeLabel => $"Analyze {ScopeSongs.Count} songs →";
     public bool ShowHints => OptCategory && !ScopeEmpty;
@@ -290,7 +290,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
         if (OptCategory || OptTitles)
         {
             if (!AnthropicConfigured) { Error = "Anthropic API key not configured. Add it in Settings → AI Assistant, or set the ANTHROPIC_API_KEY environment variable."; return; }
-            if (!await Dialogs.ConfirmAsync($"Send {scope.Count} songs ({ScopeLabel}) to Claude AI for analysis?\n\nThis makes paid API calls.", "AI analysis", "Send")) return;
+            if (!await Dialogs.ConfirmAsync($"Send {scope.Count} songs ({ScopeLabel}) to the AI service for analysis?\n\nThis makes paid API calls.", "AI analysis", "Send")) return;
         }
         Error = null; PartialError = null; ApplyError = null; Notes.Clear(); OnPropertyChanged(nameof(HasNotes));
         Rows.Clear(); Visible.Clear();

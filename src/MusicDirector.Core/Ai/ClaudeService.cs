@@ -80,12 +80,12 @@ public sealed class ClaudeService
                 OutputConfig = new OutputConfig { Effort = Effort.Low, Format = new JsonOutputFormat { Schema = Schema(schema) } },
             }, ct);
         }
-        catch (AnthropicApiException e) { throw new DomainException("Claude API error: " + e.Message); }
-        catch (HttpRequestException e) { throw new DomainException("Claude API error: " + e.Message); }
+        catch (AnthropicApiException e) { throw new DomainException("AI service error: " + e.Message); }
+        catch (HttpRequestException e) { throw new DomainException("AI service error: " + e.Message); }
 
         var stop = msg.StopReason?.ToString() ?? "";
         if (stop.Contains("refusal", StringComparison.OrdinalIgnoreCase))
-            throw new DomainException($"Claude declined to analyze a batch of {songs.Count} song(s) (refusal). Try again with a smaller or different selection.");
+            throw new DomainException($"The AI service declined to analyze a batch of {songs.Count} song(s) (refusal). Try again with a smaller or different selection.");
         List<JsonObject>? items = null;
         if (!stop.Contains("max_tokens", StringComparison.OrdinalIgnoreCase))
         {
@@ -94,7 +94,7 @@ public sealed class ClaudeService
         }
         if (items is not null) return items;
         if (songs.Count <= 1 || depth >= MaxSplitDepth)
-            throw new DomainException($"Claude's response was {(stop.Contains("max_tokens") ? "truncated" : "unreadable")} for a batch of {songs.Count} song(s).");
+            throw new DomainException($"The AI response was {(stop.Contains("max_tokens") ? "truncated" : "unreadable")} for a batch of {songs.Count} song(s).");
         int mid = songs.Count / 2;
         var a = await JsonBatch(songs.Take(mid).ToList(), make, depth + 1, ct);
         var b = await JsonBatch(songs.Skip(mid).ToList(), make, depth + 1, ct);
