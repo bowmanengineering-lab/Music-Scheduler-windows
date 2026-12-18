@@ -15,6 +15,7 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var args = desktop.Args ?? Array.Empty<string>();
+            if (args.Length >= 3 && args[0] == "--probe-audio") { Smoke.ProbeAudio(args[1], args[2]); return; }
             if (args.Length >= 3 && args[0] == "--smoke")
             {
                 var win = new MainWindow();

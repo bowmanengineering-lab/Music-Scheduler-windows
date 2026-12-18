@@ -76,7 +76,38 @@ public static class Smoke
                     var okCreate = cvm.Selected?.Name == "Smoke Clock" && cvm.Clocks.Count == n0 + 1 && cvm.Clocks.Any(c => c.IsSelected && c.Name == "Smoke Clock");
                     report.AppendLine($"    clock create: {(okCreate ? "ok" : "FAILED")} (selected={cvm.Selected?.Name}, count {n0}->{cvm.Clocks.Count})");
                     if (!okCreate) failures++;
-                    if (cvm.Selected?.Name == "Smoke Clock") { state.Clocks.DeleteClock(t, cvm.Selected.Id); await cvm.OnActivatedAsync(); }
+                    if (cvm.Selected?.Name == "Smoke Clock")
+                    {
+                        // add a spot break position pointing at a new event, save, reload, and check the event stuck
+                        var ev = state.Library.CreateEvent(t, new Core.Models.Event { EventId = "SMOKE BREAK", EventType = "spot_break", Title = "Smoke break", DurationMs = 120000, StartsAtSeconds = 1500 });
+                        await cvm.OnActivatedAsync();   // picks up the new event in the dropdown list
+                        cvm.AddPositionCommand.Execute("spot_break");
+                        var pos = cvm.Positions.Last();
+                        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                        // pick through the real ComboBox in the row, as a user would
+                        var combo = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<ComboBox>()
+                            .FirstOrDefault(cb => ReferenceEquals(cb.DataContext, pos) && cb.ItemsSource is IEnumerable<EventChoice>);
+                        var choice = combo?.ItemsSource?.OfType<EventChoice>().FirstOrDefault(c => c.EventId == "SMOKE BREAK");
+                        var trace = new List<string>();
+                        pos.PropertyChanged += (_, pe) => trace.Add($"{pe.PropertyName}:'{pos.EventId}'/{(pos.SpotBreakChoice?.EventId ?? "null")}");
+                        if (combo is not null) combo.SelectionChanged += (_, se) => trace.Add($"combo sel -> {(combo.SelectedItem as EventChoice)?.EventId ?? "null"} (items={combo.ItemsSource?.OfType<EventChoice>().Count()})");
+                        if (combo is not null && choice is not null) combo.SelectedItem = choice; else pos.SpotBreakChoice = pos.SpotBreakChoices.FirstOrDefault(c => c.EventId == "SMOKE BREAK");
+                        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                        report.AppendLine($"    spot break combo: found={combo is not null} selectedAfterPick={(combo?.SelectedItem as EventChoice)?.EventId} vmEventId={pos.EventId}");
+                        foreach (var line in trace.Take(40)) report.AppendLine("      " + line);
+                        Save(window, Path.Combine(outDir, "clocks-break.png"));
+                        var beforeSave = pos.EventId;
+                        await cvm.SavePositionsCommand.ExecuteAsync(null);
+                        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                        var stored = state.Clocks.GetClock(t, cvm.Selected!.Id)!.Positions.OrderBy(p => p.OrderIndex).Last();
+                        var shown = cvm.Positions.Last();
+                        var okBreak = beforeSave == "SMOKE BREAK" && stored.EventId == "SMOKE BREAK" && shown.EventId == "SMOKE BREAK" && shown.SpotBreakChoice?.EventId == "SMOKE BREAK";
+                        report.AppendLine($"    spot break: {(okBreak ? "ok" : "FAILED")} choiceFound={choice is not null} beforeSave={beforeSave} stored={stored.EventId} shownAfter={shown.EventId} shownChoice={shown.SpotBreakChoice?.EventId} saveError={cvm.SaveError}");
+                        if (!okBreak) failures++;
+                        state.Clocks.DeleteClock(t, cvm.Selected.Id);
+                        state.Library.DeleteEvent(t, ev.Id);
+                        await cvm.OnActivatedAsync();
+                    }
                     if (cvm.Clocks.Count > 0) { await cvm.SelectClockCommand.ExecuteAsync(cvm.Clocks[0]); await Task.Delay(300); }
                 }
                 if (vm.Current is LibraryViewModel)
@@ -230,6 +261,44 @@ public static class Smoke
         File.WriteAllText(Path.Combine(outDir, "report.txt"), report.ToString());
         state.Dispose();
         Environment.Exit(failures == 0 ? 0 : 1);
+    }
+
+    /// <summary>`--probe-audio DBPATH OUTFILE`: try to open every song file in the latest log the way
+    /// the player and the waveform do, and list the ones that fail. Diagnostic only.</summary>
+    public static void ProbeAudio(string dbPath, string outFile)
+    {
+        var state = AppState.LoadFrom(dbPath);
+        var t = state.Tenant!;
+        var log = state.Schedule.ListLogs(t).FirstOrDefault();
+        var sb = new StringBuilder();
+        if (log is null) { sb.AppendLine("no logs"); }
+        else
+        {
+            var view = state.Schedule.GetLog(t, log.Id);
+            var folder = state.Settings.MusicFolder;
+            int ok = 0, bad = 0;
+            foreach (var e in view.Entries.Where(e => e.Entry.Song is not null))
+            {
+                var song = e.Entry.Song!;
+                var path = Core.Scanner.AudioPaths.ResolveAudioFile(song.FilePath, folder);
+                if (path is null) { bad++; sb.AppendLine($"MISSING  {song.Title} | {song.FilePath}"); continue; }
+                string? playerErr = null, waveErr = null; double playerSec = 0, waveSec = 0;
+                try { using var r = new NAudio.Wave.AudioFileReader(path); playerSec = r.TotalTime.TotalSeconds; } catch (Exception ex) { playerErr = ex.GetType().Name + ": " + ex.Message; }
+                try { using var r = Core.Scanner.AudioDecoder.OpenReader(path); waveSec = r.TotalTime.TotalSeconds; } catch (Exception ex) { waveErr = ex.GetType().Name + ": " + ex.Message; }
+                var dbSec = song.DurationMs / 1000.0;
+                bool lenOdd = playerErr is null && Math.Abs(playerSec - dbSec) > 2;
+                if (playerErr is not null || waveErr is not null || lenOdd)
+                {
+                    bad++;
+                    sb.AppendLine($"PROBLEM  {song.Title} | {path}\n    player: {(playerErr ?? $"ok {playerSec:0.0}s")}  waveform: {(waveErr ?? $"ok {waveSec:0.0}s")}  db duration: {dbSec:0.0}s");
+                }
+                else ok++;
+            }
+            sb.Insert(0, $"log {log.ScheduleDate:yyyy-MM-dd}: {ok} ok, {bad} with problems\n");
+        }
+        File.WriteAllText(outFile, sb.ToString());
+        state.Dispose();
+        Environment.Exit(0);
     }
 
     private static void Save(Window w, string path)

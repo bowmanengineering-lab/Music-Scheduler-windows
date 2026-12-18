@@ -59,11 +59,13 @@ public sealed partial class PositionVm : ObservableObject
     {
         _owner = owner; Id = p.Id; AlternateCategoryIds = p.AlternateCategoryIds.ToList(); OffsetSeconds = p.OffsetSeconds; IsBreak = p.IsBreak; BreakDurationMs = p.BreakDurationMs;
         _type = p.PositionType; _categoryId = p.CategoryId; _eventId = p.EventId ?? ""; _notes = p.Notes;
+        SyncChoices();
     }
 
     public PositionVm(ClocksViewModel owner, string type, string? categoryId)
     {
         _owner = owner; Id = null; AlternateCategoryIds = new(); _type = type; _categoryId = categoryId; _eventId = ""; _notes = "";
+        SyncChoices();
     }
 
     public string[] TypeChoices => Types;
@@ -84,27 +86,35 @@ public sealed partial class PositionVm : ObservableObject
     public bool IsSpotBreak => Type == "spot_break";
     public bool IsCategoryType => Type is "music" or "liner" or "news" or "promo";
     public bool HasEventInput => Type is "liner" or "news" or "promo";
-    public List<CategoryChoice> CategoryChoices
+
+    // The dropdown lists are stable collections updated in place. Handing a ComboBox a new list
+    // while the user picks from it resets its selection to the first entry ("— select —"), which
+    // was writing an empty event back into the position.
+    public ObservableCollection<CategoryChoice> CategoryChoices { get; } = new();
+    public ObservableCollection<EventChoice> SpotBreakChoices { get; } = new();
+
+    /// <summary>Refill the lists from the owner's current categories and spot-break events, keeping
+    /// an entry for the row's own value if it is not in them.</summary>
+    public void SyncChoices()
     {
-        get
+        var cats = (Type == "music" ? _owner.MusicChoices : _owner.NonMusicChoices).ToList();
+        if (!string.IsNullOrEmpty(CategoryId) && cats.All(c => c.Id != CategoryId))
         {
-            var list = (Type == "music" ? _owner.MusicChoices : _owner.NonMusicChoices).ToList();
-            if (!string.IsNullOrEmpty(CategoryId) && list.All(c => c.Id != CategoryId))
-            {
-                var cat = _owner.CategoryById(CategoryId);
-                list.Add(new CategoryChoice(CategoryId, cat is null ? "(unknown category)" : $"{cat.ShortCode} — {cat.Name}"));
-            }
-            return list;
+            var cat = _owner.CategoryById(CategoryId);
+            cats.Add(new CategoryChoice(CategoryId, cat is null ? "(unknown category)" : $"{cat.ShortCode} — {cat.Name}"));
         }
+        ReplaceAll(CategoryChoices, cats);
+        var evs = _owner.SpotBreakChoices.ToList();
+        if (EventId.Length > 0 && evs.All(c => c.EventId != EventId)) evs.Add(new EventChoice(EventId, EventId));
+        ReplaceAll(SpotBreakChoices, evs);
+        OnPropertyChanged(nameof(CategoryChoice)); OnPropertyChanged(nameof(SpotBreakChoice));
     }
-    public List<EventChoice> SpotBreakChoices
+
+    private static void ReplaceAll<T>(ObservableCollection<T> target, List<T> items)
     {
-        get
-        {
-            var list = _owner.SpotBreakChoices.ToList();
-            if (EventId.Length > 0 && list.All(c => c.EventId != EventId)) list.Add(new EventChoice(EventId, ResolvedEvent?.Title ?? EventId));
-            return list;
-        }
+        if (target.SequenceEqual(items)) return;
+        target.Clear();
+        foreach (var i in items) target.Add(i);
     }
     public Category? Category => CategoryId is null ? null : _owner.CategoryById(CategoryId);
     public string TintColor => IsSpotBreak ? "#c0392b" : Category?.Color ?? (IsNote ? "#e0a43c" : "#000000");
@@ -116,17 +126,18 @@ public sealed partial class PositionVm : ObservableObject
     partial void OnTypeChanged(string? oldValue, string newValue)
     {
         if (newValue is null) { Type = oldValue ?? "music"; return; }
-        foreach (var p in new[] { nameof(IsNote), nameof(IsSpotBreak), nameof(IsCategoryType), nameof(HasEventInput), nameof(CategoryChoices), nameof(CategoryChoice), nameof(TintColor), nameof(TintOpacity) }) OnPropertyChanged(p);
+        SyncChoices();
+        foreach (var p in new[] { nameof(IsNote), nameof(IsSpotBreak), nameof(IsCategoryType), nameof(HasEventInput), nameof(TintColor), nameof(TintOpacity) }) OnPropertyChanged(p);
         _owner.PositionsChanged();
     }
-    partial void OnCategoryIdChanged(string? value) { OnPropertyChanged(nameof(Category)); OnPropertyChanged(nameof(CategoryChoice)); OnPropertyChanged(nameof(TintColor)); OnPropertyChanged(nameof(TintOpacity)); _owner.PositionsChanged(); }
+    partial void OnCategoryIdChanged(string? value) { SyncChoices(); OnPropertyChanged(nameof(Category)); OnPropertyChanged(nameof(TintColor)); OnPropertyChanged(nameof(TintOpacity)); _owner.PositionsChanged(); }
     partial void OnEventIdChanged(string? oldValue, string newValue)
     {
         if (newValue is null) { EventId = oldValue ?? ""; return; }
-        OnPropertyChanged(nameof(SpotBreakChoice)); _owner.ResolveEvent(this); _owner.PositionsChanged();
+        SyncChoices(); _owner.ResolveEvent(this); _owner.PositionsChanged();
     }
     partial void OnNotesChanged(string value) => _owner.PositionsChanged();
-    partial void OnResolvedEventChanged(Event? value) { OnPropertyChanged(nameof(EventBorder)); OnPropertyChanged(nameof(EventTitle)); OnPropertyChanged(nameof(SpotBreakInfo)); OnPropertyChanged(nameof(SpotBreakChoices)); OnPropertyChanged(nameof(SpotBreakChoice)); }
+    partial void OnResolvedEventChanged(Event? value) { OnPropertyChanged(nameof(EventBorder)); OnPropertyChanged(nameof(EventTitle)); OnPropertyChanged(nameof(SpotBreakInfo)); }
     partial void OnEventLookedUpChanged(bool value) => OnPropertyChanged(nameof(EventBorder));
 
     public ClockPosition ToPosition(int index) => new()
@@ -226,6 +237,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
             foreach (var c in cats.Where(c => !c.IsMusic)) NonMusicChoices.Add(new CategoryChoice(c.Id, $"{c.ShortCode} — {c.Name}"));
             SpotBreakChoices.Clear(); SpotBreakChoices.Add(new EventChoice("", "— select —"));
             foreach (var e in breaks) SpotBreakChoices.Add(new EventChoice(e.EventId, e.Title));
+            foreach (var p in Positions) p.SyncChoices();   // rows already on screen see the new categories/events
             var selId = Selected?.Id;
             Clocks.Clear();
             foreach (var c in clocks) Clocks.Add(new ClockItem(c) { IsSelected = c.Id == selId });
