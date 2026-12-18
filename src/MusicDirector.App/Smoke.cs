@@ -270,6 +270,24 @@ public static class Smoke
         Environment.Exit(failures == 0 ? 0 : 1);
     }
 
+    /// <summary>`--find-paths DBPATH ROOT OUTFILE`: run the library's "Find missing paths" repair (songs
+    /// whose file is missing are matched by file name under ROOT) and write the counts.</summary>
+    public static void FindPaths(string dbPath, string root, string outFile)
+    {
+        var state = AppState.LoadFrom(dbPath);
+        var t = state.Tenant!;
+        string text;
+        try
+        {
+            var r = state.Library.FindPaths(t, root, state.Settings.MusicFolder);
+            text = $"Scanned {r.Scanned} files — matched {r.Found}, updated {r.Updated} songs. Ambiguous (same name in several folders): {r.Ambiguous}. Conflicts (file already used by another song): {r.Conflicts}.";
+        }
+        catch (Exception e) { text = "FAILED: " + e.Message; }
+        File.WriteAllText(outFile, text);
+        state.Dispose();
+        Environment.Exit(0);
+    }
+
     /// <summary>`--probe-audio DBPATH OUTFILE`: try to open every song file in the latest log the way
     /// the player and the waveform do, and list the ones that fail. Diagnostic only.</summary>
     public static void ProbeAudio(string dbPath, string outFile)
