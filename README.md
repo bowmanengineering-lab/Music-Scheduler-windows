@@ -39,6 +39,14 @@ The database lives at `%LOCALAPPDATA%\MusicDirector\musicdirector.db` by default
 lets you open another file or create a new one. On first start a default group and station
 ("My Station") are created so the app is usable at once.
 
+## Installer
+
+`scripts\build-installer.ps1 -Version 1.0.0` publishes a self-contained 64-bit build (no .NET
+install needed) and compiles `installer\installer.iss` with Inno Setup 6 into
+`dist\MusicDirector-Setup-1.0.0.exe`. The installer is per-user by default (no admin prompt),
+offers desktop and Start Menu shortcuts, upgrades in place, and leaves the database folder
+(`%LOCALAPPDATA%\MusicDirector`) alone on uninstall.
+
 ## Checking it against the web version
 
 - `scripts\smoke.ps1 -Db path\to\musicdirector.db` builds the app, opens a copy of that database,

@@ -6,7 +6,8 @@
         x:DataType="vm:MainViewModel"
         Title="Music Director"
         Width="1380" Height="880" MinWidth="960" MinHeight="600"
-        Background="{DynamicResource MdBackground}">
+        Background="{DynamicResource MdBackground}"
+        Icon="/Assets/icon.ico">
   <Window.DataTemplates>
     <app:ViewLocator />
   </Window.DataTemplates>
