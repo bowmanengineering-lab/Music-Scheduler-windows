@@ -78,3 +78,6 @@ offers desktop and Start Menu shortcuts, upgrades in place, and leaves the datab
 - File and folder choices use the Windows pickers instead of the server-side path browser.
 - "Print / Send" writes the HTML log and opens it in the default browser, where it can be
   printed.
+
+Every push to master goes through `scripts\release.ps1`, which bumps the version, builds the installer and pushes, so each push has a matching `dist\MusicDirector-Setup-<version>.exe`.
+
