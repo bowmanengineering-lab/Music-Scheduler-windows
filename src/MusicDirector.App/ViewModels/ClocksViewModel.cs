@@ -351,16 +351,15 @@ public sealed partial class ClocksViewModel : ViewModelBase
 
     // ── Duration model and dial ───────────────────────────────────────────────
 
-    /// <summary>Estimated length of a position: the event's length for breaks, else the category's
-    /// average active-song length. A category with no timed songs yet uses the library-wide
-    /// average (or 3:30) so every music position still gets a slice of the dial.</summary>
+    /// <summary>Estimated length of a position: the event's length for breaks, else the average
+    /// length of the songs in the category. A category with no songs has no length (0): the row
+    /// shows "—" and the position gets no slice on the dial. No guessing from other categories.</summary>
     private double PosAvgMs(PositionVm p)
     {
         if (p.Type is "note" or "timesync") return 0;
         if (p.IsSpotBreak || p.IsBreak) return BreakMs(p);
         if (p.ResolvedEvent is { DurationMs: > 0 } ev && (ev.EventType == "spot_break" || p.IsBreak)) return ev.DurationMs;
         if (p.CategoryId is not null && _stats.TryGetValue(p.CategoryId, out var avg) && avg > 0) return avg;
-        if (p.Type == "music") return _stats.Count > 0 ? _stats.Values.Average() : 210_000;
         return 0;
     }
 
