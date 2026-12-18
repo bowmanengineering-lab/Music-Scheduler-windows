@@ -281,8 +281,8 @@ public sealed partial class LogEditViewModel : ViewModelBase
             if (!rows[i].HasSong) continue;
             for (int j = i + 1; j < rows.Count; j++)
             {
-                if (rows[j].IsSpotBreak) break;
-                if (rows[j].HasSong) { rows[i].HasMixNext = true; break; }
+                // into the next song, or out into a break: both can be previewed
+                if (rows[j].IsSpotBreak || rows[j].HasSong) { rows[i].HasMixNext = true; break; }
             }
         }
         Entries.Clear();
@@ -444,15 +444,21 @@ public sealed partial class LogEditViewModel : ViewModelBase
         var tp = TransitionPlayer.Instance;
         if (tp.IsPlaying) { tp.Stop(); return; }
         var list = Entries.ToList(); var i = list.IndexOf(row);
-        EntryRow? next = null;
-        for (int j = i + 1; j < list.Count; j++) { if (list[j].IsSpotBreak) break; if (list[j].HasSong) { next = list[j]; break; } }
-        if (next is null || !row.HasSong) return;
+        EntryRow? next = null; bool intoBreak = false;
+        for (int j = i + 1; j < list.Count; j++) { if (list[j].IsSpotBreak) { intoBreak = true; break; } if (list[j].HasSong) { next = list[j]; break; } }
+        if (!row.HasSong || (next is null && !intoBreak)) return;
         var folder = _main.State.Settings.MusicFolder;
         var pa = AudioPaths.ResolveAudioFile(row.Entry.Song!.FilePath, folder);
-        var pb = AudioPaths.ResolveAudioFile(next.Entry.Song!.FilePath, folder);
-        if (pa is null || pb is null) { Error = "Audio file not found for the transition preview."; return; }
-        if (!tp.Start(row.Id, pa, pb, row.Entry.Song!.DurationMs, row.Entry.Song!.SeguePointMs)) Error = tp.Error;
-        else Flash(tp.Status, 6000);
+        if (pa is null) { Error = "Audio file not found for the transition preview."; return; }
+        bool started;
+        if (next is null) started = tp.StartSolo(row.Id, pa, row.Entry.Song!.DurationMs, row.Entry.Song!.SeguePointMs);
+        else
+        {
+            var pb = AudioPaths.ResolveAudioFile(next.Entry.Song!.FilePath, folder);
+            if (pb is null) { Error = "Audio file not found for the transition preview."; return; }
+            started = tp.Start(row.Id, pa, pb, row.Entry.Song!.DurationMs, row.Entry.Song!.SeguePointMs);
+        }
+        if (!started) Error = tp.Error; else Flash(tp.Status, 6000);
     }
 
     // ── Bubble map ────────────────────────────────────────────────────────────

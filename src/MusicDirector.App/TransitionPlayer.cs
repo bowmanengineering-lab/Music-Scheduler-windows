@@ -60,6 +60,33 @@ public sealed partial class TransitionPlayer : ObservableObject
         catch (Exception e) { Error = e.Message; Stop(); return false; }
     }
 
+    /// <summary>Song into a break: play A from just before its EOM (or its last 10 s) to the end, nothing follows.</summary>
+    public bool StartSolo(string entryId, string pathA, int durationAms, int segueAms = 0)
+    {
+        Stop();
+        Error = null;
+        try
+        {
+            _a = new AudioFileReader(pathA);
+            var fileA = _a.TotalTime.TotalSeconds;
+            var durA = durationAms > 0 ? durationAms / 1000.0 : fileA;
+            _segueAt = segueAms > 0 && segueAms / 1000.0 < fileA ? segueAms / 1000.0 : null;
+            var startA = _segueAt is double s ? Math.Max(0, s - PreRoll) : (durA > Tail ? durA - Tail : 0);
+            if (startA > 0) _a.CurrentTime = TimeSpan.FromSeconds(Math.Min(startA, Math.Max(0, fileA - 0.1)));
+            _a.Volume = 1f;
+            _outA = new WaveOutEvent { DesiredLatency = 150 }; _outA.Init(_a);
+            var gen = ++_gen;
+            _outA.PlaybackStopped += (_, _) => Dispatcher.UIThread.Post(() => { if (gen == _gen) Stop(); });
+            _bStarted = true;   // nothing to start
+            _outA.Play();
+            PlayingEntryId = entryId;
+            Status = _segueAt is null ? "Preview: last 10 s into the break (no EOM set)" : $"Preview: out-cue into the break, EOM at {_segueAt.Value / 60:0}:{_segueAt.Value % 60:00.0}";
+            _ = Task.Delay(TimeSpan.FromSeconds(PreRoll + Tail + 30)).ContinueWith(_ => Dispatcher.UIThread.Post(() => { if (gen == _gen) Stop(); }));
+            return true;
+        }
+        catch (Exception e) { Error = e.Message; Stop(); return false; }
+    }
+
     private void StartB()
     {
         if (_bStarted || _outB is null) return;
