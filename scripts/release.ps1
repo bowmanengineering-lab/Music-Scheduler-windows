@@ -8,8 +8,17 @@ param([switch]$Minor, [switch]$Major, [switch]$NoPush)
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
-if (git status --porcelain) { throw "Working tree has uncommitted changes; commit them first." }
-$branch = (git rev-parse --abbrev-ref HEAD).Trim()
+
+# git writes warnings to stderr, which Windows PowerShell 5.1 would turn into terminating errors
+function Invoke-Git {
+    $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    try { $out = & git @args 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $prev }
+    if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed:`n$($out -join "`n")" }
+    $out
+}
+
+if (Invoke-Git status --porcelain) { throw "Working tree has uncommitted changes; commit them first." }
+$branch = (Invoke-Git rev-parse --abbrev-ref HEAD | Select-Object -First 1).Trim()
 if ($branch -ne "master") { throw "Release from master (current: $branch)." }
 
 $csproj = Join-Path $root "src\MusicDirector.App\MusicDirector.App.csproj"
@@ -26,7 +35,7 @@ if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
 $setup = Join-Path $root "dist\MusicDirector-Setup-$version.exe"
 if (-not (Test-Path $setup)) { throw "installer missing: $setup" }
 
-git add $csproj
-git -c core.autocrlf=false commit -q -m "Version $version"
-if (-not $NoPush) { git push -q origin master }
+Invoke-Git add $csproj | Out-Null
+Invoke-Git -c core.autocrlf=false commit -q -m "Version $version" | Out-Null
+if (-not $NoPush) { Invoke-Git push -q origin master | Out-Null }
 "Released $version -> $setup"
