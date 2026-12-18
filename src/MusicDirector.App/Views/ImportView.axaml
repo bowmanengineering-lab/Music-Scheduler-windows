@@ -55,30 +55,31 @@
           </StackPanel>
           <Button Classes="sm danger" Content="{Binding DeleteLabel}" Command="{Binding DeleteSelectedCommand}" IsEnabled="{Binding CanDeleteSelected}" Margin="0,0,12,4" />
           <Button Classes="sm" Content="Clear" Command="{Binding ClearCommand}" Margin="0,0,6,4" />
-          <Button Classes="sm primary" Content="{Binding ImportLabel}" Command="{Binding ImportCommand}" IsEnabled="{Binding CanImport}" Margin="0,0,0,4" />
+          <Button Classes="sm primary" Content="{Binding ImportSelectedLabel}" Command="{Binding ImportSelectedCommand}" IsEnabled="{Binding CanImportSelected}" Margin="0,0,6,4" />
+          <Button Classes="sm" Content="{Binding ImportLabel}" Command="{Binding ImportCommand}" IsEnabled="{Binding CanImport}" Margin="0,0,0,4" />
         </WrapPanel>
-        <DataGrid x:Name="Grid" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" CanUserSortColumns="True" IsReadOnly="False" MaxHeight="560" SelectionMode="Single">
+        <DataGrid x:Name="Grid" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" CanUserSortColumns="True" IsReadOnly="False" MaxHeight="560" SelectionMode="Extended">
           <DataGrid.Columns>
-            <DataGridTemplateColumn Width="36" CanUserSort="False">
-              <DataGridTemplateColumn.Header><CheckBox IsChecked="True" Click="OnHeaderCheck" Margin="4,0" /></DataGridTemplateColumn.Header>
+            <DataGridTemplateColumn Width="36" CanUserSort="True" SortMemberPath="Selected">
+              <DataGridTemplateColumn.Header><CheckBox IsChecked="True" Click="OnHeaderCheck" Margin="4,0" ToolTip.Tip="Select or clear all. Click rows with Shift or Ctrl to select ranges." /></DataGridTemplateColumn.Header>
               <DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding Selected}" Margin="6,0" /></DataTemplate></DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
             <DataGridTextColumn Header="File" Binding="{Binding FileName}" SortMemberPath="FileName" Width="160" IsReadOnly="True" Foreground="{DynamicResource MdTextMuted}" />
             <DataGridTextColumn Header="Title" Binding="{Binding Title}" SortMemberPath="Title" Width="2*" IsReadOnly="True" />
             <DataGridTextColumn Header="Artist" Binding="{Binding Artist}" SortMemberPath="Artist" Width="1.5*" IsReadOnly="True" />
-            <DataGridTemplateColumn Header="Category" Width="170" CanUserSort="False">
+            <DataGridTemplateColumn Header="Category" Width="170" CanUserSort="True" SortMemberPath="CategoryName">
               <DataGridTemplateColumn.CellTemplate><DataTemplate>
                 <ComboBox ItemsSource="{Binding CategoryChoices}" SelectedItem="{Binding Category}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch">
                   <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
                 </ComboBox>
               </DataTemplate></DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
-            <DataGridTextColumn Header="Duration" Binding="{Binding Duration}" SortMemberPath="Row.DurationMs" Width="70" IsReadOnly="True" />
-            <DataGridTextColumn Header="Intro" Binding="{Binding Intro}" SortMemberPath="Row.IntroMs" Width="60" IsReadOnly="True" />
-            <DataGridTemplateColumn Header="Auto Cat" Width="80" CanUserSort="False">
+            <DataGridTextColumn Header="Duration" Binding="{Binding Duration}" SortMemberPath="DurationMs" Width="86" IsReadOnly="True" />
+            <DataGridTextColumn Header="Intro" Binding="{Binding Intro}" SortMemberPath="IntroMs" Width="72" IsReadOnly="True" />
+            <DataGridTemplateColumn Header="Auto Cat" Width="92" CanUserSort="True" SortMemberPath="AutomationCategory">
               <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBox Text="{Binding AutomationCategory}" MaxLength="20" FontFamily="Consolas" MinHeight="24" FontSize="11" TextAlignment="Center" Margin="2" /></DataTemplate></DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
-            <DataGridTemplateColumn Header="Chunks" Width="150" CanUserSort="False">
+            <DataGridTemplateColumn Header="Chunks" Width="150" CanUserSort="True" SortMemberPath="ChunksSort">
               <DataGridTemplateColumn.CellTemplate><DataTemplate>
                 <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="4,0">
                   <TextBlock Text="{Binding Chunks}" FontSize="10" Classes="muted" VerticalAlignment="Center" />
@@ -93,7 +94,7 @@
             </DataGridTemplateColumn>
           </DataGrid.Columns>
         </DataGrid>
-        <TextBlock Classes="muted" Text="Double-click a row for Song Details (edit fields, timing, raw chunk data)." />
+        <TextBlock Classes="muted" Text="Click a column header to sort. Click rows with Shift or Ctrl to select several; the checkboxes follow. Double-click a row for Song Details (edit fields, timing, raw chunk data)." />
       </StackPanel>
     </Border>
 

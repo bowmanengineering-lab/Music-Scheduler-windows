@@ -68,6 +68,12 @@ public static class Smoke
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 if (vm.Current is ClocksViewModel cvm && cvm.Clocks.Count > 0) { await cvm.SelectClockCommand.ExecuteAsync(cvm.Clocks[0]); await Task.Delay(300); }
                 if (vm.Current is LibraryViewModel) await Task.Delay(400);
+                if (vm.Current is ImportViewModel ivm && Environment.GetEnvironmentVariable("MD_SMOKE_WAVS") is { Length: > 0 } wavs && Directory.Exists(wavs))
+                {
+                    await ivm.AddDropped(new[] { wavs });
+                    await Task.Delay(300);
+                    report.AppendLine($"    import scanned {ivm.Rows.Count} files, selected {ivm.Rows.Count(r => r.Selected)}");
+                }
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 Save(window, Path.Combine(outDir, $"{name}.png"));
                 var err = (vm.Current as ViewModelBase)?.Error;

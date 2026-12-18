@@ -32,10 +32,15 @@ public sealed partial class ImportRow : ObservableObject
     public bool HasError => Row.HasError;
     public string ErrorText => string.Join("\n", Row.ParseErrors);
     public IEnumerable<CategoryChoice> CategoryChoices => _owner.CategoryChoices;
-    partial void OnCategoryChanged(CategoryChoice? value) => Row.CategoryId = value?.Id;
+    // Sort keys for the grid's column headers
+    public int DurationMs => Row.DurationMs;
+    public int IntroMs => Row.IntroMs;
+    public string CategoryName => Category?.Id is null ? "" : Category.Label;
+    public string ChunksSort => (HasError ? "0" : "1") + Chunks;
+    partial void OnCategoryChanged(CategoryChoice? value) { Row.CategoryId = value?.Id; OnPropertyChanged(nameof(CategoryName)); }
     partial void OnAutomationCategoryChanged(string value) => Row.AutomationCategory = value;
     public void Notify(string property) => OnPropertyChanged(property);
-    public void Refresh() { foreach (var p in new[] { nameof(Title), nameof(Artist), nameof(Duration), nameof(Intro), nameof(Chunks), nameof(HasError), nameof(ErrorText) }) OnPropertyChanged(p); AutomationCategory = Row.AutomationCategory; }
+    public void Refresh() { foreach (var p in new[] { nameof(Title), nameof(Artist), nameof(Duration), nameof(Intro), nameof(Chunks), nameof(HasError), nameof(ErrorText), nameof(DurationMs), nameof(IntroMs), nameof(ChunksSort) }) OnPropertyChanged(p); AutomationCategory = Row.AutomationCategory; }
 }
 
 public sealed record ImportResultRow(string File, string Status, bool Ok, string Note);
@@ -85,8 +90,10 @@ public sealed partial class ImportViewModel : ViewModelBase
     public string DeleteLabel => $"Delete selected ({SelectedCount})";
     public bool CanApplyBulk => BulkCategory?.Id is not null && SelectedCount > 0;
     public bool CanDeleteSelected => SelectedCount > 0;
-    public string ImportLabel => Importing ? "Importing…" : $"Import {Rows.Count} song{(Rows.Count == 1 ? "" : "s")}";
+    public string ImportLabel => Importing ? "Importing…" : $"Import all ({Rows.Count})";
     public bool CanImport => !Importing && !IsScanning && Rows.Count > 0;
+    public string ImportSelectedLabel => Importing ? "Importing…" : $"Import selected ({SelectedCount})";
+    public bool CanImportSelected => !Importing && !IsScanning && SelectedCount > 0;
     public bool CanCreateCat => NewCatName.Trim().Length > 0 && NewCatCode.Trim().Length > 0;
     public bool ShowIntroBar => HasResults && ImportedWithFiles > 0;
     public string IntroCountLabel => $"{ImportedWithFiles} song{(ImportedWithFiles == 1 ? "" : "s")} imported with file paths";
@@ -102,8 +109,8 @@ public sealed partial class ImportViewModel : ViewModelBase
         OnPropertyChanged(nameof(CanApplyBulk));
         if (value?.Id == "__new__") { ShowNewCategory = true; BulkCategory = BulkChoices[0]; }
     }
-    partial void OnImportingChanged(bool value) { OnPropertyChanged(nameof(ImportLabel)); OnPropertyChanged(nameof(CanImport)); }
-    partial void OnIsScanningChanged(bool value) => OnPropertyChanged(nameof(CanImport));
+    partial void OnImportingChanged(bool value) { foreach (var p in new[] { nameof(ImportLabel), nameof(CanImport), nameof(ImportSelectedLabel), nameof(CanImportSelected) }) OnPropertyChanged(p); }
+    partial void OnIsScanningChanged(bool value) { OnPropertyChanged(nameof(CanImport)); OnPropertyChanged(nameof(CanImportSelected)); }
     partial void OnScanDoneChanged(int value) => OnPropertyChanged(nameof(ScanLabel));
     partial void OnScanTotalChanged(int value) => OnPropertyChanged(nameof(ScanLabel));
     partial void OnNewCatNameChanged(string value) => OnPropertyChanged(nameof(CanCreateCat));
@@ -116,7 +123,7 @@ public sealed partial class ImportViewModel : ViewModelBase
 
     private void RowsChanged()
     {
-        foreach (var p in new[] { nameof(HasRows), nameof(ScannedLabel), nameof(SelectedCount), nameof(ApplyLabel), nameof(DeleteLabel), nameof(CanApplyBulk), nameof(CanDeleteSelected), nameof(ImportLabel), nameof(CanImport) }) OnPropertyChanged(p);
+        foreach (var p in new[] { nameof(HasRows), nameof(ScannedLabel), nameof(SelectedCount), nameof(ApplyLabel), nameof(DeleteLabel), nameof(CanApplyBulk), nameof(CanDeleteSelected), nameof(ImportLabel), nameof(CanImport), nameof(ImportSelectedLabel), nameof(CanImportSelected) }) OnPropertyChanged(p);
     }
 
     public override Task OnActivatedAsync() => RunAsync(() =>
@@ -293,11 +300,15 @@ public sealed partial class ImportViewModel : ViewModelBase
     // ── Import ────────────────────────────────────────────────────────────────
 
     [RelayCommand]
-    private async Task Import()
+    private Task Import() => CanImport ? ImportRows(Rows.ToList()) : Task.CompletedTask;
+
+    [RelayCommand]
+    private Task ImportSelected() => CanImportSelected ? ImportRows(Rows.Where(r => r.Selected).ToList()) : Task.CompletedTask;
+
+    private async Task ImportRows(List<ImportRow> rows)
     {
-        if (!CanImport) return;
+        if (rows.Count == 0) return;
         Importing = true; Error = null;
-        var rows = Rows.ToList();
         try
         {
             var t = _main.Tenant;
