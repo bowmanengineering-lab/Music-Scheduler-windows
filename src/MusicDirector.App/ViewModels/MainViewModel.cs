@@ -98,6 +98,101 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void DismissNotice() => Notice = null;
 
+    // ── Licensing ─────────────────────────────────────────────────────────────
+    // The app registers itself with the licensing server and stays locked (LicenseGate) until the
+    // install is authorized there. An authorization seen within the last 30 days carries the app
+    // through server outages; a pending or revoked answer locks it.
+
+    [ObservableProperty] private bool _licenseGate;
+    [ObservableProperty] private string _licenseTitle = "Checking this installation…";
+    [ObservableProperty] private string _licenseDetail = "";
+    [ObservableProperty] private bool _licenseChecking;
+    [ObservableProperty] private string _licenseLastCheckText = "";
+    public string LicenseInstallId => State.Preferences.InstallId ?? "";
+    public string LicenseMachine => Environment.MachineName + " · " + Environment.UserName;
+    public string LicenseSummary => State.LicensingDisabled ? "Licensing is off in this run." :
+        (State.Preferences.LicenseStatus ?? "not checked yet") + (State.Preferences.LicenseCheckedAt is { } at ? $" (last confirmed {at.ToLocalTime():yyyy-MM-dd HH:mm})" : "");
+    private static readonly TimeSpan LicenseGrace = TimeSpan.FromDays(30);
+    private CancellationTokenSource? _licenseCts;
+    private int _licenseMisses;   // consecutive check-ins with no usable answer
+
+    private bool CachedAuthorization => State.Preferences.LicenseStatus == "authorized"
+        && State.Preferences.LicenseCheckedAt is { } at && DateTime.UtcNow - at < LicenseGrace;
+
+    /// <summary>Called once after start-up. Locks the window unless a recent authorization is cached,
+    /// then checks in: every minute while locked, every 6 hours while authorized.</summary>
+    public void StartLicensing()
+    {
+        if (State.LicensingDisabled) return;
+        State.EnsureInstallId();
+        OnPropertyChanged(nameof(LicenseInstallId));
+        LicenseGate = !CachedAuthorization;
+        _licenseCts = new CancellationTokenSource();
+        _ = LicenseLoop(_licenseCts.Token);
+    }
+
+    private async Task LicenseLoop(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            await CheckLicense(ct);
+            // locked: every minute; locked and the server not answering: every 5 minutes after 3 misses; authorized: 6 h
+            var delay = !LicenseGate ? TimeSpan.FromHours(6) : _licenseMisses >= 3 ? TimeSpan.FromMinutes(5) : TimeSpan.FromSeconds(60);
+            try { await Task.Delay(delay, ct); }
+            catch (OperationCanceledException) { return; }
+        }
+    }
+
+    [RelayCommand]
+    private Task RetryLicense() => CheckLicense(CancellationToken.None);
+
+    private async Task CheckLicense(CancellationToken ct)
+    {
+        if (LicenseChecking || State.LicensingDisabled) return;
+        LicenseChecking = true;
+        try
+        {
+            string? stations = null;
+            try { stations = string.Join(", ", State.Stations.ListStations().Select(s => s.Station.Name)); } catch { }
+            var r = await LicenseClient.CheckInAsync(State.EnsureInstallId(), stations, ct);
+            var prefs = State.Preferences;
+            if (r.Status != LicenseStatus.Unreachable) _licenseMisses = 0;
+            switch (r.Status)
+            {
+                case LicenseStatus.Authorized:
+                    prefs.LicenseStatus = "authorized"; prefs.LicenseCheckedAt = DateTime.UtcNow; State.SavePrefs();
+                    LicenseGate = false; LicenseTitle = "Authorized"; LicenseDetail = r.Message;
+                    break;
+                case LicenseStatus.Pending when r.IsNew && CachedAuthorization:
+                    // the server has never seen this install id although we hold a recent authorization (its
+                    // database was restored, or the row was deleted): stay usable for the grace period, say so
+                    Notice = "This installation has re-registered with the licensing server and is waiting to be authorized again.";
+                    break;
+                case LicenseStatus.Pending:
+                    if (prefs.LicenseStatus != "pending") { prefs.LicenseStatus = "pending"; prefs.LicenseCheckedAt = DateTime.UtcNow; State.SavePrefs(); }
+                    LicenseGate = true; LicenseTitle = "Waiting for authorization";
+                    LicenseDetail = "This installation has registered with the licensing server and is waiting to be authorized. It checks again every minute and unlocks on its own; there is nothing to enter here.";
+                    break;
+                case LicenseStatus.Revoked:
+                    prefs.LicenseStatus = "revoked"; prefs.LicenseCheckedAt = DateTime.UtcNow; State.SavePrefs();
+                    LicenseGate = true; LicenseTitle = "This installation has been disabled"; LicenseDetail = r.Message;
+                    break;
+                default:
+                    _licenseMisses++;
+                    if (CachedAuthorization) { LicenseGate = false; }
+                    else
+                    {
+                        LicenseGate = true; LicenseTitle = "Cannot reach the licensing server";
+                        LicenseDetail = r.Message + $" The program must reach {LicenseClient.BaseUrl} to be authorized. It tries again every minute.";
+                    }
+                    break;
+            }
+            LicenseLastCheckText = $"Last check {DateTime.Now:HH:mm:ss}";
+            OnPropertyChanged(nameof(LicenseSummary));
+        }
+        finally { LicenseChecking = false; }
+    }
+
     private ViewModelBase Create(string page, object? parameter) => page switch
     {
         "schedule" => new ScheduleViewModel(this),

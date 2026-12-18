@@ -50,6 +50,14 @@ public static class Smoke
         window.Show();
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         report.AppendLine($"db={dbPath} station={state.Tenant?.StationName} stations={vm.Stations.Count}");
+        // the licensing lock screen, as a new install sees it (no network call is made in a smoke run)
+        vm.LicenseGate = true; vm.LicenseTitle = "Waiting for authorization";
+        vm.LicenseDetail = "This installation has registered with the licensing server and is waiting to be authorized. It checks again every minute and unlocks on its own; there is nothing to enter here.";
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Save(window, Path.Combine(outDir, "license-gate.png"));
+        vm.LicenseGate = false;
+        report.AppendLine($"    license gate: {(state.LicensingDisabled ? "ok (off in smoke)" : "FAILED (licensing active in smoke run)")}");
+        if (!state.LicensingDisabled) failures++;
 
         var t = state.Tenant!;
         var firstLog = state.Schedule.ListLogs(t).FirstOrDefault();
@@ -300,6 +308,19 @@ public static class Smoke
         File.WriteAllText(outFile, text);
         state.Dispose();
         Environment.Exit(0);
+    }
+
+    /// <summary>`--license-check OUTFILE [INSTALLID]`: one check-in against the licensing server
+    /// (MD_LICENSE_URL to point at a local one) with a throwaway install id unless one is given.
+    /// Writes the status and message; exit 0 on an answer, 3 if the server could not be reached.</summary>
+    public static void LicenseCheck(string outFile, string? installId)
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MD_LICENSE_URL")))
+        { File.WriteAllText(outFile, "refused: set MD_LICENSE_URL to a test server; this mode must not register throwaway installs on production\n"); Environment.Exit(2); }
+        installId ??= Guid.NewGuid().ToString("N");
+        var r = Task.Run(() => LicenseClient.CheckInAsync(installId, "Smoke Station")).GetAwaiter().GetResult();   // off the UI thread: no sync-context deadlock
+        File.WriteAllText(outFile, $"server={LicenseClient.BaseUrl}\ninstallId={installId}\nmachineId={LicenseClient.MachineId()}\nversion={LicenseClient.AppVersion()}\nstatus={r.Status}\nmessage={r.Message}\n");
+        Environment.Exit(r.Status == LicenseStatus.Unreachable ? 3 : 0);
     }
 
     /// <summary>`--probe-audio DBPATH OUTFILE`: try to open every song file in the latest log the way

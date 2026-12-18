@@ -22,6 +22,30 @@ public sealed class AppState : IDisposable
         public bool PrintDoPrint { get; set; }
         public string? ImportBaseFolder { get; set; }
         public int LibraryPageSize { get; set; } = 50;
+        // Licensing: the id this install registered under, and the last answer from the server
+        public string? InstallId { get; set; }
+        public string? InstallMachineId { get; set; }   // the machine the id was made on
+        public string? LicenseStatus { get; set; }
+        public DateTime? LicenseCheckedAt { get; set; }
+    }
+
+    /// <summary>Smoke/probe runs never phone home.</summary>
+    public bool LicensingDisabled => _noPrefs;
+
+    /// <summary>The install id is made once and kept in prefs; it is what the licensing server knows us by.</summary>
+    public string EnsureInstallId()
+    {
+        var machine = LicenseClient.MachineId();
+        if (string.IsNullOrWhiteSpace(Preferences.InstallId) || (Preferences.InstallMachineId is { Length: > 0 } m && m != machine))
+        {
+            // first run, or this prefs file was copied from another machine (moving the data folder to a
+            // new PC): become a separate install rather than taking over, or demoting, the original
+            Preferences.InstallId = Guid.NewGuid().ToString("N");
+            Preferences.LicenseStatus = null; Preferences.LicenseCheckedAt = null;
+        }
+        if (Preferences.InstallMachineId != machine) Preferences.InstallMachineId = machine;
+        SavePrefs();
+        return Preferences.InstallId!;
     }
 
     public Prefs Preferences { get; }
@@ -76,7 +100,14 @@ public sealed class AppState : IDisposable
     public void SavePrefs()
     {
         if (_noPrefs) return;
-        try { File.WriteAllText(PrefsPath, JsonSerializer.Serialize(Preferences, new JsonSerializerOptions { WriteIndented = true })); } catch { }
+        try
+        {
+            // write-then-rename so a crash mid-write cannot leave a truncated file (it holds the install id)
+            var tmp = PrefsPath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(Preferences, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(tmp, PrefsPath, overwrite: true);
+        }
+        catch { }
     }
 
     /// <summary>Open (and migrate) a database. Nothing is swapped in until it has opened

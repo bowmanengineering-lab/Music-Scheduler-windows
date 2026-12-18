@@ -12,7 +12,8 @@
   <Window.DataTemplates>
     <app:ViewLocator />
   </Window.DataTemplates>
-  <DockPanel>
+  <Panel>
+  <DockPanel IsEnabled="{Binding !LicenseGate}">
     <!-- Top bar -->
     <Border DockPanel.Dock="Top" Background="{DynamicResource MdSurface}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,0,0,1">
       <StackPanel Margin="16,6,16,4" Spacing="4">
@@ -60,4 +61,26 @@
     <!-- Page -->
     <ContentControl Content="{Binding Current}" Margin="20,16,20,16" />
   </DockPanel>
+  <!-- Licensing lock screen: shown until the licensing server has authorized this install -->
+  <Border IsVisible="{Binding LicenseGate}" Background="{DynamicResource MdBackground}">
+    <Border Classes="card" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="600" Padding="28">
+      <StackPanel Spacing="12">
+        <TextBlock Text="Music Director" Classes="h1" />
+        <TextBlock Text="{Binding LicenseTitle}" FontSize="17" FontWeight="SemiBold" />
+        <TextBlock Text="{Binding LicenseDetail}" TextWrapping="Wrap" Classes="muted" />
+        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="4" Margin="0,6,0,0">
+          <TextBlock Classes="label" Text="MACHINE" VerticalAlignment="Center" />
+          <SelectableTextBlock Grid.Column="1" Text="{Binding LicenseMachine}" />
+          <TextBlock Grid.Row="1" Classes="label" Text="INSTALL ID" VerticalAlignment="Center" />
+          <SelectableTextBlock Grid.Row="1" Grid.Column="1" Text="{Binding LicenseInstallId}" Classes="mono" />
+        </Grid>
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Button Classes="primary" Content="Check again" Command="{Binding RetryLicenseCommand}" IsEnabled="{Binding !LicenseChecking}" />
+          <TextBlock Text="Checking…" Classes="muted" IsVisible="{Binding LicenseChecking}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding LicenseLastCheckText}" Classes="muted" IsVisible="{Binding !LicenseChecking}" VerticalAlignment="Center" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Border>
+  </Panel>
 </Window>

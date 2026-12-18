@@ -71,7 +71,7 @@
     <Setter Property="Foreground" Value="{DynamicResource MdWarning}" />
     <Setter Property="FontSize" Value="12" />
   </Style>
-  <Style Selector="TextBlock.mono">
+  <Style Selector="TextBlock.mono, SelectableTextBlock.mono">
     <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, monospace" />
     <Setter Property="FontSize" Value="12" />
   </Style>

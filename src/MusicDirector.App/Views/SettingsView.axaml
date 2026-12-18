@@ -227,6 +227,19 @@
         </Grid>
       </StackPanel>
     </Border>
+    <Border Classes="card">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="h2" Text="Licensing" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="This installation registers itself with the licensing server and is authorized there by hand. Nothing to enter here." />
+        <TextBlock Text="{Binding $parent[Window].DataContext.LicenseSummary}" />
+        <TextBlock Classes="muted" Text="{Binding $parent[Window].DataContext.LicenseMachine, StringFormat='Machine: {0}'}" />
+        <TextBlock Classes="mono" Text="{Binding $parent[Window].DataContext.LicenseInstallId, StringFormat='Install ID: {0}'}" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="sm" Content="Check now" Command="{Binding $parent[Window].DataContext.RetryLicenseCommand}" />
+          <TextBlock Classes="muted" Text="{Binding $parent[Window].DataContext.LicenseLastCheckText}" VerticalAlignment="Center" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
   </StackPanel>
   </ScrollViewer>
 </UserControl>
