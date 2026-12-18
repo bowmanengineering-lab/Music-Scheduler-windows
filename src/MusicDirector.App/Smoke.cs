@@ -99,7 +99,44 @@ public static class Smoke
                 {
                     await ivm.AddDropped(new[] { wavs });
                     await Task.Delay(300);
-                    report.AppendLine($"    import scanned {ivm.Rows.Count} files, selected {ivm.Rows.Count(r => r.Selected)}");
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    var nullCats = ivm.Rows.Count(r => r.Category is null);
+                    report.AppendLine($"    import scanned {ivm.Rows.Count} files, selected {ivm.Rows.Count(r => r.Selected)}, rows with null category after render: {nullCats}");
+                    if (nullCats > 0) failures++;
+                    // choose a category on the first row, import the first two, check the rows leave and the category sticks
+                    var cat = ivm.CategoryChoices.FirstOrDefault(c => c.Id is not null);
+                    var first = ivm.Rows[0]; var second = ivm.Rows.Count > 1 ? ivm.Rows[1] : null;
+                    if (cat is not null) first.Category = cat;
+                    var toImport = new List<ImportRow> { first }; if (second is not null) toImport.Add(second);
+                    var titles = toImport.Select(r => r.Row.Title).ToList();
+                    await ivm.ImportRows(toImport);
+                    var left = ivm.Rows.Count;
+                    var okCount = ivm.Results.Count(r => r.Ok);
+                    var saved = state.Library.ListSongs(t).Where(s => titles.Contains(s.Title)).ToList();
+                    var catOk = cat is null || !ivm.Results[0].Ok || saved.Any(s => s.CategoryId == cat.Id && s.Title == titles[0]);
+                    report.AppendLine($"    import run: results={ivm.Results.Count} ok={okCount} rowsLeft={left} savedSongs={saved.Count} categoryApplied={catOk}");
+                    foreach (var res in ivm.Results) report.AppendLine($"      {res.File}: {res.Status}");
+                    // imported rows leave the list, rejected rows stay (with their reason shown)
+                    if (okCount == 0 || left != 3 - okCount || !catOk || ivm.Rows.Any(r => r.ImportError is null && toImport.Contains(r))) failures++;
+                    foreach (var s in saved) state.Library.DeleteSong(t, s.Id);
+                    Save(window, Path.Combine(outDir, "import-after.png"));
+                    await ivm.AddDropped(new[] { wavs });   // rows back for the page screenshot
+                    await Task.Delay(300);
+                }
+                if (vm.Current is WeekGridViewModel gvm && gvm.Active is not null && gvm.Clocks.Count > 0)
+                {
+                    // paint one cell, save, reload from the database, then restore it
+                    var gid = gvm.Active.Id; var original = gvm.Slots[5];
+                    var brush = gvm.Brushes.First(b => b.Clock is not null);
+                    gvm.SelectBrushCommand.Execute(brush);
+                    gvm.PaintRange(0, 0, 5, 5);
+                    await gvm.SaveCommand.ExecuteAsync(null);
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);   // let the posted UI updates run
+                    var stored = state.Clocks.ListGrids(t).First(g => g.Id == gid).Slots[5];
+                    var ok = stored == brush.Clock!.Id && !gvm.Dirty && gvm.Slots[5] == brush.Clock.Id;
+                    report.AppendLine($"    grid paint+save: {(ok ? "ok" : "FAILED")} stored={stored} dirty={gvm.Dirty}");
+                    if (!ok) failures++;
+                    gvm.PaintRange(0, 0, 5, 5); gvm.Slots[5] = original; await gvm.SaveCommand.ExecuteAsync(null);
                 }
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 Save(window, Path.Combine(outDir, $"{name}.png"));

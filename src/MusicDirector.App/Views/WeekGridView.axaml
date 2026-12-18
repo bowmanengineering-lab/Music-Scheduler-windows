@@ -119,7 +119,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </Border>
-        <ctl:WeekGridControl x:Name="Grid" MinHeight="520" EmptyBrush="{DynamicResource MdSurface2}" LabelBrush="{DynamicResource MdTextMuted}" />
+        <ctl:WeekGridControl x:Name="Grid" MinHeight="560" EmptyBrush="{DynamicResource MdSurface2}" LabelBrush="{DynamicResource MdTextMuted}" />
       </DockPanel>
     </Border>
   </DockPanel>

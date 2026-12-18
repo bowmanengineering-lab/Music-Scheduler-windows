@@ -52,6 +52,7 @@ public sealed partial class ReviewRow : ObservableObject
     public string ArtistOld => ArtistChanged ? Artist : "";
     public string ConfColor => Confidence switch { "high" => "#3dbf7d", "medium" => "#e0a43c", "low" => "#e05c5c", "user" => "#4f8ef7", _ => "#7f8c8d" };
     public bool NoMatch => string.IsNullOrEmpty(SuggestedCode) || SuggestedCode == "??";
+    partial void OnOverrideChanged(CategoryChoice? oldValue, CategoryChoice? newValue) { if (newValue is null && oldValue is not null) Override = oldValue; }
     partial void OnBpmChanged(int? value) => OnPropertyChanged(nameof(BpmText));
     partial void OnKeyChanged(string? value) => OnPropertyChanged(nameof(KeyText));
     public bool ShowTitleFix => TitleChanged; public bool ShowArtistFix => ArtistChanged;
@@ -348,7 +349,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
                 if (OptCategory) r.Ticked = !r.Anomaly && (r.Confidence == "user" || (r.Confidence != "low" && r.SuggestedCategoryId is not null));
                 if (target is not null && r.Confidence != "user" && r.SuggestedCategoryId is not null && r.SuggestedCategoryId != s.CategoryId && !r.NoMatch)
                 { r.Override = OverrideChoices.First(c => c.Id == target.Id); r.Ticked = !r.Anomaly; }
-                r.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ReviewRow.Override) && r.Override?.Id is null) r.Ticked = false; RowsChanged(); };
+                r.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ReviewRow.Override) && r.Override is not null && r.Override.Id is null) r.Ticked = false; RowsChanged(); };
                 Rows.Add(r);
             }
             if (OptKey)

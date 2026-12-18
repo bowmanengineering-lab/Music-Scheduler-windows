@@ -18,6 +18,10 @@ public sealed partial class ImportRow : ObservableObject
     [ObservableProperty] private bool _selected = true;
     [ObservableProperty] private CategoryChoice? _category;
     [ObservableProperty] private string _automationCategory;
+    /// <summary>Why the last import attempt rejected this row (it stays in the list until fixed or removed).</summary>
+    [ObservableProperty] private string? _importError;
+    public bool HasImportError => ImportError is not null;
+    partial void OnImportErrorChanged(string? value) => OnPropertyChanged(nameof(HasImportError));
 
     public ImportRow(ImportViewModel owner, ImportService.ScannedRow row, string relativePath, string sourcePath)
     {
@@ -39,7 +43,12 @@ public sealed partial class ImportRow : ObservableObject
     public int IntroMs => Row.IntroMs;
     public string CategoryName => Category?.Id is null ? "" : Category.Label;
     public string ChunksSort => (HasError ? "0" : "1") + Chunks;
-    partial void OnCategoryChanged(CategoryChoice? value) { Row.CategoryId = value?.Id; OnPropertyChanged(nameof(CategoryName)); }
+    partial void OnCategoryChanged(CategoryChoice? oldValue, CategoryChoice? newValue)
+    {
+        // A recycled grid row's ComboBox pushes null before its items are set; never let that clear the choice
+        if (newValue is null) { if (oldValue is not null) Category = oldValue; return; }
+        Row.CategoryId = newValue.Id; OnPropertyChanged(nameof(CategoryName));
+    }
     partial void OnAutomationCategoryChanged(string value) => Row.AutomationCategory = value;
     public void Notify(string property) => OnPropertyChanged(property);
     public void Refresh() { foreach (var p in new[] { nameof(Title), nameof(Artist), nameof(Duration), nameof(Intro), nameof(Chunks), nameof(HasError), nameof(ErrorText), nameof(DurationMs), nameof(IntroMs), nameof(ChunksSort) }) OnPropertyChanged(p); AutomationCategory = Row.AutomationCategory; }
@@ -343,7 +352,7 @@ public sealed partial class ImportViewModel : ViewModelBase
     [RelayCommand]
     private Task ImportSelected() => CanImportSelected ? ImportRows(Rows.Where(r => r.Selected).ToList()) : Task.CompletedTask;
 
-    private async Task ImportRows(List<ImportRow> rows)
+    internal async Task ImportRows(List<ImportRow> rows)
     {
         if (rows.Count == 0) return;
         Importing = true; Error = null;
@@ -359,6 +368,7 @@ public sealed partial class ImportViewModel : ViewModelBase
                 var ok = res.SongId is not null && res.Error is null;
                 Results.Add(new ImportResultRow(res.FileName, ok ? "✓ Imported" : "✗ " + res.Error, ok, res.ArtistCreated ? "+ artist created" : ""));
                 if (ok) { Rows.Remove(rows[i]); if (rows[i].Row.FilePath.Length > 0) okIds.Add((res.SongId!, rows[i].Row.FilePath, rows[i].Row.Title)); }
+                else rows[i].ImportError = res.Error ?? "not imported";
             }
             HasResults = true; RowsChanged();
             _importedIds = okIds.Select(x => x.Id).ToList();

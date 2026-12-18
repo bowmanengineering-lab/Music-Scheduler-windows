@@ -1,5 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using MusicDirector.App.ViewModels;
 
 namespace MusicDirector.App.Views;
@@ -15,6 +17,14 @@ public partial class WeekGridView : UserControl
         Grid.RangePainted += (d0, d1, h0, h1) => { _vm?.PaintRange(d0, d1, h0, h1); Grid.Refresh(); };
         Grid.DayClicked += d => { _vm?.FillDay(d); Grid.Refresh(); };
         Grid.HourClicked += h => { _vm?.FillHour(h); Grid.Refresh(); };
+        // Drag-painting past the top or bottom edge scrolls the page so the far cells can be reached
+        Grid.AutoScrollRequested += dy =>
+        {
+            var sv = this.FindAncestorOfType<ScrollViewer>();
+            if (sv is null) return;
+            var step = Math.Sign(dy) * Math.Min(40, Math.Abs(dy) / 2 + 8);
+            sv.Offset = new Vector(sv.Offset.X, Math.Max(0, sv.Offset.Y + step));
+        };
     }
 
     private void Bind()

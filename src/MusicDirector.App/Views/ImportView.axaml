@@ -86,6 +86,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="4,0">
                   <TextBlock Text="{Binding Chunks}" FontSize="10" Classes="muted" VerticalAlignment="Center" />
                   <Border Classes="badge" Background="#e05c5c" IsVisible="{Binding HasError}" ToolTip.Tip="{Binding ErrorText}"><TextBlock Text="ERR" /></Border>
+                  <Border Classes="badge" Background="#e0a43c" IsVisible="{Binding HasImportError}" ToolTip.Tip="{Binding ImportError}"><TextBlock Text="NOT IMPORTED" /></Border>
                 </StackPanel>
               </DataTemplate></DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
@@ -96,7 +97,7 @@
             </DataGridTemplateColumn>
           </DataGrid.Columns>
         </DataGrid>
-        <TextBlock Classes="muted" Text="Click a column header to sort. Click rows with Shift or Ctrl to select several; the checkboxes follow. Double-click a row for Song Details (edit fields, timing, raw chunk data)." />
+        <TextBlock Classes="muted" Text="Click a column header to sort. Click rows with Shift or Ctrl to select several; the checkboxes follow. Double-click a row for Song Details. Imported songs leave this list; a row that was rejected stays with a NOT IMPORTED tag (hover it for the reason)." />
       </StackPanel>
     </Border>
 

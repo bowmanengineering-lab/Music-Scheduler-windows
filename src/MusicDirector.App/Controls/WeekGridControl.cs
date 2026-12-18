@@ -9,7 +9,9 @@ namespace MusicDirector.App.Controls;
 public sealed record ClockSwatch(string Id, string Name, string Color);
 
 /// <summary>The 7×24 week grid: paint a rectangle of cells with the selected clock (or erase),
-/// click a day header to fill the day, click an hour label to fill the row.</summary>
+/// click a day header to fill the day, click an hour label to fill the row. The pressed cell is
+/// painted at once and the rectangle is committed on release, or if capture is lost mid-drag, so
+/// a paint is never thrown away.</summary>
 public sealed class WeekGridControl : Control
 {
     public static readonly StyledProperty<IReadOnlyList<string?>?> SlotsProperty = AvaloniaProperty.Register<WeekGridControl, IReadOnlyList<string?>?>(nameof(Slots));
@@ -29,6 +31,8 @@ public sealed class WeekGridControl : Control
     public event Action<int, int, int, int>? RangePainted;
     public event Action<int>? DayClicked;
     public event Action<int>? HourClicked;
+    /// <summary>The pointer is above (negative) or below (positive) the control while painting: the host scrolls.</summary>
+    public event Action<double>? AutoScrollRequested;
 
     private const double LabelW = 44, HeaderH = 24;
     private static readonly string[] Days = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
@@ -57,6 +61,9 @@ public sealed class WeekGridControl : Control
         return (d, h);
     }
 
+    private (int Day, int Hour) ClampCell(Point p) =>
+        (Math.Clamp((int)((p.X - LabelW) / CellW), 0, 6), Math.Clamp((int)((p.Y - HeaderH) / CellH), 0, 23));
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         var p = e.GetPosition(this);
@@ -77,6 +84,7 @@ public sealed class WeekGridControl : Control
         if (cell is null) return;
         _anchor = _corner = cell; _painting = true;
         e.Pointer.Capture(this);
+        e.Handled = true;
         InvalidateVisual();
     }
 
@@ -84,22 +92,32 @@ public sealed class WeekGridControl : Control
     {
         if (!_painting) return;
         var p = e.GetPosition(this);
-        int d = Math.Clamp((int)((p.X - LabelW) / CellW), 0, 6), h = Math.Clamp((int)((p.Y - HeaderH) / CellH), 0, 23);
-        if (_corner != (d, h)) { _corner = (d, h); InvalidateVisual(); }
+        var c = ClampCell(p);
+        if (_corner != c) { _corner = c; InvalidateVisual(); }
+        if (p.Y < 0) AutoScrollRequested?.Invoke(p.Y);
+        else if (p.Y > Bounds.Height) AutoScrollRequested?.Invoke(p.Y - Bounds.Height);
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         if (!_painting) return;
-        _painting = false;
+        _corner = ClampCell(e.GetPosition(this));
+        Commit();
         e.Pointer.Capture(null);
+        e.Handled = true;
+    }
+
+    /// <summary>Capture can drop when the pointer leaves the window; keep what was painted so far.</summary>
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { if (_painting) Commit(); }
+
+    private void Commit()
+    {
+        _painting = false;
         if (_anchor is { } a && _corner is { } c)
             RangePainted?.Invoke(Math.Min(a.Day, c.Day), Math.Max(a.Day, c.Day), Math.Min(a.Hour, c.Hour), Math.Max(a.Hour, c.Hour));
         _anchor = _corner = null;
         InvalidateVisual();
     }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { _painting = false; _anchor = _corner = null; InvalidateVisual(); }
 
     private static Color ParseColor(string hex) { try { return Color.Parse(hex); } catch { return Color.Parse("#555555"); } }
 
