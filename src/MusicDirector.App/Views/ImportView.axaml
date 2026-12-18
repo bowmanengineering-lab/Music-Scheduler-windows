@@ -8,20 +8,11 @@
     <c:HexBrushConverter x:Key="HexBrush" />
     <c:HexColorConverter x:Key="HexColor" />
   </UserControl.Resources>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
   <StackPanel Spacing="12">
     <TextBlock Classes="h1" Text="Import Audio Files" />
     <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-    <Border Classes="card" Padding="12">
-      <StackPanel Spacing="4">
-        <DockPanel>
-          <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseBaseCommand}" Margin="8,0,0,0" />
-          <TextBlock DockPanel.Dock="Left" Text="Audio folder for file paths (optional):" Classes="muted" VerticalAlignment="Center" Margin="0,0,8,0" />
-          <TextBox Text="{Binding BaseFolder}" Watermark="e.g. C:\Audio\Music" FontFamily="Consolas" LostFocus="OnBaseFolderLostFocus" />
-        </DockPanel>
-        <TextBlock Classes="muted" Text="Used to build file_path for each song. Leave blank to store each file's own path." />
-      </StackPanel>
-    </Border>
 
     <Border x:Name="DropZone" Classes="card" BorderThickness="2" Padding="24" DragDrop.AllowDrop="True">
       <StackPanel Spacing="6" HorizontalAlignment="Center">
@@ -131,4 +122,5 @@
       </StackPanel>
     </Border>
   </StackPanel>
+  </ScrollViewer>
 </UserControl>

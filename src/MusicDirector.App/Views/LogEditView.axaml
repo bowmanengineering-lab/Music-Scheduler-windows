@@ -52,7 +52,7 @@
   </UserControl.Styles>
   <DockPanel>
     <!-- Log list -->
-    <StackPanel DockPanel.Dock="Top" Spacing="10" IsVisible="{Binding !HasLog}">
+    <ScrollViewer DockPanel.Dock="Top" IsVisible="{Binding !HasLog}" VerticalScrollBarVisibility="Auto"><StackPanel Spacing="10">
       <TextBlock Classes="h1" Text="Edit Log" />
       <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
       <TextBlock Classes="muted" Text="Loading log…" IsVisible="{Binding LoadingLog}" />
@@ -80,7 +80,7 @@
           </ItemsControl>
         </StackPanel>
       </Border>
-    </StackPanel>
+    </StackPanel></ScrollViewer>
 
     <!-- Editor -->
     <DockPanel IsVisible="{Binding HasLog}">
@@ -132,14 +132,14 @@
 
       <Grid ColumnDefinitions="*,12,320">
         <Border Grid.Column="0" Classes="card" Padding="0">
-          <DataGrid x:Name="Grid" ItemsSource="{Binding Entries}" AutoGenerateColumns="False" CanUserSortColumns="False" SelectionMode="Single" MinHeight="400" MaxHeight="820">
+          <DataGrid x:Name="Grid" ItemsSource="{Binding Entries}" AutoGenerateColumns="False" CanUserSortColumns="False" SelectionMode="Single">
             <DataGrid.Styles>
               <Style Selector="DataGridRow">
                 <Setter Property="Opacity" Value="{Binding Opacity}" />
               </Style>
             </DataGrid.Styles>
             <DataGrid.Columns>
-              <DataGridTextColumn Header="TIME" Binding="{Binding DisplayTime}" Width="98" FontFamily="Consolas" Foreground="{DynamicResource MdTextMuted}" />
+              <DataGridTextColumn Header="TIME" Binding="{Binding DisplayTime}" Width="90" FontFamily="Consolas" Foreground="{DynamicResource MdTextMuted}" />
               <DataGridTemplateColumn Header="CAT" Width="66">
                 <DataGridTemplateColumn.CellTemplate><DataTemplate>
                   <Border Classes="badge" Background="{Binding CatColor, Converter={StaticResource HexBrush}}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0"><TextBlock Text="{Binding CatCode}" /></Border>
@@ -152,8 +152,8 @@
               </DataGridTemplateColumn>
               <DataGridTextColumn Header="ARTIST" Binding="{Binding Artist}" Width="2*" Foreground="{DynamicResource MdTextMuted}" />
               <DataGridTextColumn Header="DUR" Binding="{Binding Dur}" Width="66" FontFamily="Consolas" />
-              <DataGridTextColumn Header="SCORE" Binding="{Binding Score}" Width="74" />
-              <DataGridTemplateColumn Header="" Width="110">
+              <DataGridTextColumn Header="SCORE" Binding="{Binding Score}" Width="64" />
+              <DataGridTemplateColumn Header="" Width="84">
                 <DataGridTemplateColumn.CellTemplate><DataTemplate>
                   <ItemsControl ItemsSource="{Binding Flags}" VerticalAlignment="Center" Margin="4,0">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="3" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -165,13 +165,13 @@
                   </ItemsControl>
                 </DataTemplate></DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTemplateColumn Header="" Width="250">
+              <DataGridTemplateColumn Header="" Width="196">
                 <DataGridTemplateColumn.CellTemplate><DataTemplate>
                   <StackPanel Orientation="Horizontal" Spacing="3" Margin="4,0" VerticalAlignment="Center">
                     <Button Classes="xs primary" Content="Pick" IsVisible="{Binding ShowPick}" Command="{Binding $parent[DataGrid].DataContext.PickCommand}" CommandParameter="{Binding}" />
                     <Button Classes="xs" Content="Replace" IsVisible="{Binding ShowReplace}" Command="{Binding $parent[DataGrid].DataContext.PickCommand}" CommandParameter="{Binding}" />
-                    <Button Classes="xs danger" Content="Clear" IsVisible="{Binding ShowReplace}" Command="{Binding $parent[DataGrid].DataContext.UnscheduleCommand}" CommandParameter="{Binding}" />
-                    <Button Classes="xs" Content="📅" ToolTip.Tip="Schedule map" IsVisible="{Binding HasSong}" Command="{Binding $parent[DataGrid].DataContext.ShowEntryBubbleCommand}" CommandParameter="{Binding}" />
+                    <Button Classes="xs danger" Content="✕" ToolTip.Tip="Clear this position" IsVisible="{Binding ShowReplace}" Command="{Binding $parent[DataGrid].DataContext.UnscheduleCommand}" CommandParameter="{Binding}" />
+                    <Button Classes="xs" Content="📅" ToolTip.Tip="Schedule map" IsVisible="{Binding HasSong}" Click="OnBubbleClick" />
                     <Button Classes="xs" Content="▲" ToolTip.Tip="Move up (within the hour)" IsEnabled="{Binding CanMoveUp}" Command="{Binding $parent[DataGrid].DataContext.MoveUpCommand}" CommandParameter="{Binding}" />
                     <Button Classes="xs" Content="▼" ToolTip.Tip="Move down (within the hour)" IsEnabled="{Binding CanMoveDown}" Command="{Binding $parent[DataGrid].DataContext.MoveDownCommand}" CommandParameter="{Binding}" />
                     <Button Classes="xs" Content="{Binding MixPlaying, Converter={x:Static c:BoolConverters.PlayStop}}" ToolTip.Tip="Preview transition" IsVisible="{Binding HasMixNext}" Command="{Binding $parent[DataGrid].DataContext.MixPreviewCommand}" CommandParameter="{Binding}" />

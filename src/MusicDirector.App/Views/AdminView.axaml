@@ -3,6 +3,7 @@
              xmlns:vm="using:MusicDirector.App.ViewModels"
              x:Class="MusicDirector.App.Views.AdminView"
              x:DataType="vm:AdminViewModel">
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
   <StackPanel Spacing="12">
     <TextBlock Classes="h1" Text="Stations &amp; Groups" />
     <TextBlock Classes="muted" TextWrapping="Wrap" MaxWidth="900" HorizontalAlignment="Left" Text="Every station belongs to a broadcast group. Stations in the same group share one song library (songs, artists, categories, events); each station keeps its own clocks, week grids, rules and logs. The active station is chosen in the top bar." />
@@ -91,4 +92,5 @@
       </DataGrid>
     </Border>
   </StackPanel>
+  </ScrollViewer>
 </UserControl>

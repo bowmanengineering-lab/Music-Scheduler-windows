@@ -22,6 +22,7 @@
       <Setter Property="BorderBrush" Value="{DynamicResource MdAccent}" />
     </Style>
   </UserControl.Styles>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
   <StackPanel Spacing="12">
     <TextBlock Classes="h1" Text="🤖 AI Song Analyzer" />
     <Border Classes="banner-error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="danger" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
@@ -250,4 +251,5 @@
       </StackPanel>
     </Border>
   </StackPanel>
+  </ScrollViewer>
 </UserControl>

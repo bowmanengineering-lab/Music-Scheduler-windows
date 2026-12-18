@@ -4,6 +4,7 @@
              xmlns:v="using:MusicDirector.App.Views"
              x:Class="MusicDirector.App.Views.RulesView"
              x:DataType="vm:RulesViewModel">
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
   <StackPanel Spacing="12">
     <DockPanel>
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
@@ -37,4 +38,5 @@
       </StackPanel>
     </Border>
   </StackPanel>
+  </ScrollViewer>
 </UserControl>

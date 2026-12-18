@@ -93,7 +93,7 @@ public sealed class ScheduleService
                 Notes = cp?.Notes ?? "",
                 OffsetSeconds = cp?.OffsetSeconds ?? 0,
                 IsBreak = cp?.IsBreak ?? false,
-                BreakDurationMs = ev?.DurationMs ?? cp?.BreakDurationMs ?? 0,
+                BreakDurationMs = cp is { BreakDurationMs: > 0 } ? cp.BreakDurationMs : ev?.DurationMs ?? 0,
                 EventStartsAtSeconds = ev is not null && isSpotBreak ? ev.StartsAtSeconds : null,
                 EventTitle = ev?.Title ?? "",
                 EventId = ev?.EventId ?? "",

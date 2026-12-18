@@ -61,8 +61,6 @@
     <!-- Transport bar (shows while a song is loaded) -->
     <v:PlayerBar DockPanel.Dock="Bottom" />
     <!-- Page -->
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-      <ContentControl Content="{Binding Current}" Margin="20" />
-    </ScrollViewer>
+    <ContentControl Content="{Binding Current}" Margin="20,16,20,16" />
   </DockPanel>
 </Window>

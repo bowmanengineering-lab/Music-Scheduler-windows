@@ -34,9 +34,11 @@ public sealed partial class EntryRow : ObservableObject
     public bool IsSpotBreak => View.PositionType == "spot_break";
     public string CatCode => Category?.ShortCode ?? "—";
     public string CatColor => Category?.Color ?? "#888888";
-    public string Title => HasSong ? Entry.Song!.Title : IsUnscheduled ? "UNSCHEDULED POSITION" : IsSpotBreak ? (View.EventTitle.Length > 0 ? View.EventTitle : View.EventId.Length > 0 ? View.EventId : "Spot Break") + (View.EventStartsAtSeconds is int s ? $"  @ {s / 60:00}:{s % 60:00}" : "")
+    public bool IsTimesync => View.PositionType == "timesync";
+    public string Title => HasSong ? Entry.Song!.Title : IsUnscheduled ? "UNSCHEDULED POSITION" : IsTimesync ? "⏱ TIMESYNC — next hour starts at :00"
+        : IsSpotBreak ? (View.EventTitle.Length > 0 ? View.EventTitle : View.EventId.Length > 0 ? View.EventId : "Spot Break") + (View.EventStartsAtSeconds is int s ? $"  @ {s / 60:00}:{s % 60:00}" : "")
         : View.Notes.Length > 0 ? View.Notes : Category?.Name ?? "—";
-    public string TitleColor => IsUnscheduled ? "#e05c5c" : IsSpotBreak ? "#e0a43c" : HasSong ? "#e8eaf0" : "#9aa1ad";
+    public string TitleColor => IsUnscheduled ? "#e05c5c" : IsTimesync ? "#4f8ef7" : IsSpotBreak ? "#e0a43c" : HasSong ? "#e8eaf0" : "#9aa1ad";
     public bool TitleItalic => !HasSong && !IsUnscheduled && !IsSpotBreak && View.Notes.Length > 0;
     public string Artist => Entry.Song?.Artist?.Name ?? "";
     public string Dur => HasSong ? Converters.Fmt.Ms(Entry.Song!.DurationMs) : "";
@@ -438,17 +440,18 @@ public sealed partial class LogEditViewModel : ViewModelBase
         var pa = AudioPaths.ResolveAudioFile(row.Entry.Song!.FilePath, folder);
         var pb = AudioPaths.ResolveAudioFile(next.Entry.Song!.FilePath, folder);
         if (pa is null || pb is null) { Error = "Audio file not found for the transition preview."; return; }
-        if (!tp.Start(row.Id, pa, pb, row.Entry.Song!.DurationMs)) Error = tp.Error;
+        if (!tp.Start(row.Id, pa, pb, row.Entry.Song!.DurationMs, row.Entry.Song!.SeguePointMs)) Error = tp.Error;
+        else Flash(tp.Status, 6000);
     }
 
     // ── Bubble map ────────────────────────────────────────────────────────────
 
-    [RelayCommand]
-    private Task ShowEntryBubble(EntryRow row) => row.HasSong ? LoadBubble(row.Entry.Song!) : Task.CompletedTask;
+    /// <summary>Load the schedule map for an entry's song; the view shows it in a flyout by the row.</summary>
+    public Task ShowEntryBubble(EntryRow row) => row.HasSong ? LoadBubble(row.Entry.Song!, panel: false) : Task.CompletedTask;
 
-    private async Task LoadBubble(Song song)
+    private async Task LoadBubble(Song song, bool panel = true)
     {
-        BubbleTitle = song.Title; ShowBubble = true; BubblePlays = null;
+        BubbleTitle = song.Title; ShowBubble = panel; BubblePlays = null;
         try
         {
             var (past, future) = await Task.Run(() => _main.State.Schedule.SongScheduleGrid(_main.Tenant, song.Id));

@@ -3,31 +3,34 @@
              xmlns:vm="using:MusicDirector.App.ViewModels"
              x:Class="MusicDirector.App.Views.ArtistsView"
              x:DataType="vm:ArtistsViewModel">
-  <StackPanel Spacing="12">
-    <DockPanel>
-      <Button DockPanel.Dock="Right" Classes="primary" Content="+ Add Artist" Command="{Binding NewCommand}" />
-      <TextBlock Classes="h1" Text="Artists" VerticalAlignment="Center" />
-    </DockPanel>
-    <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
-    <Border Classes="card" IsVisible="{Binding ShowForm}">
-      <StackPanel Spacing="8">
-        <TextBlock Classes="h2" Text="{Binding FormTitle}" />
-        <TextBlock Classes="label" Text="Name" />
-        <TextBox Text="{Binding FormName}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320" />
-        <TextBlock Classes="label" Text="Aliases (comma-separated)" />
-        <TextBox Text="{Binding FormAliases}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320" />
-        <TextBlock Classes="label" Text="Notes" />
-        <TextBox Text="{Binding FormNotes}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320" />
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <Button Classes="primary" Content="{Binding SaveLabel}" Command="{Binding SaveCommand}" />
-          <Button Content="Cancel" Command="{Binding CancelCommand}" />
+  <DockPanel>
+    <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,10">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Classes="primary" Content="+ Add Artist" Command="{Binding NewCommand}" />
+        <TextBlock Classes="h1" Text="Artists" VerticalAlignment="Center" />
+      </DockPanel>
+      <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <Border Classes="card" IsVisible="{Binding ShowForm}">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h2" Text="{Binding FormTitle}" />
+          <TextBlock Classes="label" Text="Name" />
+          <TextBox Text="{Binding FormName}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320" />
+          <TextBlock Classes="label" Text="Aliases (comma-separated)" />
+          <TextBox Text="{Binding FormAliases}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320" />
+          <TextBlock Classes="label" Text="Notes" />
+          <TextBox Text="{Binding FormNotes}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="primary" Content="{Binding SaveLabel}" Command="{Binding SaveCommand}" />
+            <Button Content="Cancel" Command="{Binding CancelCommand}" />
+          </StackPanel>
         </StackPanel>
-      </StackPanel>
-    </Border>
+      </Border>
+    </StackPanel>
     <Border Classes="card">
-      <StackPanel Spacing="8">
-        <TextBox Text="{Binding Search}" Watermark="Search artists…" MaxWidth="300" HorizontalAlignment="Left" />
-        <DataGrid x:Name="Grid" ItemsSource="{Binding Artists}" AutoGenerateColumns="False" MaxHeight="640">
+      <DockPanel>
+        <TextBox DockPanel.Dock="Top" Text="{Binding Search}" Watermark="Search artists…" MaxWidth="300" HorizontalAlignment="Left" Margin="0,0,0,8" />
+        <TextBlock DockPanel.Dock="Bottom" Classes="muted" Text="No artists yet" IsVisible="{Binding !Artists.Count}" HorizontalAlignment="Center" Margin="0,16" />
+        <DataGrid x:Name="Grid" ItemsSource="{Binding Artists}" AutoGenerateColumns="False">
           <DataGrid.Columns>
             <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" />
             <DataGridTemplateColumn Header="Aliases" Width="2*">
@@ -53,8 +56,7 @@
             </DataGridTemplateColumn>
           </DataGrid.Columns>
         </DataGrid>
-        <TextBlock Classes="muted" Text="No artists yet" IsVisible="{Binding !Artists.Count}" HorizontalAlignment="Center" Margin="0,16" />
-      </StackPanel>
+      </DockPanel>
     </Border>
-  </StackPanel>
+  </DockPanel>
 </UserControl>

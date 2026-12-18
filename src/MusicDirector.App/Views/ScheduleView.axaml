@@ -30,6 +30,7 @@
       <Setter Property="Background" Value="{DynamicResource MdSurface2}" />
     </Style>
   </UserControl.Styles>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
   <StackPanel Spacing="12">
     <TextBlock Classes="h1" Text="Schedule" />
     <Grid ColumnDefinitions="*,16,340">
@@ -232,4 +233,5 @@
       </Border>
     </Grid>
   </StackPanel>
+  </ScrollViewer>
 </UserControl>

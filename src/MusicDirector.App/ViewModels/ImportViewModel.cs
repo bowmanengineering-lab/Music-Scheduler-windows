@@ -246,7 +246,7 @@ public sealed partial class ImportViewModel : ViewModelBase
                 var scanned = await Task.Run(() => chunk.Select(f => (f, Row: _main.State.Import.Scan(f.Path))).ToList());
                 foreach (var (f, row) in scanned)
                 {
-                    row.FilePath = BuildFilePath(Path.GetFileName(f.Path), BaseFolder.Trim().Length > 0 ? f.Rel : f.Path);
+                    row.FilePath = f.Path;   // the file's real path on this machine; never rewritten
                     if (row.AutomationCategory.Length == 0)
                     {
                         var auto = ImportService.ExtractAutoCat(f.Rel);

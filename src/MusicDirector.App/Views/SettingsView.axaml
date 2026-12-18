@@ -21,6 +21,7 @@
       <Setter Property="MinHeight" Value="40" />
     </Style>
   </UserControl.Styles>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
   <StackPanel Spacing="12" MaxWidth="900" HorizontalAlignment="Left">
     <DockPanel>
       <Button DockPanel.Dock="Right" Classes="primary" Content="Save Settings" Command="{Binding SaveCommand}" IsEnabled="{Binding !Busy}" />
@@ -227,4 +228,5 @@
       </StackPanel>
     </Border>
   </StackPanel>
+  </ScrollViewer>
 </UserControl>

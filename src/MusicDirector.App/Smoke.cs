@@ -45,6 +45,8 @@ public static class Smoke
         catch (Exception e) { File.WriteAllText(Path.Combine(outDir, "report.txt"), "OPEN FAILED: " + e); Environment.Exit(2); return; }
         var vm = new MainViewModel(state);
         window.DataContext = vm;
+        if (Environment.GetEnvironmentVariable("MD_SMOKE_SIZE") is { Length: > 0 } sz && sz.Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out var winW) && int.TryParse(wh[1], out var winH))
+        { window.Width = winW; window.Height = winH; }
         window.Show();
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         report.AppendLine($"db={dbPath} station={state.Tenant?.StationName} stations={vm.Stations.Count}");
@@ -97,13 +99,18 @@ public static class Smoke
                         foreach (var line in trace.Take(40)) report.AppendLine("      " + line);
                         Save(window, Path.Combine(outDir, "clocks-break.png"));
                         var beforeSave = pos.EventId;
+                        pos.BreakDurationText = "1:30";                       // own break length
+                        cvm.AddPositionCommand.Execute("timesync");           // and a timesync after it
                         await cvm.SavePositionsCommand.ExecuteAsync(null);
                         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                        var stored = state.Clocks.GetClock(t, cvm.Selected!.Id)!.Positions.OrderBy(p => p.OrderIndex).Last();
-                        var shown = cvm.Positions.Last();
-                        var okBreak = beforeSave == "SMOKE BREAK" && stored.EventId == "SMOKE BREAK" && shown.EventId == "SMOKE BREAK" && shown.SpotBreakChoice?.EventId == "SMOKE BREAK";
-                        report.AppendLine($"    spot break: {(okBreak ? "ok" : "FAILED")} choiceFound={choice is not null} beforeSave={beforeSave} stored={stored.EventId} shownAfter={shown.EventId} shownChoice={shown.SpotBreakChoice?.EventId} saveError={cvm.SaveError}");
+                        var storedAll = state.Clocks.GetClock(t, cvm.Selected!.Id)!.Positions.OrderBy(p => p.OrderIndex).ToList();
+                        var stored = storedAll[^2]; var storedSync = storedAll[^1];
+                        var shown = cvm.Positions[^2];
+                        var okBreak = beforeSave == "SMOKE BREAK" && stored.EventId == "SMOKE BREAK" && stored.BreakDurationMs == 90000 && storedSync.PositionType == "timesync"
+                                      && shown.EventId == "SMOKE BREAK" && shown.SpotBreakChoice?.EventId == "SMOKE BREAK" && shown.BreakDurationText == "1:30";
+                        report.AppendLine($"    spot break: {(okBreak ? "ok" : "FAILED")} choiceFound={choice is not null} beforeSave={beforeSave} stored={stored.EventId} storedDur={stored.BreakDurationMs} sync={storedSync.PositionType} shownAfter={shown.EventId} shownChoice={shown.SpotBreakChoice?.EventId} shownDur={shown.BreakDurationText} saveError={cvm.SaveError}");
                         if (!okBreak) failures++;
+                        Save(window, Path.Combine(outDir, "clocks-break.png"));
                         state.Clocks.DeleteClock(t, cvm.Selected.Id);
                         state.Library.DeleteEvent(t, ev.Id);
                         await cvm.OnActivatedAsync();

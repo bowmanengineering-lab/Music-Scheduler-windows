@@ -38,13 +38,29 @@ public sealed partial class RuleCategoryChoice : ObservableObject
 /// <summary>One row of the positions table.</summary>
 public sealed partial class PositionVm : ObservableObject
 {
-    public static readonly string[] Types = { "music", "spot_break", "liner", "news", "promo", "note" };
+    public static readonly string[] Types = { "music", "spot_break", "liner", "news", "promo", "note", "timesync" };
     private readonly ClocksViewModel _owner;
     public string? Id { get; }
     public List<string> AlternateCategoryIds { get; }
     public int OffsetSeconds { get; }
     public bool IsBreak { get; }
-    public int BreakDurationMs { get; }
+    /// <summary>Break length set on the position (0 = use the event's own length).</summary>
+    [ObservableProperty] private int _breakDurationMs;
+    public bool IsTimesync => Type == "timesync";
+    public string StartsAtText => ResolvedEvent?.StartsAtSeconds is int s ? $"@ {s / 60}:{s % 60:00}" : "";
+    /// <summary>The break duration as m:ss; blank shows the event's own length as the effective value.</summary>
+    public string BreakDurationText
+    {
+        get => BreakDurationMs > 0 ? Converters.Fmt.Ms(BreakDurationMs) : (ResolvedEvent is { DurationMs: > 0 } ev ? Converters.Fmt.Ms(ev.DurationMs) : "");
+        set
+        {
+            int ms = 0;
+            try { ms = Converters.Fmt.ParseTimeMs(value) ?? 0; } catch (FormatException) { OnPropertyChanged(); return; }
+            if (ResolvedEvent is { DurationMs: > 0 } ev && ms == ev.DurationMs) ms = 0;   // same as the event: keep following it
+            BreakDurationMs = ms;
+        }
+    }
+    partial void OnBreakDurationMsChanged(int value) { OnPropertyChanged(nameof(BreakDurationText)); _owner.PositionsChanged(); }
 
     [ObservableProperty] private string _type;
     [ObservableProperty] private string? _categoryId;
@@ -57,7 +73,7 @@ public sealed partial class PositionVm : ObservableObject
 
     public PositionVm(ClocksViewModel owner, ClockPosition p)
     {
-        _owner = owner; Id = p.Id; AlternateCategoryIds = p.AlternateCategoryIds.ToList(); OffsetSeconds = p.OffsetSeconds; IsBreak = p.IsBreak; BreakDurationMs = p.BreakDurationMs;
+        _owner = owner; Id = p.Id; AlternateCategoryIds = p.AlternateCategoryIds.ToList(); OffsetSeconds = p.OffsetSeconds; IsBreak = p.IsBreak; _breakDurationMs = p.BreakDurationMs;
         _type = p.PositionType; _categoryId = p.CategoryId; _eventId = p.EventId ?? ""; _notes = p.Notes;
         SyncChoices();
     }
@@ -117,8 +133,8 @@ public sealed partial class PositionVm : ObservableObject
         foreach (var i in items) target.Add(i);
     }
     public Category? Category => CategoryId is null ? null : _owner.CategoryById(CategoryId);
-    public string TintColor => IsSpotBreak ? "#c0392b" : Category?.Color ?? (IsNote ? "#e0a43c" : "#000000");
-    public double TintOpacity => IsSpotBreak ? 0.25 : Category is not null ? 0.27 : IsNote ? 0.08 : 0;
+    public string TintColor => IsSpotBreak ? "#c0392b" : IsTimesync ? "#4f8ef7" : Category?.Color ?? (IsNote ? "#e0a43c" : "#000000");
+    public double TintOpacity => IsSpotBreak ? 0.25 : IsTimesync ? 0.18 : Category is not null ? 0.27 : IsNote ? 0.08 : 0;
     public string EventBorder => EventId.Length == 0 ? "#3a3f4a" : ResolvedEvent is not null ? "#3dbf7d" : EventLookedUp ? "#e05c5c" : "#3a3f4a";
     public string EventTitle => ResolvedEvent?.Title ?? "";
     public string SpotBreakInfo => ResolvedEvent is null ? "" : (ResolvedEvent.StartsAtSeconds is int s ? $"@ {s / 60}:{s % 60:00}  " : "") + Converters.Fmt.Ms(ResolvedEvent.DurationMs);
@@ -127,7 +143,7 @@ public sealed partial class PositionVm : ObservableObject
     {
         if (newValue is null) { Type = oldValue ?? "music"; return; }
         SyncChoices();
-        foreach (var p in new[] { nameof(IsNote), nameof(IsSpotBreak), nameof(IsCategoryType), nameof(HasEventInput), nameof(TintColor), nameof(TintOpacity) }) OnPropertyChanged(p);
+        foreach (var p in new[] { nameof(IsNote), nameof(IsSpotBreak), nameof(IsTimesync), nameof(IsCategoryType), nameof(HasEventInput), nameof(TintColor), nameof(TintOpacity) }) OnPropertyChanged(p);
         _owner.PositionsChanged();
     }
     partial void OnCategoryIdChanged(string? value) { SyncChoices(); OnPropertyChanged(nameof(Category)); OnPropertyChanged(nameof(TintColor)); OnPropertyChanged(nameof(TintOpacity)); _owner.PositionsChanged(); }
@@ -137,7 +153,7 @@ public sealed partial class PositionVm : ObservableObject
         SyncChoices(); _owner.ResolveEvent(this); _owner.PositionsChanged();
     }
     partial void OnNotesChanged(string value) => _owner.PositionsChanged();
-    partial void OnResolvedEventChanged(Event? value) { OnPropertyChanged(nameof(EventBorder)); OnPropertyChanged(nameof(EventTitle)); OnPropertyChanged(nameof(SpotBreakInfo)); }
+    partial void OnResolvedEventChanged(Event? value) { OnPropertyChanged(nameof(EventBorder)); OnPropertyChanged(nameof(EventTitle)); OnPropertyChanged(nameof(SpotBreakInfo)); OnPropertyChanged(nameof(StartsAtText)); OnPropertyChanged(nameof(BreakDurationText)); }
     partial void OnEventLookedUpChanged(bool value) => OnPropertyChanged(nameof(EventBorder));
 
     public ClockPosition ToPosition(int index) => new()
@@ -324,7 +340,8 @@ public sealed partial class ClocksViewModel : ViewModelBase
     /// average (or 3:30) so every music position still gets a slice of the dial.</summary>
     private double PosAvgMs(PositionVm p)
     {
-        if (p.Type == "note") return 0;
+        if (p.Type is "note" or "timesync") return 0;
+        if (p.IsSpotBreak || p.IsBreak) return BreakMs(p);
         if (p.ResolvedEvent is { DurationMs: > 0 } ev && (ev.EventType == "spot_break" || p.IsBreak)) return ev.DurationMs;
         if (p.CategoryId is not null && _stats.TryGetValue(p.CategoryId, out var avg) && avg > 0) return avg;
         if (p.Type == "music") return _stats.Count > 0 ? _stats.Values.Average() : 210_000;
@@ -332,6 +349,9 @@ public sealed partial class ClocksViewModel : ViewModelBase
     }
 
     private static string FmtMs(double ms) { var s = (int)Math.Round(ms / 1000); return $"{s / 60}:{s % 60:00}"; }
+
+    /// <summary>A break's length: the position's own value, else the event's, else 3:00.</summary>
+    private static double BreakMs(PositionVm p) => p.BreakDurationMs > 0 ? p.BreakDurationMs : p.ResolvedEvent is { DurationMs: > 0 } ev ? ev.DurationMs : 180000.0;
 
     private void Recompute()
     {
@@ -367,9 +387,19 @@ public sealed partial class ClocksViewModel : ViewModelBase
         foreach (var p in Positions)
         {
             if (p.Type == "note") { p.Running = "—"; continue; }
+            if (p.IsTimesync)
+            {
+                // a marker, not a duration: everything queued so far is placed, the sync sits at its end
+                var at = windowStart + queue.Sum(q => q.ms);
+                PlaceWindow(Math.Min(Hour, at));
+                windowStart = Math.Min(Hour, at);
+                slices.Add(new DialSlice(windowStart, 1500, "#ffffff", "", false));
+                p.Running = FmtMs(windowStart);
+                continue;
+            }
             if (p.IsSpotBreak)
             {
-                var dur = p.ResolvedEvent is { DurationMs: > 0 } ev ? ev.DurationMs : 180000.0;
+                var dur = BreakMs(p);
                 if (p.ResolvedEvent?.StartsAtSeconds is int s)
                 {
                     var anchor = s * 1000.0;
@@ -392,12 +422,12 @@ public sealed partial class ClocksViewModel : ViewModelBase
 
     private static string SliceColor(PositionVm p) => p.Type switch
     {
-        "music" => p.Category?.Color ?? "#5b9bd5", "spot_break" => "#c0392b", "liner" => "#6c757d", "news" => "#c0392b", "promo" => "#8e44ad", _ => "#aaaaaa",
+        "music" => p.Category?.Color ?? "#5b9bd5", "spot_break" => "#c0392b", "liner" => "#6c757d", "news" => "#c0392b", "promo" => "#8e44ad", "timesync" => "#ffffff", _ => "#aaaaaa",
     };
 
     private static string SliceLabel(PositionVm p) => p.Type switch
     {
-        "music" => p.Category?.ShortCode ?? "MUS", "spot_break" => "SB", "liner" => "LIN", "news" => "NWS", "promo" => "PRO", _ => p.Type.Length >= 3 ? p.Type[..3].ToUpperInvariant() : p.Type.ToUpperInvariant(),
+        "music" => p.Category?.ShortCode ?? "MUS", "spot_break" => "SB", "liner" => "LIN", "news" => "NWS", "promo" => "PRO", "timesync" => "SYNC", _ => p.Type.Length >= 3 ? p.Type[..3].ToUpperInvariant() : p.Type.ToUpperInvariant(),
     };
 
     private void RebuildChips()
