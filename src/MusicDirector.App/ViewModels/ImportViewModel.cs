@@ -12,14 +12,16 @@ public sealed partial class ImportRow : ObservableObject
 {
     public ImportService.ScannedRow Row { get; }
     public string RelativePath { get; }
+    /// <summary>Where the scanned file really is on this machine (Row.FilePath may be rewritten under a base folder).</summary>
+    public string SourcePath { get; }
     private readonly ImportViewModel _owner;
     [ObservableProperty] private bool _selected = true;
     [ObservableProperty] private CategoryChoice? _category;
     [ObservableProperty] private string _automationCategory;
 
-    public ImportRow(ImportViewModel owner, ImportService.ScannedRow row, string relativePath)
+    public ImportRow(ImportViewModel owner, ImportService.ScannedRow row, string relativePath, string sourcePath)
     {
-        _owner = owner; Row = row; RelativePath = relativePath; _automationCategory = row.AutomationCategory;
+        _owner = owner; Row = row; RelativePath = relativePath; SourcePath = sourcePath; _automationCategory = row.AutomationCategory;
         _category = owner.CategoryChoices.FirstOrDefault();
     }
 
@@ -225,7 +227,7 @@ public sealed partial class ImportViewModel : ViewModelBase
                         if (auto.Length == 0) auto = ImportService.ExtractAutoCat(f.Path);
                         if (auto.Length > 0) row.AutomationCategory = auto;
                     }
-                    var ir = new ImportRow(this, row, f.Rel);
+                    var ir = new ImportRow(this, row, f.Rel, f.Path);
                     ir.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ImportRow.Selected)) RowsChanged(); };
                     Rows.Add(ir);
                 }
@@ -274,16 +276,35 @@ public sealed partial class ImportViewModel : ViewModelBase
     private async Task DeleteSelected()
     {
         var n = SelectedCount; if (n == 0) return;
-        if (!await Dialogs.ConfirmAsync($"Remove {n} selected song{(n == 1 ? "" : "s")} from the list?", "Remove from list", "Remove")) return;
-        foreach (var r in Rows.Where(r => r.Selected).ToList()) Rows.Remove(r);
-        RowsChanged();
+        var (ok, deleteFiles) = await Dialogs.ConfirmWithOptionAsync($"Remove {n} selected song{(n == 1 ? "" : "s")} from the list?",
+            $"Also move the {(n == 1 ? "file" : $"{n} files")} to the Recycle Bin", "Remove from list", "Remove");
+        if (!ok) return;
+        await RemoveRows(Rows.Where(r => r.Selected).ToList(), deleteFiles);
     }
 
     [RelayCommand]
     private async Task RemoveRow(ImportRow r)
     {
-        if (!await Dialogs.ConfirmAsync($"Remove \"{(r.Row.Title.Length > 0 ? r.Row.Title : r.FileName)}\" from the list?", "Remove from list", "Remove")) return;
-        Rows.Remove(r); RowsChanged();
+        var (ok, deleteFile) = await Dialogs.ConfirmWithOptionAsync($"Remove \"{(r.Row.Title.Length > 0 ? r.Row.Title : r.FileName)}\" from the list?",
+            "Also move the file to the Recycle Bin", "Remove from list", "Remove");
+        if (!ok) return;
+        await RemoveRows(new List<ImportRow> { r }, deleteFile);
+    }
+
+    /// <summary>Take rows off the list; optionally recycle their files. Rows whose file could not be
+    /// recycled stay in the list so nothing is lost silently.</summary>
+    private async Task RemoveRows(List<ImportRow> rows, bool deleteFiles)
+    {
+        var failures = new List<string>();
+        if (deleteFiles)
+        {
+            failures = await Task.Run(() => RecycleBin.Delete(rows.Select(r => r.SourcePath)));
+            var failedPaths = failures.Select(f => f.Split(": ")[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            rows = rows.Where(r => !failedPaths.Contains(Path.GetFullPath(r.SourcePath)) && !failedPaths.Contains(r.SourcePath)).ToList();
+        }
+        foreach (var r in rows) Rows.Remove(r);
+        RowsChanged();
+        if (failures.Count > 0) await Dialogs.AlertAsync($"{failures.Count} file(s) were not moved to the Recycle Bin and stay in the list:\n\n{string.Join("\n", failures.Take(15))}");
     }
 
     [RelayCommand]

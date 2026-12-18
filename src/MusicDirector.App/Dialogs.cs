@@ -40,6 +40,37 @@ public static class Dialogs
         return result;
     }
 
+    /// <summary>Confirm with an extra checkbox (for example "also delete the files"). Returns
+    /// (confirmed, option ticked). The option starts unticked.</summary>
+    public static async Task<(bool Ok, bool Option)> ConfirmWithOptionAsync(string message, string optionText, string title = "Confirm", string okText = "OK", string cancelText = "Cancel")
+    {
+        var owner = Owner;
+        if (owner is null) return (false, false);
+        var result = false;
+        var dlg = new Window
+        {
+            Title = title, Width = 460, SizeToContent = SizeToContent.Height, CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
+        };
+        var option = new CheckBox { Content = optionText, IsChecked = false };
+        var ok = new Button { Content = okText, Classes = { "primary" }, MinWidth = 80 };
+        var cancel = new Button { Content = cancelText, MinWidth = 80 };
+        ok.Click += (_, _) => { result = true; dlg.Close(); };
+        cancel.Click += (_, _) => dlg.Close();
+        dlg.Content = new StackPanel
+        {
+            Margin = new Thickness(20), Spacing = 14,
+            Children =
+            {
+                new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 13 },
+                option,
+                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children = { cancel, ok } },
+            },
+        };
+        await dlg.ShowDialog(owner);
+        return (result, result && option.IsChecked == true);
+    }
+
     public static async Task AlertAsync(string message, string title = "Music Director")
     {
         var owner = Owner;

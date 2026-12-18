@@ -6,6 +6,7 @@
              x:DataType="vm:CategoriesViewModel">
   <UserControl.Resources>
     <c:HexBrushConverter x:Key="HexBrush" />
+    <c:HexColorConverter x:Key="HexColor" />
   </UserControl.Resources>
   <StackPanel Spacing="12">
     <DockPanel>
@@ -22,10 +23,10 @@
         <WrapPanel Orientation="Horizontal">
           <StackPanel Margin="0,0,10,0" Width="220"><TextBlock Classes="label" Text="Name" /><TextBox Text="{Binding FormName}" /></StackPanel>
           <StackPanel Margin="0,0,10,0" Width="70"><TextBlock Classes="label" Text="Code" /><TextBox Text="{Binding FormCode}" MaxLength="3" /></StackPanel>
-          <StackPanel Margin="0,0,10,0" Width="120"><TextBlock Classes="label" Text="Color" />
+          <StackPanel Margin="0,0,10,0" Width="170"><TextBlock Classes="label" Text="Color" />
             <StackPanel Orientation="Horizontal" Spacing="6">
-              <Border Width="26" Height="26" CornerRadius="4" Background="{Binding FormColor, Converter={StaticResource HexBrush}}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="1" />
-              <TextBox Text="{Binding FormColor}" Width="84" />
+              <ColorPicker Color="{Binding FormColor, Converter={StaticResource HexColor}, Mode=TwoWay}" Width="60" MinHeight="28" IsAlphaEnabled="False" IsAlphaVisible="False" ToolTip.Tip="Pick the category colour" />
+              <TextBox Text="{Binding FormColor}" Width="84" FontFamily="Consolas" ToolTip.Tip="Hex colour, e.g. #4f8ef7" />
             </StackPanel>
           </StackPanel>
           <StackPanel Margin="0,0,10,0" Width="90" IsVisible="{Binding FormIsMusic}"><TextBlock Classes="label" Text="Sched Order" ToolTip.Tip="Scheduler pass order: 1 fills before 2, 0 = last." /><NumericUpDown Value="{Binding FormOrder}" Minimum="0" Increment="1" FormatString="0" /></StackPanel>

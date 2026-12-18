@@ -88,7 +88,7 @@ public sealed class ImportDetailsWindow : Window
         notes.LostFocus += (_, _) => r.Notes = notes.Text ?? "";
 
         var play = new Button { Content = "▶ Preview", Classes = { "sm" } };
-        play.Click += (_, _) => { if (File.Exists(row.Row.FilePath) || File.Exists(row.RelativePath)) AudioPlayer.Instance.Toggle(File.Exists(row.Row.FilePath) ? row.Row.FilePath : row.RelativePath, "import:" + row.FileName, row.FileName); };
+        play.Click += (_, _) => { if (File.Exists(row.SourcePath)) AudioPlayer.Instance.Toggle(row.SourcePath, "import:" + row.FileName, row.FileName); };
         var rescan = new Button { Content = "↺ Re-scan", Classes = { "sm" } };
         rescan.Click += async (_, _) =>
         {

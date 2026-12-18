@@ -6,6 +6,7 @@
              x:DataType="vm:RuleListViewModel">
   <UserControl.Resources>
     <c:HexBrushConverter x:Key="HexBrush" />
+    <c:HexColorConverter x:Key="HexColor" />
   </UserControl.Resources>
   <UserControl.Styles>
     <Style Selector="Border.rulecard">
@@ -59,7 +60,7 @@
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                 <Button Classes="xs" Content="{Binding HardLabel}" ToolTip.Tip="Toggle hard/soft" Command="{Binding $parent[ItemsControl].DataContext.ToggleHardCommand}" CommandParameter="{Binding}" />
                 <StackPanel Orientation="Horizontal" Spacing="3" IsVisible="{Binding $parent[ItemsControl].DataContext.ShowColor}">
-                  <Border Width="18" Height="18" CornerRadius="3" Background="{Binding EffectiveColor, Converter={StaticResource HexBrush}}" ToolTip.Tip="Flag color" />
+                  <ColorPicker Color="{Binding Color, Converter={StaticResource HexColor}, Mode=TwoWay}" Width="46" MinHeight="22" IsAlphaEnabled="False" IsAlphaVisible="False" ToolTip.Tip="Flag color" />
                   <TextBox Text="{Binding Color}" Width="74" MinHeight="22" Padding="4,0" FontSize="11" FontFamily="Consolas" />
                 </StackPanel>
                 <Button Classes="xs" Content="▲" Command="{Binding $parent[ItemsControl].DataContext.MoveUpCommand}" CommandParameter="{Binding}" ToolTip.Tip="Move up (broken earlier)" />

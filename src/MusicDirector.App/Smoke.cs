@@ -68,6 +68,7 @@ public static class Smoke
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 if (vm.Current is ClocksViewModel cvm && cvm.Clocks.Count > 0) { await cvm.SelectClockCommand.ExecuteAsync(cvm.Clocks[0]); await Task.Delay(300); }
                 if (vm.Current is LibraryViewModel) await Task.Delay(400);
+                if (vm.Current is CategoriesViewModel catVm) { catVm.NewMusicCommand.Execute(null); await Task.Delay(200); }
                 if (vm.Current is ImportViewModel ivm && Environment.GetEnvironmentVariable("MD_SMOKE_WAVS") is { Length: > 0 } wavs && Directory.Exists(wavs))
                 {
                     await ivm.AddDropped(new[] { wavs });
@@ -104,6 +105,17 @@ public static class Smoke
             }
         }
         catch (Exception e) { failures++; report.AppendLine($"songedit: EXCEPTION {e.Message}\n{e.StackTrace}"); }
+        // recycle-bin helper used by the Import page's "also delete the file" option
+        try
+        {
+            var probe = Path.Combine(outDir, "recycle-probe.wav");
+            File.WriteAllBytes(probe, new byte[] { 0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0 });
+            var fails = RecycleBin.Delete(new[] { probe, Path.Combine(outDir, "does-not-exist.wav") });
+            var gone = !File.Exists(probe);
+            report.AppendLine($"recycle: probe removed={gone} failures={fails.Count} ({string.Join("; ", fails)})");
+            if (!gone || fails.Count != 1) failures++;
+        }
+        catch (Exception e) { failures++; report.AppendLine($"recycle: EXCEPTION {e.Message}"); }
         // end to end: generate one far-future day with the engine, then remove it again
         try
         {

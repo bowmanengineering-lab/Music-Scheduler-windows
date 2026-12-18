@@ -6,6 +6,7 @@
              x:DataType="vm:AiAnalysisViewModel">
   <UserControl.Resources>
     <c:HexBrushConverter x:Key="HexBrush" />
+    <c:HexColorConverter x:Key="HexColor" />
   </UserControl.Resources>
   <UserControl.Styles>
     <Style Selector="Button.tab">
@@ -161,7 +162,7 @@
       <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding ShowNewCat}">
         <TextBox Text="{Binding NewCatName}" Watermark="Category name" Width="180" />
         <TextBox Text="{Binding NewCatCode}" Watermark="Code" Width="70" MaxLength="6" />
-        <Border Width="26" Height="26" CornerRadius="4" Background="{Binding NewCatColor, Converter={StaticResource HexBrush}}" />
+        <ColorPicker Color="{Binding NewCatColor, Converter={StaticResource HexColor}, Mode=TwoWay}" Width="54" MinHeight="26" IsAlphaEnabled="False" IsAlphaVisible="False" ToolTip.Tip="Category color" />
         <TextBox Text="{Binding NewCatColor}" Width="80" FontFamily="Consolas" />
         <Button Classes="sm primary" Content="Create" Command="{Binding CreateCatCommand}" IsEnabled="{Binding CanCreateCat}" />
         <TextBlock Text="{Binding NewCatMessage}" Classes="muted" VerticalAlignment="Center" />

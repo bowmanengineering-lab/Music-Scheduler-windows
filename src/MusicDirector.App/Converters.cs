@@ -61,6 +61,20 @@ public sealed class BoolToTextConverter : IValueConverter
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
 
+/// <summary>Two-way "#rrggbb" text ⇄ Avalonia Color for the ColorPicker control. Always writes
+/// back opaque "#rrggbb" lower-case, the form the web app stores.</summary>
+public sealed class HexColorConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        try { return Color.Parse(string.IsNullOrWhiteSpace(value as string) ? "#888888" : (string)value!); }
+        catch { return Color.Parse("#888888"); }
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => value is Color c ? $"#{c.R:x2}{c.G:x2}{c.B:x2}" : value?.ToString();
+}
+
 public static class BoolConverters
 {
     public static readonly IValueConverter Bold = new FuncValueConverter<bool, FontWeight>(b => b ? FontWeight.Bold : FontWeight.Normal);
