@@ -1,0 +1,121 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             xmlns:c="using:MusicDirector.App.Converters"
+             x:Class="MusicDirector.App.Views.DetectIntrosView"
+             x:DataType="vm:DetectIntrosViewModel">
+  <UserControl.Resources>
+    <c:HexBrushConverter x:Key="HexBrush" />
+  </UserControl.Resources>
+  <StackPanel Spacing="12" MaxWidth="1000" HorizontalAlignment="Left">
+    <TextBlock Classes="h1" Text="Detect Intros" />
+    <TextBlock Classes="muted" Text="Uses Whisper AI to find the first vocal in each song. Results are shown for review before writing to the database." />
+    <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+    <!-- idle -->
+    <Border Classes="card" IsVisible="{Binding IsIdle}">
+      <StackPanel Spacing="10">
+        <TextBlock Classes="label" Text="SOURCE" />
+        <StackPanel Spacing="4">
+          <RadioButton Content="All songs with a file path" IsChecked="{Binding SourceAll}" GroupName="src" />
+          <RadioButton Content="Not yet analyzed (intro = null)" IsChecked="{Binding SourceUntagged}" GroupName="src" />
+          <RadioButton Content="By category" IsChecked="{Binding SourceCategory}" GroupName="src" />
+          <RadioButton Content="By artist" IsChecked="{Binding SourceArtist}" GroupName="src" />
+        </StackPanel>
+        <StackPanel IsVisible="{Binding SourceCategory}"><TextBlock Classes="label" Text="CATEGORY" />
+          <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}" Width="260" HorizontalAlignment="Left"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+        </StackPanel>
+        <StackPanel IsVisible="{Binding SourceArtist}"><TextBlock Classes="label" Text="ARTIST" />
+          <ComboBox ItemsSource="{Binding Artists}" SelectedItem="{Binding Artist}" Width="260" HorizontalAlignment="Left"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+        </StackPanel>
+        <TextBlock Classes="label" Text="WHISPER MODEL" />
+        <ComboBox ItemsSource="{Binding ModelChoices}" SelectedItem="{Binding Model}" Width="200" HorizontalAlignment="Left" />
+        <TextBlock Classes="muted" Text="The model is downloaded on first use (tiny ≈ 75 MB, base ≈ 140 MB, small ≈ 470 MB)." />
+        <TextBlock Classes="label" Text="OPTIONS" />
+        <CheckBox Content="Write CART chunk INT timer" IsChecked="{Binding WriteCart}" />
+        <Button Classes="primary" Content="Start Detection" Command="{Binding StartCommand}" IsEnabled="{Binding CanStart}" HorizontalAlignment="Left" />
+      </StackPanel>
+    </Border>
+
+    <!-- running -->
+    <Border Classes="card" IsVisible="{Binding IsRunning}">
+      <StackPanel Spacing="8">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Classes="danger sm" Content="Cancel" Command="{Binding CancelCommand}" />
+          <TextBlock Classes="h2" Text="Detecting intros…" VerticalAlignment="Center" />
+        </DockPanel>
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Right" Text="{Binding PctText}" Classes="muted" />
+          <TextBlock Text="{Binding StatusLine}" FontSize="12" />
+        </DockPanel>
+        <ProgressBar Value="{Binding Pct}" Maximum="100" Height="8" Foreground="{Binding BarColor, Converter={StaticResource HexBrush}}" />
+      </StackPanel>
+    </Border>
+
+    <!-- review -->
+    <Border Classes="card" IsVisible="{Binding IsReview}">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+          <Button Classes="sm" Content="Select All" Command="{Binding SelectAllCommand}" />
+          <Button Classes="sm" Content="Deselect All" Command="{Binding DeselectAllCommand}" />
+        </StackPanel>
+        <TextBlock Classes="h2" Text="Review Results" VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+
+    <!-- results table (running + review) -->
+    <Border Classes="card" Padding="0" IsVisible="{Binding Results.Count}">
+      <DataGrid ItemsSource="{Binding Results}" AutoGenerateColumns="False" MaxHeight="460" CanUserSortColumns="False" IsReadOnly="False">
+        <DataGrid.Styles>
+          <Style Selector="DataGridRow"><Setter Property="Opacity" Value="{Binding Opacity}" /></Style>
+        </DataGrid.Styles>
+        <DataGrid.Columns>
+          <DataGridTemplateColumn Width="36">
+            <DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding Accepted}" IsVisible="{Binding IsOk}" Margin="6,0" /></DataTemplate></DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTextColumn Header="Song" Binding="{Binding Song}" Width="3*" IsReadOnly="True" />
+          <DataGridTextColumn Header="Intro" Binding="{Binding Intro}" Width="80" FontFamily="Consolas" IsReadOnly="True" />
+          <DataGridTextColumn Header="First words" Binding="{Binding FirstWords}" Width="3*" FontStyle="Italic" Foreground="{DynamicResource MdTextMuted}" IsReadOnly="True" />
+          <DataGridTemplateColumn Header="Status" Width="70">
+            <DataGridTemplateColumn.CellTemplate><DataTemplate>
+              <Border Classes="badge" Background="{Binding BadgeColor, Converter={StaticResource HexBrush}}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0" ToolTip.Tip="{Binding Tip}"><TextBlock Text="{Binding Badge}" /></Border>
+            </DataTemplate></DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+        </DataGrid.Columns>
+      </DataGrid>
+    </Border>
+
+    <Border Classes="card" IsVisible="{Binding IsReview}">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Right" Text="{Binding Stats}" Classes="muted" VerticalAlignment="Center" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="primary" Content="{Binding ApplyLabel}" Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" />
+          <Button Content="Discard &amp; Run Again" Command="{Binding ResetCommand}" />
+          <TextBlock Classes="danger" Text="{Binding ApplyError}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="420" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- done -->
+    <Border Classes="banner-success" IsVisible="{Binding IsDone}">
+      <StackPanel Spacing="4">
+        <TextBlock Classes="success" FontSize="15" FontWeight="SemiBold" Text="{Binding DoneText}" />
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <TextBlock Classes="muted" Text="{Binding CartText}" IsVisible="{Binding WriteCart}" />
+          <TextBlock Classes="danger" Text="{Binding ErrorsText}" IsVisible="{Binding HasApplyErrors}" />
+        </StackPanel>
+        <TextBlock Classes="danger" Text="{Binding ApplyError}" IsVisible="{Binding HasApplyErrors}" TextWrapping="Wrap" />
+        <Button Content="Run Again" Command="{Binding ResetCommand}" HorizontalAlignment="Left" />
+      </StackPanel>
+    </Border>
+
+    <!-- cancelled -->
+    <Border Classes="banner" IsVisible="{Binding IsCancelled}">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding CancelledText}" />
+        <TextBlock Classes="danger" Text="{Binding JobError}" IsVisible="{Binding JobError, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <Button Content="Run Again" Command="{Binding ResetCommand}" HorizontalAlignment="Left" />
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

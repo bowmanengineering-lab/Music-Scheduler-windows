@@ -1,0 +1,126 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             xmlns:ctl="using:MusicDirector.App.Controls"
+             xmlns:c="using:MusicDirector.App.Converters"
+             x:Class="MusicDirector.App.Views.WeekGridView"
+             x:DataType="vm:WeekGridViewModel">
+  <UserControl.Resources>
+    <c:HexBrushConverter x:Key="HexBrush" />
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="Button.gridtab">
+      <Setter Property="Background" Value="{DynamicResource MdSurface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MdBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Button.gridtab.active">
+      <Setter Property="BorderBrush" Value="{DynamicResource MdAccent}" />
+      <Setter Property="Background" Value="{DynamicResource MdAccentLight}" />
+      <Setter Property="Foreground" Value="{DynamicResource MdAccent}" />
+    </Style>
+    <Style Selector="Button.gridtab.holiday">
+      <Setter Property="BorderBrush" Value="#e0a43c" />
+    </Style>
+    <Style Selector="Button.gridtab.holiday.active">
+      <Setter Property="Background" Value="#1fe0a43c" />
+      <Setter Property="Foreground" Value="#e0a43c" />
+    </Style>
+    <Style Selector="Border.swatchitem">
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="6,3" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.swatchitem.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource MdAccent}" />
+      <Setter Property="Background" Value="{DynamicResource MdAccentLight}" />
+    </Style>
+  </UserControl.Styles>
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+      <Button DockPanel.Dock="Right" Content="+ New Grid" Command="{Binding NewGridCommand}" />
+      <TextBlock Classes="h1" Text="Week Program Grid" VerticalAlignment="Center" />
+    </DockPanel>
+    <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Grids}" Margin="0,0,0,10">
+      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:GridTab">
+          <Button Classes="gridtab" Classes.active="{Binding IsActive}" Classes.holiday="{Binding IsHoliday}" Margin="0,0,6,6"
+                  Command="{Binding $parent[ItemsControl].DataContext.SelectGridCommand}" CommandParameter="{Binding}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="{Binding Name}" />
+              <Border Classes="badge" Background="{DynamicResource MdAccent}" IsVisible="{Binding IsDefault}" VerticalAlignment="Center"><TextBlock Text="DEFAULT" /></Border>
+              <Border Classes="badge" Background="#e0a43c" IsVisible="{Binding IsHoliday}" VerticalAlignment="Center"><TextBlock Text="HOLIDAY" /></Border>
+            </StackPanel>
+          </Button>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <TextBlock DockPanel.Dock="Top" Classes="muted" Text="No grids yet — create one to get started." IsVisible="{Binding !HasGrids}" Margin="0,0,0,10" />
+
+    <Border DockPanel.Dock="Top" Classes="card" IsVisible="{Binding ShowForm}" Margin="0,0,0,10">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="h2" Text="{Binding FormTitle}" />
+        <WrapPanel>
+          <StackPanel Width="220" Margin="0,0,12,6"><TextBlock Classes="label" Text="Name" /><TextBox Text="{Binding FormName}" /></StackPanel>
+          <StackPanel Width="340" Margin="0,0,12,6"><TextBlock Classes="label" Text="Description" /><TextBox Text="{Binding FormDescription}" /></StackPanel>
+          <CheckBox Content="Holiday grid" IsChecked="{Binding FormHoliday}" Margin="0,12,12,0" />
+          <CheckBox Content="Set as default" IsChecked="{Binding FormDefault}" Margin="0,12,0,0" />
+        </WrapPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="primary" Content="{Binding FormSaveLabel}" Command="{Binding SaveFormCommand}" />
+          <Button Content="Cancel" Command="{Binding CancelFormCommand}" />
+          <TextBlock Classes="danger" Text="{Binding FormError}" VerticalAlignment="Center" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card" IsVisible="{Binding !HasActive}" DockPanel.Dock="Top">
+      <TextBlock Classes="muted" Text="Create a grid to define which format clock plays each hour of the week." />
+    </Border>
+
+    <Border Classes="card" IsVisible="{Binding HasActive}" Padding="12">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+            <Button Classes="sm" Content="Discard" Command="{Binding DiscardCommand}" IsVisible="{Binding Dirty}" />
+            <Button Classes="sm" Content="Edit Info" Command="{Binding EditInfoCommand}" />
+            <Button Classes="sm" Content="Set Default" Command="{Binding SetDefaultCommand}" IsVisible="{Binding ActiveNotDefault}" />
+            <Button Classes="sm primary" Content="Save" Command="{Binding SaveCommand}" IsEnabled="{Binding Dirty}" />
+            <Button Classes="sm danger" Content="Delete" Command="{Binding DeleteCommand}" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <TextBlock Text="{Binding ActiveName}" FontWeight="SemiBold" />
+            <Border Classes="badge" Background="{DynamicResource MdAccent}" IsVisible="{Binding ActiveIsDefault}" VerticalAlignment="Center"><TextBlock Text="DEFAULT" /></Border>
+            <Border Classes="badge" Background="#e0a43c" IsVisible="{Binding ActiveIsHoliday}" VerticalAlignment="Center"><TextBlock Text="HOLIDAY" /></Border>
+            <TextBlock Classes="warning" Text="● unsaved" IsVisible="{Binding Dirty}" VerticalAlignment="Center" />
+            <TextBlock Classes="danger" Text="{Binding Error}" VerticalAlignment="Center" />
+          </StackPanel>
+        </DockPanel>
+        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,0,0,1" Padding="0,0,0,8" Margin="0,0,0,8">
+          <ItemsControl ItemsSource="{Binding Brushes}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:BrushChoice">
+                <Border Classes="swatchitem" Classes.selected="{Binding IsSelected}" Margin="0,0,6,4"
+                        PointerPressed="OnBrushPressed">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Border Width="14" Height="14" CornerRadius="3" Background="{Binding Color, Converter={StaticResource HexBrush}}">
+                      <TextBlock Text="✕" FontSize="9" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsErase}" />
+                    </Border>
+                    <TextBlock Text="{Binding Name}" FontSize="12" MaxWidth="110" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+        <ctl:WeekGridControl x:Name="Grid" MinHeight="520" EmptyBrush="{DynamicResource MdSurface2}" LabelBrush="{DynamicResource MdTextMuted}" />
+      </DockPanel>
+    </Border>
+  </DockPanel>
+</UserControl>

@@ -1,0 +1,171 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+
+namespace MusicDirector.App.Controls;
+
+public sealed record ClockSwatch(string Id, string Name, string Color);
+
+/// <summary>The 7×24 week grid: paint a rectangle of cells with the selected clock (or erase),
+/// click a day header to fill the day, click an hour label to fill the row.</summary>
+public sealed class WeekGridControl : Control
+{
+    public static readonly StyledProperty<IReadOnlyList<string?>?> SlotsProperty = AvaloniaProperty.Register<WeekGridControl, IReadOnlyList<string?>?>(nameof(Slots));
+    public static readonly StyledProperty<IReadOnlyList<ClockSwatch>?> ClocksProperty = AvaloniaProperty.Register<WeekGridControl, IReadOnlyList<ClockSwatch>?>(nameof(Clocks));
+    public static readonly StyledProperty<string?> BrushClockIdProperty = AvaloniaProperty.Register<WeekGridControl, string?>(nameof(BrushClockId));
+    public static readonly StyledProperty<IBrush?> EmptyBrushProperty = AvaloniaProperty.Register<WeekGridControl, IBrush?>(nameof(EmptyBrush));
+    public static readonly StyledProperty<IBrush?> LabelBrushProperty = AvaloniaProperty.Register<WeekGridControl, IBrush?>(nameof(LabelBrush));
+
+    public IReadOnlyList<string?>? Slots { get => GetValue(SlotsProperty); set => SetValue(SlotsProperty, value); }
+    public IReadOnlyList<ClockSwatch>? Clocks { get => GetValue(ClocksProperty); set => SetValue(ClocksProperty, value); }
+    /// <summary>Clock to paint with; null paints "erase".</summary>
+    public string? BrushClockId { get => GetValue(BrushClockIdProperty); set => SetValue(BrushClockIdProperty, value); }
+    public IBrush? EmptyBrush { get => GetValue(EmptyBrushProperty); set => SetValue(EmptyBrushProperty, value); }
+    public IBrush? LabelBrush { get => GetValue(LabelBrushProperty); set => SetValue(LabelBrushProperty, value); }
+
+    /// <summary>(day0, day1, hour0, hour1) inclusive, already normalised.</summary>
+    public event Action<int, int, int, int>? RangePainted;
+    public event Action<int>? DayClicked;
+    public event Action<int>? HourClicked;
+
+    private const double LabelW = 44, HeaderH = 24;
+    private static readonly string[] Days = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+    private (int Day, int Hour)? _anchor, _corner;
+    private bool _painting;
+
+    static WeekGridControl()
+    {
+        AffectsRender<WeekGridControl>(SlotsProperty, ClocksProperty, BrushClockIdProperty, EmptyBrushProperty, LabelBrushProperty);
+    }
+
+    public WeekGridControl() { Cursor = new Cursor(StandardCursorType.Cross); ClipToBounds = true; }
+
+    public void Refresh() => InvalidateVisual();
+
+    private double CellW => Math.Max(10, (Bounds.Width - LabelW) / 7);
+    private double CellH => Math.Max(10, (Bounds.Height - HeaderH) / 24);
+
+    private static string HourLabel(int h) => h == 0 ? "12AM" : h < 12 ? $"{h}AM" : h == 12 ? "12PM" : $"{h - 12}PM";
+
+    private (int Day, int Hour)? HitCell(Point p)
+    {
+        if (p.X < LabelW || p.Y < HeaderH) return null;
+        int d = (int)((p.X - LabelW) / CellW), h = (int)((p.Y - HeaderH) / CellH);
+        if (d < 0 || d > 6 || h < 0 || h > 23) return null;
+        return (d, h);
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        var p = e.GetPosition(this);
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (p.Y < HeaderH && p.X >= LabelW)
+        {
+            int d = (int)((p.X - LabelW) / CellW);
+            if (d is >= 0 and <= 6) DayClicked?.Invoke(d);
+            return;
+        }
+        if (p.X < LabelW && p.Y >= HeaderH)
+        {
+            int h = (int)((p.Y - HeaderH) / CellH);
+            if (h is >= 0 and <= 23) HourClicked?.Invoke(h);
+            return;
+        }
+        var cell = HitCell(p);
+        if (cell is null) return;
+        _anchor = _corner = cell; _painting = true;
+        e.Pointer.Capture(this);
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        if (!_painting) return;
+        var p = e.GetPosition(this);
+        int d = Math.Clamp((int)((p.X - LabelW) / CellW), 0, 6), h = Math.Clamp((int)((p.Y - HeaderH) / CellH), 0, 23);
+        if (_corner != (d, h)) { _corner = (d, h); InvalidateVisual(); }
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        if (!_painting) return;
+        _painting = false;
+        e.Pointer.Capture(null);
+        if (_anchor is { } a && _corner is { } c)
+            RangePainted?.Invoke(Math.Min(a.Day, c.Day), Math.Max(a.Day, c.Day), Math.Min(a.Hour, c.Hour), Math.Max(a.Hour, c.Hour));
+        _anchor = _corner = null;
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { _painting = false; _anchor = _corner = null; InvalidateVisual(); }
+
+    private static Color ParseColor(string hex) { try { return Color.Parse(hex); } catch { return Color.Parse("#555555"); } }
+
+    public override void Render(DrawingContext ctx)
+    {
+        var labelBrush = LabelBrush ?? Brushes.Gray;
+        var emptyBrush = EmptyBrush ?? new SolidColorBrush(Color.Parse("#23262d"));
+        var tf = new Typeface("Segoe UI, Inter, sans-serif");
+        var tfBold = new Typeface("Segoe UI, Inter, sans-serif", FontStyle.Normal, FontWeight.Bold);
+        double cw = CellW, ch = CellH;
+        var clocks = (Clocks ?? Array.Empty<ClockSwatch>()).ToDictionary(c => c.Id);
+        var slots = Slots;
+
+        for (int d = 0; d < 7; d++)
+        {
+            var t = new FormattedText(Days[d], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tfBold, 11, labelBrush);
+            ctx.DrawText(t, new Point(LabelW + d * cw + (cw - t.Width) / 2, (HeaderH - t.Height) / 2));
+        }
+        for (int h = 0; h < 24; h++)
+        {
+            var t = new FormattedText(HourLabel(h), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 10, labelBrush);
+            ctx.DrawText(t, new Point(LabelW - 6 - t.Width, HeaderH + h * ch + (ch - t.Height) / 2));
+        }
+
+        (int d0, int d1, int h0, int h1)? sel = null;
+        if (_painting && _anchor is { } a && _corner is { } c) sel = (Math.Min(a.Day, c.Day), Math.Max(a.Day, c.Day), Math.Min(a.Hour, c.Hour), Math.Max(a.Hour, c.Hour));
+        var brushClock = BrushClockId is not null ? clocks.GetValueOrDefault(BrushClockId) : null;
+        var white = Brushes.White;
+
+        for (int d = 0; d < 7; d++)
+            for (int h = 0; h < 24; h++)
+            {
+                var rect = new Rect(LabelW + d * cw + 1, HeaderH + h * ch + 1, cw - 2, ch - 2);
+                var id = slots is not null && slots.Count == 168 ? slots[d * 24 + h] : null;
+                string? label = null;
+                IBrush fill = emptyBrush;
+                if (id is not null)
+                {
+                    if (clocks.TryGetValue(id, out var cl)) { fill = new SolidColorBrush(ParseColor(cl.Color)); label = Trunc(cl.Name); }
+                    else { fill = new SolidColorBrush(Color.Parse("#555555")); label = Trunc(id); }
+                }
+                ctx.FillRectangle(fill, rect, 2);
+                bool inSel = sel is { } s && d >= s.d0 && d <= s.d1 && h >= s.h0 && h <= s.h1;
+                if (inSel)
+                {
+                    if (BrushClockId is not null)
+                    {
+                        var col = brushClock is not null ? ParseColor(brushClock.Color) : Color.Parse("#555555");
+                        ctx.FillRectangle(new SolidColorBrush(col, 0.75), rect, 2);
+                        ctx.DrawRectangle(new Pen(new SolidColorBrush(Colors.White, 0.6), 1, new DashStyle(new double[] { 2, 2 }, 0)), rect, 2);
+                        label = brushClock is not null ? Trunc(brushClock.Name) : "";
+                    }
+                    else
+                    {
+                        ctx.FillRectangle(new SolidColorBrush(Color.FromArgb(64, 120, 120, 120)), rect, 2);
+                        ctx.DrawRectangle(new Pen(labelBrush, 1, new DashStyle(new double[] { 2, 2 }, 0)), rect, 2);
+                        label = "";
+                    }
+                }
+                if (!string.IsNullOrEmpty(label) && cw > 30)
+                {
+                    var t = new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tfBold, 9, white);
+                    ctx.DrawText(t, new Point(rect.X + (rect.Width - t.Width) / 2, rect.Y + (rect.Height - t.Height) / 2));
+                }
+            }
+    }
+
+    private static string Trunc(string s) => s.Length > 8 ? s[..7] + "…" : s;
+}

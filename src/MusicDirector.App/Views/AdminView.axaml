@@ -1,0 +1,94 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             x:Class="MusicDirector.App.Views.AdminView"
+             x:DataType="vm:AdminViewModel">
+  <StackPanel Spacing="12">
+    <TextBlock Classes="h1" Text="Stations &amp; Groups" />
+    <TextBlock Classes="muted" TextWrapping="Wrap" MaxWidth="900" HorizontalAlignment="Left" Text="Every station belongs to a broadcast group. Stations in the same group share one song library (songs, artists, categories, events); each station keeps its own clocks, week grids, rules and logs. The active station is chosen in the top bar." />
+    <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+    <DockPanel>
+      <Button DockPanel.Dock="Right" Classes="primary" Content="+ New Station" Command="{Binding NewStationCommand}" />
+      <TextBlock Classes="h2" Text="Stations" VerticalAlignment="Center" />
+    </DockPanel>
+    <Border Classes="card" IsVisible="{Binding ShowStationForm}">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="h2" Text="{Binding StationFormTitle}" />
+        <WrapPanel>
+          <StackPanel Width="240" Margin="0,0,12,8"><TextBlock Classes="label" Text="Name" /><TextBox Text="{Binding StationName}" /></StackPanel>
+          <StackPanel Width="100" Margin="0,0,12,8"><TextBlock Classes="label" Text="Code" /><TextBox Text="{Binding StationCode}" MaxLength="8" /></StackPanel>
+          <StackPanel Width="240" Margin="0,0,12,8"><TextBlock Classes="label" Text="Group (library)" />
+            <ComboBox ItemsSource="{Binding GroupChoices}" SelectedItem="{Binding StationGroup}" HorizontalAlignment="Stretch">
+              <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Margin="0,0,12,8"><TextBlock Classes="label" Text="Active" /><CheckBox IsChecked="{Binding StationActive}" /></StackPanel>
+        </WrapPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="primary" Content="Save" Command="{Binding SaveStationCommand}" />
+          <Button Content="Cancel" Command="{Binding CancelStationCommand}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <Border Classes="card">
+      <DataGrid ItemsSource="{Binding Stations}" AutoGenerateColumns="False">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="Name" Binding="{Binding Station.Name}" Width="2*" />
+          <DataGridTextColumn Header="Code" Binding="{Binding Station.ShortCode}" Width="80" />
+          <DataGridTextColumn Header="Group" Binding="{Binding GroupName}" Width="2*" />
+          <DataGridTextColumn Header="Active" Binding="{Binding On}" Width="72" />
+          <DataGridTextColumn Header="" Binding="{Binding Current}" Width="90" Foreground="{DynamicResource MdAccent}" />
+          <DataGridTemplateColumn Header="" Width="200">
+            <DataGridTemplateColumn.CellTemplate><DataTemplate>
+              <StackPanel Orientation="Horizontal" Spacing="4" Margin="4,0">
+                <Button Classes="xs" Content="Use" Command="{Binding $parent[DataGrid].DataContext.UseStationCommand}" CommandParameter="{Binding}" />
+                <Button Classes="xs" Content="Edit" Command="{Binding $parent[DataGrid].DataContext.EditStationCommand}" CommandParameter="{Binding}" />
+                <Button Classes="xs danger" Content="Del" Command="{Binding $parent[DataGrid].DataContext.DeleteStationCommand}" CommandParameter="{Binding}" />
+              </StackPanel>
+            </DataTemplate></DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+        </DataGrid.Columns>
+      </DataGrid>
+    </Border>
+
+    <DockPanel Margin="0,12,0,0">
+      <Button DockPanel.Dock="Right" Content="+ New Group" Command="{Binding NewGroupCommand}" />
+      <TextBlock Classes="h2" Text="Groups" VerticalAlignment="Center" />
+    </DockPanel>
+    <Border Classes="card" IsVisible="{Binding ShowGroupForm}">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="h2" Text="{Binding GroupFormTitle}" />
+        <WrapPanel>
+          <StackPanel Width="240" Margin="0,0,12,8"><TextBlock Classes="label" Text="Name" /><TextBox Text="{Binding GroupName}" /></StackPanel>
+          <StackPanel Width="100" Margin="0,0,12,8"><TextBlock Classes="label" Text="Code" /><TextBox Text="{Binding GroupCode}" MaxLength="8" /></StackPanel>
+          <StackPanel Width="140" Margin="0,0,12,8"><TextBlock Classes="label" Text="Licensed stations (blank = unlimited)" /><TextBox Text="{Binding GroupLicense}" /></StackPanel>
+          <StackPanel Margin="0,0,12,8"><TextBlock Classes="label" Text="Active" /><CheckBox IsChecked="{Binding GroupActive}" /></StackPanel>
+        </WrapPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="primary" Content="Save" Command="{Binding SaveGroupCommand}" />
+          <Button Content="Cancel" Command="{Binding CancelGroupCommand}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <Border Classes="card">
+      <DataGrid ItemsSource="{Binding Groups}" AutoGenerateColumns="False">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="Name" Binding="{Binding Group.Name}" Width="2*" />
+          <DataGridTextColumn Header="Code" Binding="{Binding Group.ShortCode}" Width="90" />
+          <DataGridTextColumn Header="Stations" Binding="{Binding License}" Width="130" />
+          <DataGridTextColumn Header="Songs" Binding="{Binding Songs}" Width="80" />
+          <DataGridTextColumn Header="Active" Binding="{Binding On}" Width="72" />
+          <DataGridTemplateColumn Header="" Width="130">
+            <DataGridTemplateColumn.CellTemplate><DataTemplate>
+              <StackPanel Orientation="Horizontal" Spacing="4" Margin="4,0">
+                <Button Classes="xs" Content="Edit" Command="{Binding $parent[DataGrid].DataContext.EditGroupCommand}" CommandParameter="{Binding}" />
+                <Button Classes="xs danger" Content="Del" Command="{Binding $parent[DataGrid].DataContext.DeleteGroupCommand}" CommandParameter="{Binding}" />
+              </StackPanel>
+            </DataTemplate></DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+        </DataGrid.Columns>
+      </DataGrid>
+    </Border>
+  </StackPanel>
+</UserControl>

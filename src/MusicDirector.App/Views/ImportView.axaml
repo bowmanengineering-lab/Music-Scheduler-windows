@@ -1,0 +1,130 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             xmlns:c="using:MusicDirector.App.Converters"
+             x:Class="MusicDirector.App.Views.ImportView"
+             x:DataType="vm:ImportViewModel">
+  <UserControl.Resources>
+    <c:HexBrushConverter x:Key="HexBrush" />
+  </UserControl.Resources>
+  <StackPanel Spacing="12">
+    <TextBlock Classes="h1" Text="Import Audio Files" />
+    <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+    <Border Classes="card" Padding="12">
+      <StackPanel Spacing="4">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseBaseCommand}" Margin="8,0,0,0" />
+          <TextBlock DockPanel.Dock="Left" Text="Audio folder for file paths (optional):" Classes="muted" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBox Text="{Binding BaseFolder}" Watermark="e.g. C:\Audio\Music" FontFamily="Consolas" LostFocus="OnBaseFolderLostFocus" />
+        </DockPanel>
+        <TextBlock Classes="muted" Text="Used to build file_path for each song. Leave blank to store each file's own path." />
+      </StackPanel>
+    </Border>
+
+    <Border x:Name="DropZone" Classes="card" BorderThickness="2" Padding="24" DragDrop.AllowDrop="True">
+      <StackPanel Spacing="6" HorizontalAlignment="Center">
+        <TextBlock Text="♪" FontSize="36" HorizontalAlignment="Center" Foreground="{DynamicResource MdAccent}" />
+        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+          <TextBlock Text="Drop WAV files here, or" VerticalAlignment="Center" />
+          <Button Classes="sm" Content="browse files" Command="{Binding BrowseFilesCommand}" />
+          <TextBlock Text="/" VerticalAlignment="Center" />
+          <Button Classes="sm" Content="browse folder" Command="{Binding BrowseFolderCommand}" />
+        </StackPanel>
+        <TextBlock Classes="muted" Text="Reads CART and SCOT chunks automatically" HorizontalAlignment="Center" />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card" IsVisible="{Binding IsScanning}"><TextBlock Text="{Binding ScanLabel}" /></Border>
+
+    <Border Classes="card" IsVisible="{Binding HasRows}" Padding="12">
+      <StackPanel Spacing="8">
+        <WrapPanel>
+          <TextBlock Classes="h2" Text="{Binding ScannedLabel}" VerticalAlignment="Center" Margin="0,0,12,4" />
+          <ComboBox ItemsSource="{Binding BulkChoices}" SelectedItem="{Binding BulkCategory}" Width="220" Margin="0,0,6,4" IsVisible="{Binding !ShowNewCategory}">
+            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button Classes="sm" Content="{Binding ApplyLabel}" Command="{Binding ApplyBulkCommand}" IsEnabled="{Binding CanApplyBulk}" Margin="0,0,6,4" IsVisible="{Binding !ShowNewCategory}" />
+          <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowNewCategory}" Margin="0,0,6,4">
+            <TextBox Text="{Binding NewCatName}" Watermark="Name" Width="120" KeyDown="OnNewCatKey" />
+            <TextBox Text="{Binding NewCatCode}" Watermark="Code" Width="70" MaxLength="8" KeyDown="OnNewCatKey" />
+            <Border Width="26" Height="26" CornerRadius="4" Background="{Binding NewCatColor, Converter={StaticResource HexBrush}}" ToolTip.Tip="Category color" />
+            <TextBox Text="{Binding NewCatColor}" Width="80" FontFamily="Consolas" />
+            <Button Classes="sm primary" Content="Create &amp; Apply" Command="{Binding CreateAndApplyCommand}" IsEnabled="{Binding CanCreateCat}" />
+            <Button Classes="sm" Content="✕" Command="{Binding CancelNewCategoryCommand}" />
+          </StackPanel>
+          <Button Classes="sm danger" Content="{Binding DeleteLabel}" Command="{Binding DeleteSelectedCommand}" IsEnabled="{Binding CanDeleteSelected}" Margin="0,0,12,4" />
+          <Button Classes="sm" Content="Clear" Command="{Binding ClearCommand}" Margin="0,0,6,4" />
+          <Button Classes="sm primary" Content="{Binding ImportLabel}" Command="{Binding ImportCommand}" IsEnabled="{Binding CanImport}" Margin="0,0,0,4" />
+        </WrapPanel>
+        <DataGrid x:Name="Grid" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" CanUserSortColumns="True" IsReadOnly="False" MaxHeight="560" SelectionMode="Single">
+          <DataGrid.Columns>
+            <DataGridTemplateColumn Width="36" CanUserSort="False">
+              <DataGridTemplateColumn.Header><CheckBox IsChecked="True" Click="OnHeaderCheck" Margin="4,0" /></DataGridTemplateColumn.Header>
+              <DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding Selected}" Margin="6,0" /></DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="File" Binding="{Binding FileName}" SortMemberPath="FileName" Width="160" IsReadOnly="True" Foreground="{DynamicResource MdTextMuted}" />
+            <DataGridTextColumn Header="Title" Binding="{Binding Title}" SortMemberPath="Title" Width="2*" IsReadOnly="True" />
+            <DataGridTextColumn Header="Artist" Binding="{Binding Artist}" SortMemberPath="Artist" Width="1.5*" IsReadOnly="True" />
+            <DataGridTemplateColumn Header="Category" Width="170" CanUserSort="False">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                <ComboBox ItemsSource="{Binding CategoryChoices}" SelectedItem="{Binding Category}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch">
+                  <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                </ComboBox>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="Duration" Binding="{Binding Duration}" SortMemberPath="Row.DurationMs" Width="70" IsReadOnly="True" />
+            <DataGridTextColumn Header="Intro" Binding="{Binding Intro}" SortMemberPath="Row.IntroMs" Width="60" IsReadOnly="True" />
+            <DataGridTemplateColumn Header="Auto Cat" Width="80" CanUserSort="False">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBox Text="{Binding AutomationCategory}" MaxLength="20" FontFamily="Consolas" MinHeight="24" FontSize="11" TextAlignment="Center" Margin="2" /></DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Chunks" Width="150" CanUserSort="False">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="4,0">
+                  <TextBlock Text="{Binding Chunks}" FontSize="10" Classes="muted" VerticalAlignment="Center" />
+                  <Border Classes="badge" Background="#e05c5c" IsVisible="{Binding HasError}" ToolTip.Tip="{Binding ErrorText}"><TextBlock Text="ERR" /></Border>
+                </StackPanel>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="" Width="40" CanUserSort="False">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                <Button Classes="xs" Content="✕" ToolTip.Tip="Remove from list" Command="{Binding $parent[DataGrid].DataContext.RemoveRowCommand}" CommandParameter="{Binding}" />
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+        <TextBlock Classes="muted" Text="Double-click a row for Song Details (edit fields, timing, raw chunk data)." />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card" IsVisible="{Binding HasResults}">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="h2" Text="Import Results" />
+        <ItemsControl ItemsSource="{Binding Results}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ImportResultRow">
+              <Grid ColumnDefinitions="2*,3*,*" Margin="0,1">
+                <TextBlock Grid.Column="0" Text="{Binding File}" Classes="muted" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Text="{Binding Status}" Classes.success="{Binding Ok}" Classes.danger="{Binding !Ok}" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="2" Text="{Binding Note}" Classes="muted" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Border Classes="banner" IsVisible="{Binding ShowIntroBar}">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="{Binding IntroCountLabel}" VerticalAlignment="Center" FontSize="12" />
+            <ComboBox ItemsSource="{Binding ModelChoices}" SelectedItem="{Binding IntroModel}" IsVisible="{Binding IntroIdle}" MinHeight="24" FontSize="11" Width="130" />
+            <Button Classes="sm" Content="Detect Intros" Command="{Binding DetectIntrosCommand}" IsVisible="{Binding IntroIdle}" />
+            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IntroRunning}">
+              <ProgressBar Value="{Binding IntroPct}" Maximum="100" Width="140" Height="6" />
+              <TextBlock Text="{Binding IntroProgress}" Classes="muted" VerticalAlignment="Center" />
+              <Button Classes="xs danger" Content="✕" Command="{Binding CancelIntrosCommand}" />
+            </StackPanel>
+            <TextBlock Text="{Binding IntroResult}" Classes="success" VerticalAlignment="Center" IsVisible="{Binding IntroFinished}" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

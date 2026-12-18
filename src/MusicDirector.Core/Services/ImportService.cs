@@ -1,0 +1,189 @@
+using System.Text.RegularExpressions;
+using Microsoft.Data.Sqlite;
+using MusicDirector.Core.Data;
+using MusicDirector.Core.Models;
+using MusicDirector.Core.Scanner;
+
+namespace MusicDirector.Core.Services;
+
+/// <summary>Import WAV files: parse CART/SCOT metadata, then create Song and Artist rows. Port of
+/// the import router plus the file-naming rules the web page applied client side.</summary>
+public sealed class ImportService
+{
+    private readonly Db _db;
+    public ImportService(Db db) => _db = db;
+
+    /// <summary>A scanned file the user reviews before importing.</summary>
+    public sealed class ScannedRow
+    {
+        public string FilePath { get; set; } = "";       // where the file is on this machine
+        public string FileName { get; set; } = "";
+        public string Title { get; set; } = "";
+        public string ArtistName { get; set; } = "";
+        public string CutId { get; set; } = "";
+        public string AutomationCategory { get; set; } = "";
+        public string CategoryHint { get; set; } = "";
+        public string OutCue { get; set; } = "";
+        public int DurationMs { get; set; }
+        public int IntroMs { get; set; }
+        public int SegueMs { get; set; }
+        public int ReleaseYear { get; set; }
+        public int SampleRate { get; set; } = 44100;
+        public int BitsPerSample { get; set; } = 16;
+        public int NumChannels { get; set; } = 2;
+        public List<string> ChunksFound { get; set; } = new();
+        public List<string> ParseErrors { get; set; } = new();
+        public RiffParser.ParsedAudioFile? Raw { get; set; }
+        // Editable before import
+        public string? CategoryId { get; set; }
+        public string Album { get; set; } = "";
+        public string Genre { get; set; } = "";
+        public int Bpm { get; set; }
+        public string Tempo { get; set; } = "medium";
+        public int Energy { get; set; } = 5;
+        public string Mood { get; set; } = "neutral";
+        public string Gender { get; set; } = "";
+        public string Decade { get; set; } = "";
+        public List<string> SoundCodes { get; set; } = new();
+        public string Notes { get; set; } = "";
+        public bool Selected { get; set; } = true;
+        public bool HasError => ParseErrors.Count > 0;
+    }
+
+    private static readonly Regex ThreeChar = new("^[A-Za-z0-9]{3}$", RegexOptions.Compiled);
+    private static readonly Regex SpCart = new(@"^sp(\d+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>The nearest ancestor folder whose name is exactly three letters/digits (the
+    /// station's automation category folder), or "".</summary>
+    public static string ExtractAutoCat(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return "";
+        var parts = path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (int i = parts.Length - 2; i >= 0; i--) if (ThreeChar.IsMatch(parts[i])) return parts[i];
+        return "";
+    }
+
+    /// <summary>Station naming rules: a 3-character folder gives the automation category; a cart file
+    /// named SP + digits (SP1179.WAV) gets cut id "DA" + digits ("Spice Girls.wav" is left alone).</summary>
+    public static (string AutomationCategory, string CutId) ApplyNamingRules(string fileName, string fullPath, string categoryHint, string embeddedCutId)
+    {
+        var auto = ExtractAutoCat(fullPath);
+        if (auto.Length == 0) auto = categoryHint ?? "";
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        var sp = SpCart.Match(stem);
+        var embedded = (embeddedCutId ?? "").Trim();
+        var cutId = embedded;
+        if (sp.Success) cutId = embedded.StartsWith("DA", StringComparison.OrdinalIgnoreCase) ? embedded : "DA" + (embedded.Length > 0 ? embedded : sp.Groups[1].Value);
+        return (auto, cutId);
+    }
+
+    public ScannedRow Scan(string path)
+    {
+        var row = new ScannedRow { FilePath = path, FileName = Path.GetFileName(path) };
+        try
+        {
+            var parsed = RiffParser.ParseFile(path);
+            row.Raw = parsed;
+            row.Title = parsed.Title; row.ArtistName = parsed.Artist; row.CategoryHint = parsed.CategoryHint; row.OutCue = parsed.OutCue;
+            row.DurationMs = parsed.DurationMs; row.IntroMs = parsed.IntroMs; row.SegueMs = parsed.SegueMs; row.ReleaseYear = parsed.ReleaseYear;
+            row.SampleRate = parsed.Fmt?.SampleRate ?? 44100; row.BitsPerSample = parsed.Fmt?.BitsPerSample ?? 16; row.NumChannels = parsed.Fmt?.NumChannels ?? 2;
+            row.ChunksFound = parsed.ChunksFound; row.ParseErrors = parsed.ParseErrors;
+            var (auto, cut) = ApplyNamingRules(row.FileName, path, parsed.CategoryHint, parsed.CutId);
+            row.AutomationCategory = auto; row.CutId = cut;
+            if (row.Title.Length == 0) row.Title = Path.GetFileNameWithoutExtension(path);
+        }
+        catch (Exception e)
+        {
+            row.Title = Path.GetFileNameWithoutExtension(path);
+            row.ParseErrors = new List<string> { "Could not read this file: " + e.Message };
+        }
+        return row;
+    }
+
+    public sealed record ImportResult(string FileName, string? SongId, string? ArtistId, bool ArtistCreated, string? Error);
+
+    /// <summary>Save the rows. Each row is its own transaction, so one failure never undoes the
+    /// others. Songs without a category go to the "??" category inactive.</summary>
+    public List<ImportResult> Confirm(Tenant t, IEnumerable<ScannedRow> rows)
+    {
+        var results = new List<ImportResult>();
+        using var c = _db.Open();
+        foreach (var r in rows)
+        {
+            try
+            {
+                using var tx = c.BeginTransaction();
+                var res = ImportOne(c, tx, t, r);
+                tx.Commit();
+                results.Add(res);
+            }
+            catch (SqliteException) { results.Add(new ImportResult(r.FileName, null, null, false, "Duplicate or invalid record")); }
+            catch (Exception e) { results.Add(new ImportResult(r.FileName, null, null, false, "Could not save this song: " + e.Message)); }
+        }
+        return results;
+    }
+
+    private static ImportResult ImportOne(SqliteConnection c, SqliteTransaction tx, Tenant t, ScannedRow r)
+    {
+        var cutId = (r.CutId ?? "").Trim();
+        var filePath = (r.FilePath ?? "").Trim();
+        if (!string.IsNullOrEmpty(r.CategoryId) && Db.Scalar(c, "SELECT 1 FROM categories WHERE id = @id AND group_id = @g", new { id = r.CategoryId, g = t.GroupId }, tx) is null)
+            return new ImportResult(r.FileName, null, null, false, "Unknown category");
+        if (cutId.Length > 0)
+        {
+            var existing = Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE group_id = @g AND trim(cut_id) = @cut", new { g = t.GroupId, cut = cutId }, tx);
+            if (existing is not null) return new ImportResult(r.FileName, null, null, false, $"Cut # {cutId} already exists ({existing.Title})");
+        }
+        if (filePath.Length > 0)
+        {
+            var existing = LibraryService.FindSongByFilePath(c, filePath, tx: tx);
+            if (existing is not null)
+                return new ImportResult(r.FileName, null, null, false, existing.GroupId == t.GroupId ? $"File path already exists ({existing.Title})" : "File path is already used by another song");
+        }
+        bool artistCreated = false;
+        string? artistId = null;
+        if (LibraryService.CleanArtistName(r.ArtistName).Length > 0)
+        {
+            var artist = LibraryService.FindArtistByName(c, r.ArtistName, t.GroupId, tx);
+            if (artist is null)
+            {
+                artist = new Artist { GroupId = t.GroupId, Name = LibraryService.CleanArtistName(r.ArtistName) };
+                Db.Insert(c, artist, tx);
+                artistCreated = true;
+            }
+            artistId = artist.Id;
+        }
+        if (artistId is null)
+        {
+            var unknown = Db.QueryOne<Artist>(c, "SELECT * FROM artists WHERE group_id = @g AND name = 'Unknown Artist'", new { g = t.GroupId }, tx);
+            if (unknown is null) { unknown = new Artist { GroupId = t.GroupId, Name = "Unknown Artist" }; Db.Insert(c, unknown, tx); }
+            artistId = unknown.Id;
+        }
+        var song = new Song
+        {
+            GroupId = t.GroupId, Title = r.Title.Length > 0 ? r.Title : r.FileName, ArtistId = artistId,
+            CategoryId = string.IsNullOrEmpty(r.CategoryId) ? LibraryService.GetOrCreateUncategorized(c, t.GroupId, tx) : r.CategoryId,
+            CutId = cutId, AutomationCategory = r.AutomationCategory ?? "", FilePath = filePath, Album = r.Album ?? "",
+            DurationMs = r.DurationMs, IntroDurationMs = r.IntroMs > 0 ? r.IntroMs : null, SeguePointMs = r.SegueMs,
+            ReleaseYear = r.ReleaseYear, Genre = r.Genre ?? "", Notes = r.Notes ?? "", IsActive = !string.IsNullOrEmpty(r.CategoryId),
+            Bpm = r.Bpm, Tempo = r.Tempo, Energy = r.Energy, Mood = r.Mood, Gender = r.Gender ?? "", Decade = r.Decade ?? "", SoundCodes = r.SoundCodes ?? new(),
+        };
+        Db.Insert(c, song, tx);
+        return new ImportResult(r.FileName, song.Id, artistId, artistCreated, null);
+    }
+
+    /// <summary>Detect BPM for freshly imported songs with files; each result is saved on its own.</summary>
+    public void DetectBpmForSongs(Tenant t, IEnumerable<(string SongId, string FilePath)> work, string musicFolder, CancellationToken ct)
+    {
+        foreach (var (songId, filePath) in work)
+        {
+            if (ct.IsCancellationRequested) return;
+            var path = AudioPaths.ResolveAudioFile(filePath, musicFolder);
+            if (path is null) continue;
+            var bpm = BpmDetector.Detect(path);
+            if (bpm is null) continue;
+            using var c = _db.Open();
+            Db.Execute(c, "UPDATE songs SET bpm = @b, tempo = @t WHERE id = @id AND group_id = @g", new { b = bpm.Value, t = BpmDetector.TempoLabel(bpm.Value), id = songId, g = t.GroupId });
+        }
+    }
+}

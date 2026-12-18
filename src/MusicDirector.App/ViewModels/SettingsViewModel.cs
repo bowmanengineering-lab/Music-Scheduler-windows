@@ -1,0 +1,224 @@
+using System.Collections.ObjectModel;
+using System.Text.Json.Nodes;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MusicDirector.Core.Export;
+using MusicDirector.Core.Services;
+
+namespace MusicDirector.App.ViewModels;
+
+public sealed partial class FieldChip : ObservableObject
+{
+    public string Field { get; }
+    [ObservableProperty] private string _label;
+    public string Width { get; set; }
+    public FieldChip(string field, string label, string width = "") { Field = field; _label = label; Width = width; }
+}
+
+public sealed record FormatChoice(string Key, string Label);
+public sealed record AvailableField(string Key, string Label);
+public sealed record DelimiterChoice(string Value, string Label);
+
+public sealed partial class SettingsViewModel : ViewModelBase
+{
+    private readonly MainViewModel _main;
+    public SettingsViewModel(MainViewModel main) => _main = main;
+
+    public List<FormatChoice> Formats { get; } = ExportEngines.FormatTypes.Values.Select(f => new FormatChoice(f.Key, f.Label)).ToList();
+    public List<AvailableField> AvailableFields { get; } = ExportEngines.CustomFields.Select(kv => new AvailableField(kv.Key, kv.Value)).ToList();
+    public List<DelimiterChoice> Delimiters { get; } = new() { new(",", ", comma"), new("\t", "⇥ tab"), new("|", "| pipe"), new(";", "; semicolon") };
+
+    [ObservableProperty] private string _musicFolder = "";
+    [ObservableProperty] private string _scanErrorCsvPath = "";
+    [ObservableProperty] private string _abyssmediaBpmPath = "";
+    [ObservableProperty] private FormatChoice? _exportFormat;
+    [ObservableProperty] private string _exportOutputPath = "";
+    [ObservableProperty] private FormatChoice? _export2Format;
+    [ObservableProperty] private string _export2OutputPath = "";
+    [ObservableProperty] private string _printHeader = "";
+    [ObservableProperty] private bool _printPageNumbers = true;
+    [ObservableProperty] private int _printEntriesPerPage;
+    [ObservableProperty] private DelimiterChoice? _customDelimiter;
+    [ObservableProperty] private bool _apiKeySet;
+    [ObservableProperty] private string _apiKeyMasked = "";
+    [ObservableProperty] private bool _apiKeyChangeMode;
+    [ObservableProperty] private string _newApiKey = "";
+    [ObservableProperty] private bool _showNewKey;
+    [ObservableProperty] private string _revealedKey = "";
+    [ObservableProperty] private bool _mailgunKeySet;
+    [ObservableProperty] private string _mailgunKeyMasked = "";
+    [ObservableProperty] private bool _mailgunKeyChangeMode;
+    [ObservableProperty] private string _newMailgunKey = "";
+    [ObservableProperty] private string _mailgunDomain = "";
+    [ObservableProperty] private string _appBaseUrl = "";
+    [ObservableProperty] private string _databasePath = "";
+    [ObservableProperty] private string _secretKeyPath = "";
+
+    public ObservableCollection<FieldChip> CustomFields { get; } = new();
+    public ObservableCollection<FieldChip> PrintColumns { get; } = new();
+
+    public bool ExportIsCustom => ExportFormat?.Key == "custom";
+    public string ApiKeyDisplay => ApiKeySet ? (RevealedKey.Length > 0 ? RevealedKey : ApiKeyMasked) : "Not configured";
+    public string ApiKeyButton => ApiKeySet ? "Change" : "Set Key";
+    public string RevealButton => RevealedKey.Length > 0 ? "Hide" : "Reveal";
+    public string MailgunDisplay => MailgunKeySet ? MailgunKeyMasked : "Not configured";
+    public string MailgunButton => MailgunKeyChangeMode ? "Cancel" : (MailgunKeySet ? "Change" : "Set Key");
+
+    partial void OnExportFormatChanged(FormatChoice? value) => OnPropertyChanged(nameof(ExportIsCustom));
+    partial void OnApiKeySetChanged(bool value) { OnPropertyChanged(nameof(ApiKeyDisplay)); OnPropertyChanged(nameof(ApiKeyButton)); }
+    partial void OnRevealedKeyChanged(string value) { OnPropertyChanged(nameof(ApiKeyDisplay)); OnPropertyChanged(nameof(RevealButton)); }
+    partial void OnApiKeyMaskedChanged(string value) => OnPropertyChanged(nameof(ApiKeyDisplay));
+    partial void OnMailgunKeySetChanged(bool value) { OnPropertyChanged(nameof(MailgunDisplay)); OnPropertyChanged(nameof(MailgunButton)); }
+    partial void OnMailgunKeyChangeModeChanged(bool value) => OnPropertyChanged(nameof(MailgunButton));
+    partial void OnMailgunKeyMaskedChanged(string value) => OnPropertyChanged(nameof(MailgunDisplay));
+
+    public override Task OnActivatedAsync() => RunAsync(Load);
+
+    private void Load()
+    {
+        var s = _main.State.Settings.Get();
+        var secrets = _main.State.Settings.Secrets;
+        var key = secrets.Decrypt(s.AnthropicApiKey ?? "");
+        var mg = secrets.Decrypt(s.MailgunApiKey ?? "");
+        OnUi(() =>
+        {
+            MusicFolder = s.MusicFolder; ScanErrorCsvPath = s.ScanErrorCsvPath; AbyssmediaBpmPath = s.AbyssmediaBpmPath;
+            ExportFormat = Formats.FirstOrDefault(f => f.Key == (s.ExportFormat ?? "csv")) ?? Formats[0];
+            ExportOutputPath = s.ExportOutputPath;
+            Export2Format = Formats.FirstOrDefault(f => f.Key == (s.Export2Format ?? "print_html")) ?? Formats[^1];
+            Export2OutputPath = s.Export2OutputPath;
+            PrintHeader = s.PrintHeader; PrintPageNumbers = s.PrintPageNumbersBool; PrintEntriesPerPage = s.PrintEntriesPerPageInt;
+            CustomFields.Clear();
+            string delim = ",";
+            JsonNode? fields = s.ExportCustomFields;
+            if (fields is JsonObject o) { fields = o["fields"]; delim = o["delimiter"]?.GetValue<string>() ?? ","; }
+            foreach (var f in ExportEngines.NormalizeFieldList(fields)) CustomFields.Add(new FieldChip(f.Field, f.Label));
+            CustomDelimiter = Delimiters.FirstOrDefault(d => d.Value == delim) ?? Delimiters[0];
+            PrintColumns.Clear();
+            foreach (var f in ExportEngines.NormalizeFieldList(s.PrintColumns, keepWidth: true)) PrintColumns.Add(new FieldChip(f.Field, f.Label, f.Width));
+            ApiKeySet = key.Length > 0; ApiKeyMasked = Core.Security.SecretStore.Mask(key); ApiKeyChangeMode = false; NewApiKey = ""; RevealedKey = "";
+            MailgunKeySet = mg.Length > 0; MailgunKeyMasked = mg.Length > 4 ? new string('•', 8) + mg[^4..] : new string('•', mg.Length);
+            MailgunKeyChangeMode = false; NewMailgunKey = ""; MailgunDomain = s.MailgunDomain; AppBaseUrl = s.AppBaseUrl;
+            DatabasePath = _main.State.Db.Path; SecretKeyPath = secrets.KeyFilePath;
+            if (secrets.WarnedBadKey) Error = "A stored API key could not be decrypted (the .secret_key file next to the database changed). Re-enter the key.";
+        });
+    }
+
+    [RelayCommand]
+    private async Task Save()
+    {
+        if (_main.State.Settings.Secrets.WarnedBadKey && ((ApiKeyChangeMode && NewApiKey.Length > 0) || (MailgunKeyChangeMode && NewMailgunKey.Length > 0)))
+        {
+            var ok = await Dialogs.ConfirmAsync("The keys already stored in this database were encrypted with a different .secret_key file (probably the web server's). Saving a new key here encrypts it with this computer's key file, and the web version will not be able to read it unless it gets a copy of this file.\n\nIf you share this database with the web version, click Cancel and use \"Use key file…\" to copy the server's .secret_key first.", "Key file mismatch", "Save anyway");
+            if (!ok) return;
+            _main.State.Settings.Secrets.ClearWarning();
+        }
+        await SaveCore();
+    }
+
+    [RelayCommand]
+    private async Task UseKeyFile()
+    {
+        var p = await Dialogs.PickFileAsync("Choose the .secret_key file that goes with this database", new[] { new Avalonia.Platform.Storage.FilePickerFileType("Key file") { Patterns = new[] { ".secret_key", "*.key", "*" } } }, Path.GetDirectoryName(_main.State.Db.Path));
+        if (p is null) return;
+        if (!await Dialogs.ConfirmAsync($"Replace this database's key file with a copy of\n{p}?\n\nKeys stored with the old key file will no longer decrypt.", "Replace key file", "Replace")) return;
+        await RunAsync(() =>
+        {
+            _main.State.Settings.Secrets.ImportKeyFile(p);
+            Load();
+            OnUi(() => Flash("Key file replaced."));
+        });
+    }
+
+    private Task SaveCore() => RunAsync(() =>
+    {
+        var u = new SettingsService.Update
+        {
+            MusicFolder = MusicFolder, ScanErrorCsvPath = ScanErrorCsvPath, AbyssmediaBpmPath = AbyssmediaBpmPath,
+            ExportFormat = ExportFormat?.Key ?? "csv", ExportOutputPath = ExportOutputPath,
+            // The web Settings page expects a plain list here (its API model is `list`), so write that shape
+            ExportCustomFields = new JsonArray(CustomFields.Select(f => (JsonNode)new JsonObject { ["field"] = f.Field, ["label"] = f.Label }).ToArray()),
+            Export2Format = Export2Format?.Key ?? "print_html", Export2OutputPath = Export2OutputPath,
+            PrintHeader = PrintHeader, PrintPageNumbers = PrintPageNumbers, PrintEntriesPerPage = PrintEntriesPerPage,
+            PrintColumns = new JsonArray(PrintColumns.Select(f => (JsonNode)new JsonObject { ["field"] = f.Field, ["label"] = f.Label, ["width"] = f.Width }).ToArray()),
+            AnthropicApiKey = ApiKeyChangeMode ? NewApiKey : "", MailgunApiKey = MailgunKeyChangeMode ? NewMailgunKey : "",
+            MailgunDomain = MailgunDomain, AppBaseUrl = AppBaseUrl,
+        };
+        _main.State.Settings.Save(u);
+        Load();
+        OnUi(() => Flash("Settings saved successfully.", 4000));
+    });
+
+    [RelayCommand] private void StartChange() { ApiKeyChangeMode = true; ShowNewKey = false; NewApiKey = ""; }
+    [RelayCommand] private void CancelChange() { ApiKeyChangeMode = false; NewApiKey = ""; ShowNewKey = false; }
+    [RelayCommand] private void ToggleShowKey() => ShowNewKey = !ShowNewKey;
+    [RelayCommand] private void ToggleMailgunChange() { MailgunKeyChangeMode = !MailgunKeyChangeMode; NewMailgunKey = ""; }
+
+    [RelayCommand]
+    private async Task Reveal()
+    {
+        if (RevealedKey.Length > 0) { RevealedKey = ""; return; }
+        RevealedKey = _main.State.Settings.AnthropicApiKey();
+        await Task.Delay(15000);
+        RevealedKey = "";
+    }
+
+    [RelayCommand]
+    private void AddCustomField(AvailableField f)
+    {
+        if (CustomFields.Any(x => x.Field == f.Key)) return;
+        CustomFields.Add(new FieldChip(f.Key, f.Label));
+    }
+
+    [RelayCommand] private void RemoveCustomField(FieldChip f) => CustomFields.Remove(f);
+
+    [RelayCommand]
+    private void AddPrintColumn(AvailableField f)
+    {
+        if (PrintColumns.Any(x => x.Field == f.Key)) return;
+        PrintColumns.Add(new FieldChip(f.Key, f.Label));
+    }
+
+    [RelayCommand] private void RemovePrintColumn(FieldChip f) => PrintColumns.Remove(f);
+
+    [RelayCommand]
+    private async Task BrowseMusicFolder() { var p = await Dialogs.PickFolderAsync("Select Music Folder", MusicFolder); if (p is not null) MusicFolder = p; }
+
+    [RelayCommand]
+    private async Task BrowseCsv() { var p = await Dialogs.SaveFileAsync("Select CSV File Path", "scan_errors.csv", new[] { Dialogs.CsvType }); if (p is not null) ScanErrorCsvPath = p; }
+
+    [RelayCommand]
+    private async Task BrowseBpmExe() { var p = await Dialogs.PickFileAsync("Select BPM Executable", new[] { Dialogs.ExeType }, AbyssmediaBpmPath); if (p is not null) AbyssmediaBpmPath = p; }
+
+    [RelayCommand]
+    private async Task BrowseExport1() { var p = await Dialogs.PickFolderAsync("Select Export Folder", ExportOutputPath); if (p is not null) ExportOutputPath = p + Path.DirectorySeparatorChar; }
+
+    [RelayCommand]
+    private async Task BrowseExport2() { var p = await Dialogs.PickFolderAsync("Select Export Folder", Export2OutputPath); if (p is not null) Export2OutputPath = p + Path.DirectorySeparatorChar; }
+
+    [RelayCommand]
+    private async Task OpenDatabase()
+    {
+        var p = await Dialogs.PickFileAsync("Open a Music Director database", new[] { Dialogs.DbType }, DatabasePath);
+        if (p is null) return;
+        if (!await Dialogs.ConfirmAsync($"Switch to this database?\n\n{p}\n\nThe app will work on it from now on (the current one is left as it is).", "Open database", "Switch")) return;
+        await RunAsync(() =>
+        {
+            _main.State.OpenDatabase(p);
+            OnUi(() => { _main.RefreshStations(); Load(); Flash("Database opened."); });
+        });
+    }
+
+    [RelayCommand]
+    private async Task NewDatabase()
+    {
+        var p = await Dialogs.SaveFileAsync("Create a new Music Director database", "musicdirector.db", new[] { Dialogs.DbType });
+        if (p is null) return;
+        await RunAsync(() =>
+        {
+            if (File.Exists(p)) throw new DomainException("That file already exists. Use Open to switch to it.");
+            _main.State.OpenDatabase(p);
+            OnUi(() => { _main.RefreshStations(); Load(); Flash("New database created."); });
+        });
+    }
+}

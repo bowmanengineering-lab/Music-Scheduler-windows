@@ -1,0 +1,235 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             xmlns:c="using:MusicDirector.App.Converters"
+             x:Class="MusicDirector.App.Views.ScheduleView"
+             x:DataType="vm:ScheduleViewModel">
+  <UserControl.Resources>
+    <c:HexBrushConverter x:Key="HexBrush" />
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="Button.tab">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="14,8" />
+    </Style>
+    <Style Selector="Button.tab.active">
+      <Setter Property="Foreground" Value="{DynamicResource MdAccent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MdAccent}" />
+    </Style>
+    <Style Selector="Border.logrow">
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MdBorder}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.logrow:pointerover">
+      <Setter Property="Background" Value="{DynamicResource MdSurface2}" />
+    </Style>
+  </UserControl.Styles>
+  <StackPanel Spacing="12">
+    <TextBlock Classes="h1" Text="Schedule" />
+    <Grid ColumnDefinitions="*,16,340">
+      <Border Grid.Column="0" Classes="card" Padding="0" VerticalAlignment="Top">
+        <StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="8,0,0,0">
+            <Button Classes="tab" Classes.active="{Binding EditTab}" Content="Edit" Command="{Binding ShowEditCommand}" />
+            <Button Classes="tab" Classes.active="{Binding !EditTab}" Content="Schedule" Command="{Binding ShowScheduleCommand}" />
+          </StackPanel>
+          <Border BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,1,0,0" Padding="16">
+            <StackPanel>
+              <!-- Edit tab -->
+              <StackPanel IsVisible="{Binding EditTab}">
+                <TextBlock Classes="muted" Text="No scheduled logs found." IsVisible="{Binding !HasLogs}" />
+                <ItemsControl ItemsSource="{Binding Logs}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:LogRow">
+                      <Border Classes="logrow" DoubleTapped="OnLogRowTapped" PointerPressed="OnLogRowPressed">
+                        <DockPanel>
+                          <Button DockPanel.Dock="Right" Classes="xs" Content="Print/Send" Command="{Binding $parent[UserControl].DataContext.PrintSendLogCommand}" CommandParameter="{Binding}" />
+                          <Button DockPanel.Dock="Right" Classes="xs" Content="Open" Margin="0,0,6,0" Command="{Binding $parent[UserControl].DataContext.OpenLogCommand}" CommandParameter="{Binding Log.Id}" />
+                          <StackPanel Orientation="Horizontal" Spacing="12">
+                            <TextBlock Text="{Binding Date}" FontWeight="SemiBold" Width="90" />
+                            <TextBlock Text="{Binding Station}" Classes="muted" VerticalAlignment="Center" Width="160" />
+                            <Border CornerRadius="3" Padding="6,1" Background="{Binding StatusColor, Converter={StaticResource HexBrush}, ConverterParameter=0.18}">
+                              <TextBlock Text="{Binding Status}" FontSize="11" FontWeight="Bold" Foreground="{Binding StatusColor, Converter={StaticResource HexBrush}}" />
+                            </Border>
+                          </StackPanel>
+                        </DockPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+              <!-- Schedule tab -->
+              <StackPanel IsVisible="{Binding !EditTab}" Spacing="10">
+                <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,Auto,Auto">
+                  <StackPanel Grid.Row="0" Grid.Column="0"><TextBlock Classes="label" Text="Start Date" /><DatePicker SelectedDate="{Binding StartDate}" /></StackPanel>
+                  <StackPanel Grid.Row="0" Grid.Column="2"><TextBlock Classes="label" Text="Start Time" /><TimePicker SelectedTime="{Binding StartTime}" ClockIdentifier="24HourClock" /></StackPanel>
+                  <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0"><TextBlock Classes="label" Text="End Date" /><DatePicker SelectedDate="{Binding EndDate}" /></StackPanel>
+                  <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,8,0,0"><TextBlock Classes="label" Text="End Time" /><TimePicker SelectedTime="{Binding EndTime}" ClockIdentifier="24HourClock" /></StackPanel>
+                  <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,8,0,0"><TextBlock Classes="label" Text="Clock" />
+                    <ComboBox ItemsSource="{Binding Clocks}" SelectedItem="{Binding Clock}" HorizontalAlignment="Stretch">
+                      <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+                    </ComboBox>
+                  </StackPanel>
+                  <StackPanel Grid.Row="2" Grid.Column="2" Margin="0,8,0,0"><TextBlock Classes="label" Text="Station" /><TextBox Text="{Binding StationName}" IsReadOnly="True" ToolTip.Tip="Switch station in the top bar" /></StackPanel>
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Classes="primary" Content="{Binding GenerateLabel}" Command="{Binding GenerateCommand}" IsEnabled="{Binding CanGenerate}" />
+                  <Button Content="Cancel" Command="{Binding CancelGenerateCommand}" IsVisible="{Binding Generating}" />
+                </StackPanel>
+                <StackPanel IsVisible="{Binding Generating}" Spacing="4">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding ProgressPct, StringFormat='{}{0:0}%'}" Classes="muted" />
+                    <TextBlock Text="{Binding ProgressText}" Classes="muted" />
+                  </DockPanel>
+                  <ProgressBar Value="{Binding ProgressPct}" Maximum="100" Height="6" />
+                </StackPanel>
+                <Border Classes="banner-error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="danger" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+                <StackPanel IsVisible="{Binding HasResults}" Spacing="6">
+                  <TextBlock Text="{Binding Summary}" FontSize="13" />
+                  <ItemsControl ItemsSource="{Binding ExportFailures}">
+                    <ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="danger" Text="{Binding}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <ItemsControl ItemsSource="{Binding Results}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:DayResultRow">
+                        <Border BorderBrush="{DynamicResource MdBorder}" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,6">
+                          <StackPanel>
+                            <DockPanel>
+                              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="{Binding SongCount}" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding HasSongs}" />
+                                <Button Classes="xs" Content="{Binding ToggleLabel}" IsVisible="{Binding HasSongs}" Command="{Binding $parent[UserControl].DataContext.ToggleExpandCommand}" CommandParameter="{Binding}" />
+                                <Button Classes="xs" Content="Edit" Command="{Binding $parent[UserControl].DataContext.OpenLogCommand}" CommandParameter="{Binding Result.LogId}" />
+                                <Button Classes="xs" Content="Print / Send" Command="{Binding $parent[UserControl].DataContext.PrintSendRowCommand}" CommandParameter="{Binding}" />
+                              </StackPanel>
+                              <TextBlock Text="{Binding Date}" Classes="muted" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <ScrollViewer MaxHeight="320" IsVisible="{Binding Expanded}" Margin="0,6,0,0">
+                              <ItemsControl ItemsSource="{Binding Songs}">
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:SongLine">
+                                    <Grid ColumnDefinitions="44,40,*,150" Margin="0,1">
+                                      <TextBlock Grid.Column="0" Text="{Binding Time}" Classes="muted" />
+                                      <TextBlock Grid.Column="1" Text="{Binding Category}" Foreground="{DynamicResource MdAccent}" FontWeight="Bold" FontSize="11" />
+                                      <TextBlock Grid.Column="2" Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontSize="12" />
+                                      <TextBlock Grid.Column="3" Text="{Binding Artist}" Classes="muted" TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </ScrollViewer>
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <ItemsControl ItemsSource="{Binding DayErrors}">
+                    <ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="danger" Text="{Binding}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+                <!-- Unscheduled positions report -->
+                <Border Classes="card" IsVisible="{Binding ShowUnscheduled}" Background="{DynamicResource MdSurface2}">
+                  <StackPanel Spacing="6">
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Classes="xs" Content="✕" Command="{Binding DismissUnscheduledCommand}" />
+                      <TextBlock Classes="h2" Text="Unscheduled Positions" />
+                    </DockPanel>
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="The following logs have positions that could not be filled. Click a log to open it in the editor." />
+                    <ItemsControl ItemsSource="{Binding UnscheduledReport}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:UnscheduledGroup">
+                          <StackPanel Margin="0,4">
+                            <Button Background="Transparent" Padding="4,2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding $parent[UserControl].DataContext.OpenGroupCommand}" CommandParameter="{Binding}">
+                              <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="{Binding Date}" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding Count}" Classes="danger" FontWeight="Bold" />
+                              </StackPanel>
+                            </Button>
+                            <ItemsControl ItemsSource="{Binding Positions}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                  <Button Background="Transparent" Padding="12,1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding $parent[UserControl].DataContext.OpenPositionCommand}" CommandParameter="{Binding}">
+                                    <Grid ColumnDefinitions="48,60,*">
+                                      <TextBlock Grid.Column="0" Text="{Binding ScheduledTime}" Classes="muted" />
+                                      <TextBlock Grid.Column="1" Text="{Binding CategoryCode}" Foreground="{DynamicResource MdAccent}" FontWeight="Bold" FontSize="11" />
+                                      <TextBlock Grid.Column="2" Text="{Binding Reason}" Classes="danger" FontStyle="Italic" TextWrapping="Wrap" />
+                                    </Grid>
+                                  </Button>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="Dismiss" Command="{Binding DismissUnscheduledCommand}" HorizontalAlignment="Right" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <!-- Unschedule card -->
+      <Border Grid.Column="2" Classes="card" VerticalAlignment="Top">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h2" Text="Unschedule" />
+          <TextBlock Classes="muted" Text="No scheduled logs." IsVisible="{Binding !HasLogs}" />
+          <DockPanel IsVisible="{Binding HasLogs}">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+              <Button Classes="xs" Content="All" Command="{Binding SelectAllLogsCommand}" />
+              <Button Classes="xs" Content="None" Command="{Binding SelectNoLogsCommand}" />
+            </StackPanel>
+            <TextBlock Classes="label" Text="Select days" VerticalAlignment="Center" />
+          </DockPanel>
+          <ScrollViewer MaxHeight="240" IsVisible="{Binding HasLogs}">
+            <ItemsControl ItemsSource="{Binding Logs}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:LogRow">
+                  <CheckBox IsChecked="{Binding IsSelected}" Margin="0,1">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="{Binding Date}" FontWeight="SemiBold" FontSize="12" />
+                      <TextBlock Text="{Binding Log.StationName}" Classes="muted" />
+                      <TextBlock Text="{Binding Status}" FontSize="10" FontWeight="Bold" Foreground="{Binding StatusColor, Converter={StaticResource HexBrush}}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </CheckBox>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <StackPanel IsVisible="{Binding AnySelected}" Spacing="4">
+            <TextBlock Classes="muted" Text="{Binding CategoryMessage}" IsVisible="{Binding CategoryMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <Button Background="Transparent" HorizontalAlignment="Stretch" Padding="4,2" Command="{Binding ToggleCategoriesCommand}" IsVisible="{Binding HasCategories}">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding CategoryChevron}" Classes="muted" />
+                <TextBlock Text="{Binding CategoryToggleLabel}" FontSize="12" />
+              </DockPanel>
+            </Button>
+            <ItemsControl ItemsSource="{Binding Categories}" IsVisible="{Binding CategoriesExpanded}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:CategoryPick">
+                  <CheckBox IsChecked="{Binding IsSelected}" Margin="0,0,8,2">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                      <Border Classes="badge" Background="{Binding Category.Color, Converter={StaticResource HexBrush}}"><TextBlock Text="{Binding Category.ShortCode}" /></Border>
+                      <TextBlock Text="{Binding Category.Name}" FontSize="12" />
+                    </StackPanel>
+                  </CheckBox>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+          <Button Classes="danger" Content="{Binding UnscheduleLabel}" Command="{Binding UnscheduleCommand}" IsEnabled="{Binding CanUnschedule}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+          <TextBlock Text="{Binding UnscheduleMessage}" Classes="success" IsVisible="{Binding UnscheduleOk}" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding UnscheduleMessage}" Classes="danger" IsVisible="{Binding !UnscheduleOk}" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </StackPanel>
+</UserControl>

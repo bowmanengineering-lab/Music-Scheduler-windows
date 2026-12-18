@@ -1,0 +1,230 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             x:Class="MusicDirector.App.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.chip">
+      <Setter Property="Background" Value="{DynamicResource MdSurface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MdBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="6,2" />
+      <Setter Property="Margin" Value="0,0,4,4" />
+    </Style>
+    <Style Selector="Border.fieldlist">
+      <Setter Property="Background" Value="{DynamicResource MdSurface2}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MdBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="6" />
+      <Setter Property="MinHeight" Value="40" />
+    </Style>
+  </UserControl.Styles>
+  <StackPanel Spacing="12" MaxWidth="900" HorizontalAlignment="Left">
+    <DockPanel>
+      <Button DockPanel.Dock="Right" Classes="primary" Content="Save Settings" Command="{Binding SaveCommand}" IsEnabled="{Binding !Busy}" />
+      <TextBlock Classes="h1" Text="Settings" VerticalAlignment="Center" />
+    </DockPanel>
+    <Border Classes="banner-success" IsVisible="{Binding Notice, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Text="{Binding Notice}" Classes="success" /></Border>
+    <Border Classes="banner-error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Text="{Binding Error}" Classes="danger" TextWrapping="Wrap" /></Border>
+
+    <Border Classes="card">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="h2" Text="Database" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="The library, clocks, rules and logs live in one SQLite file, in the same format the web version uses. The key that protects stored API keys is in a .secret_key file beside it; copy both to move a library to another computer." />
+        <TextBlock Classes="mono" Text="{Binding DatabasePath}" />
+        <TextBlock Classes="muted" Text="{Binding SecretKeyPath, StringFormat='Key file: {0}'}" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="sm" Content="Open another database…" Command="{Binding OpenDatabaseCommand}" />
+          <Button Classes="sm" Content="Create new database…" Command="{Binding NewDatabaseCommand}" />
+          <Button Classes="sm" Content="Use key file…" Command="{Binding UseKeyFileCommand}" ToolTip.Tip="Copy the web server's .secret_key next to this database so stored API keys decrypt on both sides" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="h2" Text="Audio File Location" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="The folder where audio files are stored on this machine. Used as a fallback when a song's stored file path can't be found: the app tries Music Folder + filename automatically. Leave blank to disable fallback resolution." />
+        <TextBlock Classes="label" Text="Music Folder" />
+        <DockPanel MaxWidth="560" HorizontalAlignment="Left" MinWidth="560">
+          <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseMusicFolderCommand}" Margin="8,0,0,0" />
+          <TextBox Text="{Binding MusicFolder}" Watermark="e.g. C:\Audio\Music" FontFamily="Consolas" />
+        </DockPanel>
+        <TextBlock Classes="muted" Text="To re-point all songs from an old folder to a new one, use Song Library → Relocate Files." />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="h2" Text="Scan Error Report" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="After a library scan, any songs with errors are written to this CSV file (CutId, Title, Artist, CAT, Duration, Errors). Leave blank to skip." />
+        <TextBlock Classes="label" Text="CSV File Path" />
+        <DockPanel MinWidth="560" HorizontalAlignment="Left">
+          <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseCsvCommand}" Margin="8,0,0,0" />
+          <TextBox Text="{Binding ScanErrorCsvPath}" Watermark="e.g. C:\Logs\scan_errors.csv" FontFamily="Consolas" />
+        </DockPanel>
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="h2" Text="AI Assistant" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="Anthropic API key used by the AI Song Analyzer. Stored encrypted next to the database, never shown except when you click Reveal. Get a key at console.anthropic.com." />
+        <TextBlock Classes="label" Text="Abyssmedia BPM Executable" />
+        <DockPanel MinWidth="560" HorizontalAlignment="Left">
+          <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseBpmExeCommand}" Margin="8,0,0,0" />
+          <TextBox Text="{Binding AbyssmediaBpmPath}" Watermark="e.g. …\Abyssmedia\BPM Counter\consolebpm.exe" FontFamily="Consolas" />
+        </DockPanel>
+        <TextBlock Classes="muted" Text="Use consolebpm.exe (not bpmcounter.exe): the console version prints the BPM. Both are in the same Abyssmedia install folder." />
+        <TextBlock Classes="label" Text="Anthropic API Key" Margin="0,8,0,2" />
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding !ApiKeyChangeMode}">
+          <Border Background="{DynamicResource MdSurface2}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="1" CornerRadius="4" Padding="10,5" MinWidth="360">
+            <TextBlock Text="{Binding ApiKeyDisplay}" FontFamily="Consolas" FontSize="13" />
+          </Border>
+          <Button Classes="sm" Content="{Binding RevealButton}" Command="{Binding RevealCommand}" IsVisible="{Binding ApiKeySet}" />
+          <Button Classes="sm" Content="{Binding ApiKeyButton}" Command="{Binding StartChangeCommand}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ApiKeyChangeMode}">
+          <TextBox Text="{Binding NewApiKey}" Watermark="sk-ant-…" FontFamily="Consolas" MinWidth="360" PasswordChar="•" IsVisible="{Binding !ShowNewKey}" />
+          <TextBox Text="{Binding NewApiKey}" Watermark="sk-ant-…" FontFamily="Consolas" MinWidth="360" IsVisible="{Binding ShowNewKey}" />
+          <Button Classes="sm" Content="Show/Hide" Command="{Binding ToggleShowKeyCommand}" />
+          <Button Classes="sm" Content="Cancel" Command="{Binding CancelChangeCommand}" />
+        </StackPanel>
+        <TextBlock Classes="muted" Text="Enter the new key and click Save Settings." IsVisible="{Binding ApiKeyChangeMode}" />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="h2" Text="Email (Mailgun)" />
+        <TextBlock Classes="muted" Text="Used by the web version to send user invitations and password resets. Kept here so a shared database stays complete." />
+        <TextBlock Classes="label" Text="Mailgun API Key" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Border Background="{DynamicResource MdSurface2}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="1" CornerRadius="4" Padding="10,5" MinWidth="360" IsVisible="{Binding !MailgunKeyChangeMode}">
+            <TextBlock Text="{Binding MailgunDisplay}" FontFamily="Consolas" FontSize="13" />
+          </Border>
+          <TextBox Text="{Binding NewMailgunKey}" Watermark="key-…" FontFamily="Consolas" MinWidth="360" PasswordChar="•" IsVisible="{Binding MailgunKeyChangeMode}" />
+          <Button Classes="sm" Content="{Binding MailgunButton}" Command="{Binding ToggleMailgunChangeCommand}" />
+        </StackPanel>
+        <TextBlock Classes="label" Text="Mailgun Domain" /><TextBox Text="{Binding MailgunDomain}" Watermark="mg.yourdomain.com" MaxWidth="560" HorizontalAlignment="Left" MinWidth="360" />
+        <TextBlock Classes="label" Text="App Base URL" /><TextBox Text="{Binding AppBaseUrl}" Watermark="https://music.scheduleradio.com" MaxWidth="560" HorizontalAlignment="Left" MinWidth="360" />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card">
+      <StackPanel Spacing="10">
+        <TextBlock Classes="h2" Text="Log Export" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="Both outputs fire automatically whenever a schedule is generated. Leave a path blank to disable that output. Folder paths use auto-generated filenames (one subfolder per station); a full file path always overwrites the same file. UNC paths (\\server\share\) are supported." />
+        <Border Background="{DynamicResource MdSurface2}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="1" CornerRadius="6" Padding="12">
+          <StackPanel Spacing="6">
+            <TextBlock Text="Output 1 — Automation System" FontWeight="SemiBold" Foreground="{DynamicResource MdAccent}" FontSize="12" />
+            <TextBlock Classes="label" Text="Format" />
+            <ComboBox ItemsSource="{Binding Formats}" SelectedItem="{Binding ExportFormat}" MinWidth="320" HorizontalAlignment="Left">
+              <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Classes="label" Text="Output Path" />
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseExport1Command}" Margin="8,0,0,0" />
+              <TextBox Text="{Binding ExportOutputPath}" Watermark="e.g. \\SERVER\Automation\Logs\ or D:\Logs\" FontFamily="Consolas" />
+            </DockPanel>
+            <StackPanel Spacing="6" IsVisible="{Binding ExportIsCustom}">
+              <Grid ColumnDefinitions="*,*" Margin="0,6,0,0">
+                <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                  <TextBlock Classes="label" Text="AVAILABLE FIELDS (click to add)" />
+                  <Border Classes="fieldlist">
+                    <ItemsControl ItemsSource="{Binding AvailableFields}">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate><DataTemplate>
+                        <Button Classes="xs" Content="{Binding Label}" Command="{Binding $parent[UserControl].DataContext.AddCustomFieldCommand}" CommandParameter="{Binding}" Margin="0,0,4,4" />
+                      </DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </Border>
+                </StackPanel>
+                <StackPanel Grid.Column="1">
+                  <TextBlock Classes="label" Text="OUTPUT COLUMNS (edit the label; × removes)" />
+                  <Border Classes="fieldlist">
+                    <ItemsControl ItemsSource="{Binding CustomFields}">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate><DataTemplate>
+                        <Border Classes="chip">
+                          <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBox Text="{Binding Label}" Width="100" MinHeight="22" Padding="4,0" FontSize="12" ToolTip.Tip="{Binding Field}" />
+                            <Button Classes="xs" Content="×" Command="{Binding $parent[UserControl].DataContext.RemoveCustomFieldCommand}" CommandParameter="{Binding}" />
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </Border>
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border Background="{DynamicResource MdSurface2}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="1" CornerRadius="6" Padding="12">
+          <StackPanel Spacing="6">
+            <TextBlock Text="Output 2 — Printed Log / Secondary" FontWeight="SemiBold" Foreground="{DynamicResource MdAccent}" FontSize="12" />
+            <TextBlock Classes="label" Text="Format" />
+            <ComboBox ItemsSource="{Binding Formats}" SelectedItem="{Binding Export2Format}" MinWidth="320" HorizontalAlignment="Left">
+              <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Classes="label" Text="Output Path" />
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseExport2Command}" Margin="8,0,0,0" />
+              <TextBox Text="{Binding Export2OutputPath}" Watermark="e.g. \\SERVER\Logs\PrintLogs\ or D:\Logs\" FontFamily="Consolas" />
+            </DockPanel>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="h2" Text="Print Log Format" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="Defines how the log looks when printed or saved as an HTML file. Used by the Print/Send button on each log and by the Printed Log (HTML) export format." />
+        <TextBlock Classes="label" Text="Header Text" />
+        <TextBox Text="{Binding PrintHeader}" Watermark="e.g. KFOX-FM Daily Music Log" MaxWidth="560" HorizontalAlignment="Left" MinWidth="360" />
+        <StackPanel Orientation="Horizontal" Spacing="16">
+          <CheckBox Content="Show page numbers" IsChecked="{Binding PrintPageNumbers}" />
+          <TextBlock Text="Rows per page:" VerticalAlignment="Center" FontSize="13" />
+          <NumericUpDown Value="{Binding PrintEntriesPerPage}" Minimum="0" Maximum="999" Width="110" FormatString="0" />
+          <TextBlock Classes="muted" Text="(0 = all on one page)" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Classes="muted" Text="Columns: click an available field to add it. Edit header labels inline. Click × to remove." />
+        <Grid ColumnDefinitions="*,1.4*">
+          <StackPanel Grid.Column="0" Margin="0,0,8,0">
+            <TextBlock Classes="label" Text="AVAILABLE FIELDS" />
+            <Border Classes="fieldlist">
+              <ItemsControl ItemsSource="{Binding AvailableFields}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate><DataTemplate>
+                  <Button Classes="xs" Content="{Binding Label}" Command="{Binding $parent[UserControl].DataContext.AddPrintColumnCommand}" CommandParameter="{Binding}" Margin="0,0,4,4" />
+                </DataTemplate></ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Border>
+          </StackPanel>
+          <StackPanel Grid.Column="1">
+            <TextBlock Classes="label" Text="COLUMNS (left → right)" />
+            <Border Classes="fieldlist">
+              <StackPanel>
+                <TextBlock Classes="muted" Text="No columns — defaults will be used (Time, Cut ID, Title, Artist, Dur, Cat)" IsVisible="{Binding !PrintColumns.Count}" />
+                <ItemsControl ItemsSource="{Binding PrintColumns}">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate><DataTemplate>
+                    <Border Classes="chip">
+                      <StackPanel Orientation="Horizontal" Spacing="4">
+                        <TextBox Text="{Binding Label}" Width="90" MinHeight="22" Padding="4,0" FontSize="12" ToolTip.Tip="{Binding Field}" />
+                        <Button Classes="xs" Content="×" Command="{Binding $parent[UserControl].DataContext.RemovePrintColumnCommand}" CommandParameter="{Binding}" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

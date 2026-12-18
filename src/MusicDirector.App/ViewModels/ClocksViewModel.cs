@@ -1,0 +1,564 @@
+using System.Collections.ObjectModel;
+using System.Text.Json.Nodes;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MusicDirector.App.Controls;
+using MusicDirector.App.Views;
+using MusicDirector.Core.Models;
+using MusicDirector.Core.Scheduler;
+using MusicDirector.Core.Services;
+
+namespace MusicDirector.App.ViewModels;
+
+public sealed partial class ClockItem : ObservableObject
+{
+    public Clock Clock { get; }
+    [ObservableProperty] private bool _isSelected;
+    public ClockItem(Clock c) => Clock = c;
+    public string Name => Clock.Name;
+    public string PositionsLabel => $"{Clock.Positions.Count} positions";
+}
+
+public sealed partial class CatCheck : ObservableObject
+{
+    public Category Category { get; }
+    [ObservableProperty] private bool _isChecked;
+    public CatCheck(Category c, bool on) { Category = c; _isChecked = on; }
+}
+
+public sealed partial class RuleCategoryChoice : ObservableObject
+{
+    public Category Category { get; }
+    [ObservableProperty] private bool _hasRules;
+    public RuleCategoryChoice(Category c, bool has) { Category = c; _hasRules = has; }
+    public string Label => $"{Category.ShortCode} — {Category.Name}{(HasRules ? " ✓" : "")}";
+    partial void OnHasRulesChanged(bool value) => OnPropertyChanged(nameof(Label));
+}
+
+/// <summary>One row of the positions table.</summary>
+public sealed partial class PositionVm : ObservableObject
+{
+    public static readonly string[] Types = { "music", "spot_break", "liner", "news", "promo", "note" };
+    private readonly ClocksViewModel _owner;
+    public string? Id { get; }
+    public List<string> AlternateCategoryIds { get; }
+    public int OffsetSeconds { get; }
+    public bool IsBreak { get; }
+    public int BreakDurationMs { get; }
+
+    [ObservableProperty] private string _type;
+    [ObservableProperty] private string? _categoryId;
+    [ObservableProperty] private string _eventId;
+    [ObservableProperty] private string _notes;
+    [ObservableProperty] private string _running = "—";
+    [ObservableProperty] private Event? _resolvedEvent;
+    [ObservableProperty] private bool _eventLookedUp;
+    [ObservableProperty] private int _index;
+
+    public PositionVm(ClocksViewModel owner, ClockPosition p)
+    {
+        _owner = owner; Id = p.Id; AlternateCategoryIds = p.AlternateCategoryIds.ToList(); OffsetSeconds = p.OffsetSeconds; IsBreak = p.IsBreak; BreakDurationMs = p.BreakDurationMs;
+        _type = p.PositionType; _categoryId = p.CategoryId; _eventId = p.EventId ?? ""; _notes = p.Notes;
+    }
+
+    public PositionVm(ClocksViewModel owner, string type, string? categoryId)
+    {
+        _owner = owner; Id = null; AlternateCategoryIds = new(); _type = type; _categoryId = categoryId; _eventId = ""; _notes = "";
+    }
+
+    public string[] TypeChoices => Types;
+
+    /// <summary>The category as a list item. The list always contains the current value, so a
+    /// category missing from the type's list (or "??") is kept rather than wiped by the ComboBox.</summary>
+    public CategoryChoice? CategoryChoice
+    {
+        get => CategoryChoices.FirstOrDefault(c => c.Id == (string.IsNullOrEmpty(CategoryId) ? null : CategoryId));
+        set { if (value is null) return; if (CategoryId != value.Id) { CategoryId = value.Id; } }
+    }
+    public EventChoice? SpotBreakChoice
+    {
+        get => SpotBreakChoices.FirstOrDefault(c => c.EventId == EventId);
+        set { if (value is null) return; if (EventId != value.EventId) EventId = value.EventId; }
+    }
+    public bool IsNote => Type == "note";
+    public bool IsSpotBreak => Type == "spot_break";
+    public bool IsCategoryType => Type is "music" or "liner" or "news" or "promo";
+    public bool HasEventInput => Type is "liner" or "news" or "promo";
+    public List<CategoryChoice> CategoryChoices
+    {
+        get
+        {
+            var list = (Type == "music" ? _owner.MusicChoices : _owner.NonMusicChoices).ToList();
+            if (!string.IsNullOrEmpty(CategoryId) && list.All(c => c.Id != CategoryId))
+            {
+                var cat = _owner.CategoryById(CategoryId);
+                list.Add(new CategoryChoice(CategoryId, cat is null ? "(unknown category)" : $"{cat.ShortCode} — {cat.Name}"));
+            }
+            return list;
+        }
+    }
+    public List<EventChoice> SpotBreakChoices
+    {
+        get
+        {
+            var list = _owner.SpotBreakChoices.ToList();
+            if (EventId.Length > 0 && list.All(c => c.EventId != EventId)) list.Add(new EventChoice(EventId, ResolvedEvent?.Title ?? EventId));
+            return list;
+        }
+    }
+    public Category? Category => CategoryId is null ? null : _owner.CategoryById(CategoryId);
+    public string TintColor => IsSpotBreak ? "#c0392b" : Category?.Color ?? (IsNote ? "#e0a43c" : "#000000");
+    public double TintOpacity => IsSpotBreak ? 0.25 : Category is not null ? 0.27 : IsNote ? 0.08 : 0;
+    public string EventBorder => EventId.Length == 0 ? "#3a3f4a" : ResolvedEvent is not null ? "#3dbf7d" : EventLookedUp ? "#e05c5c" : "#3a3f4a";
+    public string EventTitle => ResolvedEvent?.Title ?? "";
+    public string SpotBreakInfo => ResolvedEvent is null ? "" : (ResolvedEvent.StartsAtSeconds is int s ? $"@ {s / 60}:{s % 60:00}  " : "") + Converters.Fmt.Ms(ResolvedEvent.DurationMs);
+
+    partial void OnTypeChanged(string? oldValue, string newValue)
+    {
+        if (newValue is null) { Type = oldValue ?? "music"; return; }
+        foreach (var p in new[] { nameof(IsNote), nameof(IsSpotBreak), nameof(IsCategoryType), nameof(HasEventInput), nameof(CategoryChoices), nameof(CategoryChoice), nameof(TintColor), nameof(TintOpacity) }) OnPropertyChanged(p);
+        _owner.PositionsChanged();
+    }
+    partial void OnCategoryIdChanged(string? value) { OnPropertyChanged(nameof(Category)); OnPropertyChanged(nameof(CategoryChoice)); OnPropertyChanged(nameof(TintColor)); OnPropertyChanged(nameof(TintOpacity)); _owner.PositionsChanged(); }
+    partial void OnEventIdChanged(string? oldValue, string newValue)
+    {
+        if (newValue is null) { EventId = oldValue ?? ""; return; }
+        OnPropertyChanged(nameof(SpotBreakChoice)); _owner.ResolveEvent(this); _owner.PositionsChanged();
+    }
+    partial void OnNotesChanged(string value) => _owner.PositionsChanged();
+    partial void OnResolvedEventChanged(Event? value) { OnPropertyChanged(nameof(EventBorder)); OnPropertyChanged(nameof(EventTitle)); OnPropertyChanged(nameof(SpotBreakInfo)); OnPropertyChanged(nameof(SpotBreakChoices)); OnPropertyChanged(nameof(SpotBreakChoice)); }
+    partial void OnEventLookedUpChanged(bool value) => OnPropertyChanged(nameof(EventBorder));
+
+    public ClockPosition ToPosition(int index) => new()
+    {
+        Id = Id ?? "", OrderIndex = index, PositionType = Type, CategoryId = string.IsNullOrEmpty(CategoryId) ? null : CategoryId, AlternateCategoryIds = AlternateCategoryIds,
+        EventId = EventId.Trim().Length > 0 ? EventId.Trim() : null, OffsetSeconds = OffsetSeconds, IsBreak = IsBreak, BreakDurationMs = BreakDurationMs, Notes = Notes,
+    };
+}
+
+public sealed record EventChoice(string EventId, string Label);
+
+public sealed partial class ClocksViewModel : ViewModelBase
+{
+    private readonly MainViewModel _main;
+    public ClocksViewModel(MainViewModel main)
+    {
+        _main = main;
+        RuleEditor = new RuleListViewModel(showColor: false, offerAutomationCategory: false);
+        RuleEditor.Changed += () => { if (RuleCategory is not null) { _pendingRules[RuleCategory.Category.Id] = RuleEditor.ToRules(); RulesDirty = true; RuleCategory.HasRules = RuleEditor.Rules.Count > 0; } };
+    }
+
+    public ObservableCollection<ClockItem> Clocks { get; } = new();
+    public ObservableCollection<PositionVm> Positions { get; } = new();
+    public ObservableCollection<CategoryChoice> MusicChoices { get; } = new();
+    public ObservableCollection<CategoryChoice> NonMusicChoices { get; } = new();
+    public ObservableCollection<EventChoice> SpotBreakChoices { get; } = new();
+    public ObservableCollection<Category> Chips { get; } = new();
+    public ObservableCollection<CatCheck> AllowedMusic { get; } = new();
+    public ObservableCollection<CatCheck> AllowedNonMusic { get; } = new();
+    public ObservableCollection<RuleCategoryChoice> RuleCategories { get; } = new();
+    public RuleListViewModel RuleEditor { get; }
+
+    private List<Category> _categories = new();
+    private Dictionary<string, int> _stats = new();
+    private readonly Dictionary<string, Event?> _eventCache = new();
+    private readonly Dictionary<string, List<Rule>> _pendingRules = new();
+    private bool _applying;
+
+    [ObservableProperty] private Clock? _selected;
+    [ObservableProperty] private int _tab;
+    [ObservableProperty] private bool _showNew;
+    [ObservableProperty] private string _newName = "";
+    [ObservableProperty] private string _newDescription = "";
+    [ObservableProperty] private string _clockName = "";
+    [ObservableProperty] private bool _positionsDirty;
+    [ObservableProperty] private bool _rulesDirty;
+    [ObservableProperty] private bool _saving;
+    [ObservableProperty] private string? _saveError;
+    [ObservableProperty] private bool _includeBreaks;
+    [ObservableProperty] private string _totalText = "0:00";
+    [ObservableProperty] private List<DialSlice> _slices = new();
+    [ObservableProperty] private bool _allowedAll = true;
+    [ObservableProperty] private bool _allowedSaved;
+    [ObservableProperty] private RuleCategoryChoice? _ruleCategory;
+
+    public bool HasSelected => Selected is not null;
+    public bool ShowPlaceholder => Selected is null && !ShowNew;
+    public bool HasPositions => Positions.Count > 0;
+    public bool IsDirty => PositionsDirty || RulesDirty;
+    public bool TabPositions => Tab == 0; public bool TabCategories => Tab == 1; public bool TabRules => Tab == 2;
+    public string SaveLabel => Saving ? "Saving…" : "Save Changes";
+    public bool HasRuleCategory => RuleCategory is not null;
+    public bool ShowNoRulesHint => RuleCategory is not null && RuleEditor.Rules.Count == 0 && !RuleEditor.ShowAddForm;
+
+    partial void OnSelectedChanged(Clock? value) { OnPropertyChanged(nameof(HasSelected)); OnPropertyChanged(nameof(ShowPlaceholder)); }
+    partial void OnShowNewChanged(bool value) => OnPropertyChanged(nameof(ShowPlaceholder));
+    partial void OnTabChanged(int value) { OnPropertyChanged(nameof(TabPositions)); OnPropertyChanged(nameof(TabCategories)); OnPropertyChanged(nameof(TabRules)); }
+    partial void OnPositionsDirtyChanged(bool value) => OnPropertyChanged(nameof(IsDirty));
+    partial void OnRulesDirtyChanged(bool value) => OnPropertyChanged(nameof(IsDirty));
+    partial void OnSavingChanged(bool value) => OnPropertyChanged(nameof(SaveLabel));
+    partial void OnIncludeBreaksChanged(bool value) => Recompute();
+    partial void OnRuleCategoryChanged(RuleCategoryChoice? value)
+    {
+        OnPropertyChanged(nameof(HasRuleCategory));
+        if (_applying) return;
+        LoadRuleEditor();
+    }
+
+    public Category? CategoryById(string id) => _categories.FirstOrDefault(c => c.Id == id);
+
+    public override Task OnActivatedAsync() => RunAsync(() => Load(keepSelection: true));
+
+    private void Load(bool keepSelection)
+    {
+        var t = _main.Tenant;
+        var clocks = _main.State.Clocks.ListClocks(t);
+        var cats = _main.State.Library.ListCategories(t);
+        var stats = _main.State.Library.CategoryStats(t);
+        var breaks = _main.State.Library.ListEvents(t, "spot_break", activeOnly: true);
+        OnUi(() =>
+        {
+            _categories = cats; _stats = stats;
+            foreach (var e in breaks) _eventCache[e.EventId] = e;
+            MusicChoices.Clear(); MusicChoices.Add(new CategoryChoice(null, "— none —"));
+            foreach (var c in cats.Where(c => c.IsMusic && !c.IsUncategorized)) MusicChoices.Add(new CategoryChoice(c.Id, $"{c.ShortCode} — {c.Name}"));
+            NonMusicChoices.Clear(); NonMusicChoices.Add(new CategoryChoice(null, "— none —"));
+            foreach (var c in cats.Where(c => !c.IsMusic)) NonMusicChoices.Add(new CategoryChoice(c.Id, $"{c.ShortCode} — {c.Name}"));
+            SpotBreakChoices.Clear(); SpotBreakChoices.Add(new EventChoice("", "— select —"));
+            foreach (var e in breaks) SpotBreakChoices.Add(new EventChoice(e.EventId, e.Title));
+            var selId = Selected?.Id;
+            Clocks.Clear();
+            foreach (var c in clocks) Clocks.Add(new ClockItem(c) { IsSelected = c.Id == selId });
+            if (keepSelection && selId is not null)
+            {
+                var fresh = clocks.FirstOrDefault(c => c.Id == selId);
+                if (fresh is null) Selected = null;
+                else if (!IsDirty) Apply(fresh);
+                else Selected = fresh;
+            }
+        });
+    }
+
+    private void Apply(Clock c)
+    {
+        _applying = true;
+        Selected = c; ClockName = c.Name; SaveError = null;
+        Positions.Clear();
+        foreach (var p in c.Positions.OrderBy(p => p.OrderIndex)) Positions.Add(new PositionVm(this, p));
+        foreach (var p in Positions) ResolveEvent(p);
+        PositionsDirty = false;
+        // allowed categories
+        var allowed = c.AllowedCategoryIds is { Count: > 0 } ? c.AllowedCategoryIds.ToHashSet() : null;
+        AllowedAll = allowed is null;
+        AllowedMusic.Clear(); AllowedNonMusic.Clear();
+        foreach (var cat in _categories.Where(x => x.IsMusic && !x.IsUncategorized)) AllowedMusic.Add(Hook(new CatCheck(cat, allowed is null || allowed.Contains(cat.Id))));
+        foreach (var cat in _categories.Where(x => !x.IsMusic)) AllowedNonMusic.Add(Hook(new CatCheck(cat, allowed is null || allowed.Contains(cat.Id))));
+        // rules
+        _pendingRules.Clear();
+        if (c.CategoryRules is JsonObject cr)
+            foreach (var (k, v) in cr) if (v is JsonArray arr && arr.Count > 0) _pendingRules[k] = Rule.ListFromJson(arr);
+        RulesDirty = false;
+        RefreshRuleCategories(selectFirst: true);
+        foreach (var it in Clocks) it.IsSelected = it.Clock.Id == c.Id;
+        _applying = false;
+        LoadRuleEditor();
+        Recompute();
+    }
+
+    private CatCheck Hook(CatCheck cc) { cc.PropertyChanged += (_, _) => { if (!_applying) { AllowedAll = false; RebuildChips(); } }; return cc; }
+
+    private void RefreshRuleCategories(bool selectFirst)
+    {
+        var used = Positions.Where(p => p.Type == "music" && p.CategoryId is not null).Select(p => p.CategoryId!).Distinct().ToList();
+        var keep = RuleCategory?.Category.Id;
+        RuleCategories.Clear();
+        foreach (var id in used) { var cat = CategoryById(id); if (cat is not null) RuleCategories.Add(new RuleCategoryChoice(cat, _pendingRules.ContainsKey(id) && _pendingRules[id].Count > 0)); }
+        var pick = RuleCategories.FirstOrDefault(r => r.Category.Id == keep) ?? (selectFirst ? RuleCategories.FirstOrDefault() : null);
+        var was = _applying; _applying = true; RuleCategory = pick; _applying = was;
+    }
+
+    private void LoadRuleEditor()
+    {
+        var id = RuleCategory?.Category.Id;
+        RuleEditor.Load(id is not null && _pendingRules.TryGetValue(id, out var list) ? list.Select(r => r.Clone()) : Array.Empty<Rule>());
+        OnPropertyChanged(nameof(ShowNoRulesHint));
+    }
+
+    public void ResolveEvent(PositionVm p)
+    {
+        var id = p.EventId.Trim();
+        if (id.Length == 0) { p.ResolvedEvent = null; p.EventLookedUp = false; return; }
+        if (_eventCache.TryGetValue(id, out var cached)) { p.ResolvedEvent = cached; p.EventLookedUp = true; return; }
+        _ = Task.Run(() =>
+        {
+            Event? ev = null;
+            try { ev = _main.State.Library.LookupEvent(_main.Tenant, id); } catch { }
+            OnUi(() => { _eventCache[id] = ev; if (p.EventId.Trim() == id) { p.ResolvedEvent = ev; p.EventLookedUp = true; Recompute(); } });
+        });
+    }
+
+    public void PositionsChanged()
+    {
+        if (_applying) return;
+        PositionsDirty = true;
+        RefreshRuleCategories(selectFirst: false);
+        Recompute();
+    }
+
+    // ── Duration model and dial ───────────────────────────────────────────────
+
+    private double PosAvgMs(PositionVm p)
+    {
+        if (p.Type == "note") return 0;
+        if (p.ResolvedEvent is { DurationMs: > 0 } ev && (ev.EventType == "spot_break" || p.IsBreak)) return ev.DurationMs;
+        if (p.CategoryId is not null && _stats.TryGetValue(p.CategoryId, out var avg)) return avg;
+        return 0;
+    }
+
+    private static string FmtMs(double ms) { var s = (int)Math.Round(ms / 1000); return $"{s / 60}:{s % 60:00}"; }
+
+    private void Recompute()
+    {
+        for (int i = 0; i < Positions.Count; i++) Positions[i].Index = i;
+        double total = 0;
+        foreach (var p in Positions)
+        {
+            if (p.Type == "note") continue;
+            if (p.IsSpotBreak && !IncludeBreaks) continue;
+            total += PosAvgMs(p);
+        }
+        TotalText = FmtMs(total);
+        var slices = new List<DialSlice>();
+        var queue = new List<(PositionVm p, double ms)>();
+        double windowStart = 0;
+        const double Hour = 3_600_000;
+        void PlaceWindow(double end)
+        {
+            var avail = Math.Max(0, end - windowStart);
+            var sum = queue.Sum(q => q.ms);
+            var scale = sum > avail && sum > 0 ? avail / sum : 1;
+            var cur = windowStart;
+            foreach (var (p, ms) in queue)
+            {
+                var d = ms * scale;
+                slices.Add(new DialSlice(cur, d, SliceColor(p), SliceLabel(p), false));
+                p.Running = FmtMs(cur + d);
+                cur += d;
+            }
+            if (end - cur > 500) slices.Add(new DialSlice(cur, end - cur, "", "", true));
+            queue.Clear();
+        }
+        foreach (var p in Positions)
+        {
+            if (p.Type == "note") { p.Running = "—"; continue; }
+            if (p.IsSpotBreak)
+            {
+                var dur = p.ResolvedEvent is { DurationMs: > 0 } ev ? ev.DurationMs : 180000.0;
+                if (p.ResolvedEvent?.StartsAtSeconds is int s)
+                {
+                    var anchor = s * 1000.0;
+                    PlaceWindow(anchor);
+                    slices.Add(new DialSlice(anchor, dur, "#c0392b", "SB", false));
+                    p.Running = FmtMs(anchor + dur);
+                    windowStart = anchor + dur;
+                    continue;
+                }
+                queue.Add((p, dur));
+                continue;
+            }
+            var ms = PosAvgMs(p);
+            if (ms > 0) queue.Add((p, ms)); else p.Running = "—";
+        }
+        PlaceWindow(Hour);
+        Slices = slices;
+        OnPropertyChanged(nameof(HasPositions));
+    }
+
+    private static string SliceColor(PositionVm p) => p.Type switch
+    {
+        "music" => p.Category?.Color ?? "#5b9bd5", "spot_break" => "#c0392b", "liner" => "#6c757d", "news" => "#c0392b", "promo" => "#8e44ad", _ => "#aaaaaa",
+    };
+
+    private static string SliceLabel(PositionVm p) => p.Type switch
+    {
+        "music" => p.Category?.ShortCode ?? "MUS", "spot_break" => "SB", "liner" => "LIN", "news" => "NWS", "promo" => "PRO", _ => p.Type.Length >= 3 ? p.Type[..3].ToUpperInvariant() : p.Type.ToUpperInvariant(),
+    };
+
+    private void RebuildChips()
+    {
+        Chips.Clear();
+        var allowed = AllowedAll ? null : AllowedMusic.Concat(AllowedNonMusic).Where(c => c.IsChecked).Select(c => c.Category.Id).ToHashSet();
+        foreach (var c in _categories.Where(c => c.IsMusic && !c.IsUncategorized).Concat(_categories.Where(c => !c.IsMusic)))
+            if (allowed is null || allowed.Contains(c.Id)) Chips.Add(c);
+    }
+
+    partial void OnAllowedAllChanged(bool value) => RebuildChips();
+
+    // ── Selection, new, rename, delete ────────────────────────────────────────
+
+    public override bool CanDeactivate()
+    {
+        if (!IsDirty) return true;
+        Error = "This clock has unsaved changes. Save them, or click Discard to leave them.";
+        return false;
+    }
+
+    [RelayCommand]
+    private void Discard() { if (Selected is not null) Apply(Selected); Error = null; }
+
+    private async Task<bool> ConfirmDiscard() => !IsDirty || await Dialogs.ConfirmAsync("This clock has unsaved changes. Discard them?", "Unsaved changes", "Discard");
+
+    [RelayCommand]
+    private async Task SelectClock(ClockItem item)
+    {
+        if (item.Clock.Id == Selected?.Id) return;
+        if (!await ConfirmDiscard()) return;
+        Error = null; ShowNew = false; Tab = 0;
+        Apply(item.Clock);
+    }
+
+    [RelayCommand]
+    private async Task NewClock()
+    {
+        if (!await ConfirmDiscard()) return;
+        Selected = null; NewName = ""; NewDescription = ""; ShowNew = true; Error = null;
+    }
+
+    [RelayCommand] private void CancelNew() => ShowNew = false;
+
+    [RelayCommand]
+    private async Task CreateClock()
+    {
+        try
+        {
+            var clock = await Task.Run(() => _main.State.Clocks.CreateClock(_main.Tenant, NewName.Trim(), NewDescription));
+            ShowNew = false;
+            await Task.Run(() => Load(keepSelection: false));
+            Apply(Clocks.First(c => c.Clock.Id == clock.Id).Clock);
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("Could not create clock: " + e.Message); }
+    }
+
+    [RelayCommand]
+    private async Task Rename()
+    {
+        if (Selected is null || ClockName.Trim() == Selected.Name) return;
+        try
+        {
+            var id = Selected.Id; var name = ClockName.Trim();
+            await Task.Run(() => _main.State.Clocks.UpdateClock(_main.Tenant, id, new ClockService.ClockUpdate { Name = name }));
+            Selected.Name = name;
+            await Task.Run(() => Load(keepSelection: true));
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("Could not rename clock: " + e.Message); }
+    }
+
+    [RelayCommand]
+    private async Task DeleteClock()
+    {
+        if (Selected is null) return;
+        if (!await Dialogs.ConfirmAsync("Delete this clock?", "Delete clock", "Delete")) return;
+        try
+        {
+            var id = Selected.Id;
+            await Task.Run(() => _main.State.Clocks.DeleteClock(_main.Tenant, id));
+            Selected = null; Positions.Clear(); PositionsDirty = false; RulesDirty = false;
+            await Task.Run(() => Load(keepSelection: false));
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("Delete failed: " + e.Message); }
+    }
+
+    [RelayCommand] private void ShowTab(string tab) => Tab = int.Parse(tab);
+
+    // ── Positions ─────────────────────────────────────────────────────────────
+
+    [RelayCommand]
+    private void AddPosition(string type) { Positions.Add(new PositionVm(this, type, null)); PositionsChanged(); }
+
+    [RelayCommand]
+    private void AddChip(Category c)
+    {
+        var type = c.IsMusic ? "music" : (c.NonMusicType.Length > 0 ? c.NonMusicType : "liner");
+        if (!PositionVm.Types.Contains(type)) type = "liner";
+        Positions.Add(new PositionVm(this, type, c.Id)); PositionsChanged();
+    }
+
+    [RelayCommand] private void RemovePosition(PositionVm p) { Positions.Remove(p); PositionsChanged(); }
+    [RelayCommand] private void MovePositionUp(PositionVm p) { var i = Positions.IndexOf(p); if (i > 0) { Positions.Move(i, i - 1); PositionsChanged(); } }
+    [RelayCommand] private void MovePositionDown(PositionVm p) { var i = Positions.IndexOf(p); if (i >= 0 && i < Positions.Count - 1) { Positions.Move(i, i + 1); PositionsChanged(); } }
+
+    [RelayCommand]
+    private async Task BrowseEvent(PositionVm p)
+    {
+        var owner = MainWindow; if (owner is null) return;
+        var events = await Task.Run(() => _main.State.Library.ListEvents(_main.Tenant, activeOnly: true));
+        var win = new EventPickerWindow(events, p.Type == "music" ? "" : p.Type);
+        var ev = await win.ShowDialog<Event?>(owner);
+        if (ev is not null) { _eventCache[ev.EventId] = ev; p.EventId = ev.EventId; }
+    }
+
+    [RelayCommand]
+    private async Task SavePositions()
+    {
+        if (Selected is null) return;
+        Saving = true; SaveError = null;
+        var id = Selected.Id;
+        var list = Positions.Select((p, i) => p.ToPosition(i)).ToList();
+        try
+        {
+            await Task.Run(() => _main.State.Clocks.UpdateClock(_main.Tenant, id, new ClockService.ClockUpdate { Positions = list }));
+            PositionsDirty = false;
+            await Task.Run(() => Load(keepSelection: true));
+            if (Selected is not null && !RulesDirty) Apply(Selected);
+            else if (Selected is not null) { _applying = true; Positions.Clear(); foreach (var p in Selected.Positions.OrderBy(p => p.OrderIndex)) Positions.Add(new PositionVm(this, p)); foreach (var p in Positions) ResolveEvent(p); _applying = false; Recompute(); }
+        }
+        catch (Exception e) { SaveError = e.Message.Length > 0 ? e.Message : "Save failed."; }
+        finally { Saving = false; }
+    }
+
+    // ── Allowed categories ────────────────────────────────────────────────────
+
+    [RelayCommand] private void AllowAll() { _applying = true; foreach (var c in AllowedMusic.Concat(AllowedNonMusic)) c.IsChecked = true; _applying = false; AllowedAll = true; }
+    [RelayCommand] private void AllowNone() { _applying = true; foreach (var c in AllowedMusic.Concat(AllowedNonMusic)) c.IsChecked = false; _applying = false; AllowedAll = false; RebuildChips(); }
+
+    [RelayCommand]
+    private async Task SaveAllowed()
+    {
+        if (Selected is null) return;
+        var ids = AllowedAll ? new List<string>() : AllowedMusic.Concat(AllowedNonMusic).Where(c => c.IsChecked).Select(c => c.Category.Id).ToList();
+        try
+        {
+            var id = Selected.Id;
+            await Task.Run(() => _main.State.Clocks.UpdateClock(_main.Tenant, id, new ClockService.ClockUpdate { AllowedCategoryIds = ids }));
+            Selected.AllowedCategoryIds = ids;
+            AllowedSaved = true; _ = Task.Delay(2000).ContinueWith(_ => OnUi(() => AllowedSaved = false));
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("Save failed: " + e.Message); }
+    }
+
+    // ── Rules override ────────────────────────────────────────────────────────
+
+    [RelayCommand]
+    private async Task SaveRules()
+    {
+        if (Selected is null) return;
+        Saving = true; SaveError = null;
+        var obj = new JsonObject();
+        foreach (var (k, v) in _pendingRules)
+        {
+            if (v.Count == 0) continue;
+            for (int i = 0; i < v.Count; i++) v[i].Priority = i + 1;
+            obj[k] = new JsonArray(v.Select(r => (JsonNode)r.ToJson()).ToArray());
+        }
+        try
+        {
+            var id = Selected.Id;
+            await Task.Run(() => _main.State.Clocks.UpdateClock(_main.Tenant, id, new ClockService.ClockUpdate { CategoryRules = obj }));
+            RulesDirty = false;
+            await Task.Run(() => Load(keepSelection: true));
+            if (Selected is not null && !PositionsDirty) Apply(Selected);
+        }
+        catch (Exception e) { SaveError = e.Message.Length > 0 ? e.Message : "Save failed."; }
+        finally { Saving = false; }
+    }
+}

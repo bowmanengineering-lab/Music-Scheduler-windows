@@ -1,0 +1,135 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             xmlns:c="using:MusicDirector.App.Converters"
+             x:Class="MusicDirector.App.Views.LibraryView"
+             x:DataType="vm:LibraryViewModel">
+  <UserControl.Resources>
+    <c:HexBrushConverter x:Key="HexBrush" />
+  </UserControl.Resources>
+  <StackPanel Spacing="10">
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+        <Button Content="{Binding AiToolsLabel}" Command="{Binding OpenAiToolsCommand}" />
+        <Button Content="📁 Relocate Files" Command="{Binding RelocateCommand}" />
+        <Button Classes="primary" Content="+ Add Song" Command="{Binding AddSongCommand}" />
+      </StackPanel>
+      <TextBlock Classes="h1" Text="Song Library" VerticalAlignment="Center" />
+    </DockPanel>
+
+    <Border Classes="banner" IsVisible="{Binding ShowBpmBanner}">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+          <Button Classes="xs" Content="View" Command="{Binding OpenAiToolsCommand}" />
+          <Button Classes="xs" Content="Cancel" Command="{Binding CancelBpmCommand}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <TextBlock Text="●" Foreground="{DynamicResource MdAccent}" />
+          <TextBlock Text="BPM Detection running in background" FontSize="12" />
+          <ProgressBar Value="{Binding BpmPct}" Maximum="100" Width="160" Height="6" />
+          <TextBlock Text="{Binding BpmText}" Classes="muted" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+    <!-- Bulk bar -->
+    <Border Classes="card" Padding="10,6" IsVisible="{Binding ShowBulkBar}">
+      <WrapPanel VerticalAlignment="Center">
+        <TextBlock Text="{Binding SelectedCount, StringFormat='{}{0} selected'}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <TextBlock Classes="warning" Text="{Binding HiddenSelected, StringFormat='({0} hidden by filter)'}" IsVisible="{Binding HiddenSelected}" VerticalAlignment="Center" Margin="0,0,8,0"
+                   ToolTip.Tip="Selected songs that the current search/filter hides. Bulk actions apply to them too; you'll be asked first." />
+        <TextBlock Classes="muted" Text="Bulk change:" VerticalAlignment="Center" Margin="4,0,8,0" />
+        <Button Classes="sm" Content="Make Active" Command="{Binding MakeActiveCommand}" IsEnabled="{Binding HasSelection}" Margin="0,0,6,0" />
+        <Button Classes="sm" Content="Make Inactive" Command="{Binding MakeInactiveCommand}" IsEnabled="{Binding HasSelection}" Margin="0,0,6,0" />
+        <Button Classes="sm" Content="Edit Fields…" Command="{Binding EditFieldsCommand}" IsEnabled="{Binding HasSelection}" Margin="0,0,6,0" />
+        <ComboBox ItemsSource="{Binding AssignChoices}" SelectedItem="{Binding AssignChoice}" Width="200" MinHeight="26" Margin="0,0,6,0">
+          <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+        <Button Classes="sm primary" Content="Assign" Command="{Binding AssignCommand}" IsEnabled="{Binding CanAssign}" Margin="0,0,6,0" />
+        <Button Classes="sm danger" Content="Delete" Command="{Binding DeleteSelectedCommand}" IsEnabled="{Binding HasSelection}" Margin="0,0,6,0" />
+        <Button Classes="sm" Content="↩ Undo" Command="{Binding UndoSelectionCommand}" IsEnabled="{Binding CanUndo}" ToolTip.Tip="Undo selection change" Margin="0,0,6,0" />
+        <Button Classes="sm" Content="✕" Command="{Binding ClearSelectionCommand}" />
+      </WrapPanel>
+    </Border>
+
+    <!-- Filters -->
+    <WrapPanel>
+      <TextBox Text="{Binding Search}" Watermark="Search title or artist…" Width="260" Margin="0,0,8,6" />
+      <ComboBox ItemsSource="{Binding CategoryFilters}" SelectedItem="{Binding CategoryFilter}" Width="220" Margin="0,0,8,6">
+        <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+      </ComboBox>
+      <CheckBox Content="Show inactive" IsChecked="{Binding ShowInactive}" Margin="0,0,8,6" />
+      <ComboBox ItemsSource="{Binding PageSizes}" SelectedItem="{Binding PageSize}" Width="120" Margin="0,0,8,6">
+        <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+      </ComboBox>
+    </WrapPanel>
+
+    <StackPanel Orientation="Horizontal" Spacing="12">
+      <TextBlock Classes="muted" Text="{Binding CountLabel}" VerticalAlignment="Center" />
+      <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasUncategorized}">
+        <TextBlock Classes="warning" Text="⚠" VerticalAlignment="Center" />
+        <Button Background="Transparent" Padding="0" Command="{Binding SortByCatCommand}"><TextBlock Classes="warning" Text="{Binding UncategorizedCount, StringFormat='{}{0} uncategorized'}" TextDecorations="Underline" /></Button>
+        <Button Classes="xs" Content="Select all uncategorized" Command="{Binding SelectAllUncategorizedCommand}" />
+      </StackPanel>
+    </StackPanel>
+
+    <Border Classes="card" Padding="0">
+      <StackPanel>
+        <Border Classes="banner" Margin="8" IsVisible="{Binding ShowCap}"><TextBlock Classes="warning" Text="{Binding CapText}" TextWrapping="Wrap" /></Border>
+        <DataGrid x:Name="Grid" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" SelectionMode="Extended" CanUserSortColumns="True" MinHeight="300" MaxHeight="760">
+          <DataGrid.Styles>
+            <Style Selector="DataGridRow">
+              <Setter Property="Opacity" Value="{Binding Opacity}" />
+            </Style>
+          </DataGrid.Styles>
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Cut #" Binding="{Binding CutId}" SortMemberPath="CutId" Width="80" FontFamily="Consolas" />
+            <DataGridTextColumn Header="Title" Binding="{Binding Title}" SortMemberPath="Title" Width="3*" />
+            <DataGridTextColumn Header="Artist" Binding="{Binding ArtistName}" SortMemberPath="ArtistName" Width="2*" />
+            <DataGridTemplateColumn Header="Cat" SortMemberPath="CatSortKey" Width="72" CanUserSort="True">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                <Border Classes="badge" Background="{Binding CatColor, Converter={StaticResource HexBrush}}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0"><TextBlock Text="{Binding CatCode}" /></Border>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="Dur" Binding="{Binding Dur}" SortMemberPath="Dur" Width="66" />
+            <DataGridTextColumn Header="Intro" Binding="{Binding Intro}" SortMemberPath="IntroSort" Width="68" />
+            <DataGridTextColumn Header="Tempo" Binding="{Binding Tempo}" SortMemberPath="TempoSort" Width="96" />
+            <DataGridTextColumn Header="BPM" Binding="{Binding Bpm}" SortMemberPath="Bpm" Width="62" />
+            <DataGridTextColumn Header="Key" Binding="{Binding Key}" SortMemberPath="Key" Width="60" FontFamily="Consolas" />
+            <DataGridTextColumn Header="E" Binding="{Binding Energy}" SortMemberPath="Energy" Width="46" />
+            <DataGridTextColumn Header="Year" Binding="{Binding Year}" SortMemberPath="Year" Width="66" />
+            <DataGridTextColumn Header="Active" Binding="{Binding Active}" SortMemberPath="ActiveSort" Width="72" />
+            <DataGridTemplateColumn Header="" Width="120" CanUserSort="False">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="4" Margin="4,0" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding FileDot}" ToolTip.Tip="{Binding FileTip}" Foreground="{DynamicResource MdSuccess}" VerticalAlignment="Center" Width="12" />
+                  <Button Classes="xs" Content="{Binding PlayGlyph}" ToolTip.Tip="Play" IsVisible="{Binding HasFile}" Command="{Binding $parent[DataGrid].DataContext.TogglePlayCommand}" CommandParameter="{Binding}" />
+                  <Button Classes="xs danger" Content="Del" Command="{Binding $parent[DataGrid].DataContext.DeleteOneCommand}" CommandParameter="{Binding}" />
+                </StackPanel>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+        <TextBlock Classes="muted" Text="No songs found" IsVisible="{Binding !Rows.Count}" HorizontalAlignment="Center" Margin="0,16" />
+        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding HasPages}">
+          <Button Classes="sm" Content="‹ Prev" Command="{Binding PrevPageCommand}" IsEnabled="{Binding CanPrev}" />
+          <TextBlock Text="{Binding PageLabel}" Classes="muted" VerticalAlignment="Center" />
+          <Button Classes="sm" Content="Next ›" Command="{Binding NextPageCommand}" IsEnabled="{Binding CanNext}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- Audio bar -->
+    <Border Classes="card" Padding="10,6" IsVisible="{Binding IsPlaying, Source={x:Static vm:LibraryViewModel.PlayerInstance}}">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Classes="xs" Content="✕" Click="OnStopAudio" />
+        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <TextBlock Text="▶" Foreground="{DynamicResource MdAccent}" />
+          <TextBlock Text="{Binding NowPlayingLabel, Source={x:Static vm:LibraryViewModel.PlayerInstance}}" FontSize="12" />
+          <TextBlock Text="{Binding PositionText, Source={x:Static vm:LibraryViewModel.PlayerInstance}}" Classes="mono" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

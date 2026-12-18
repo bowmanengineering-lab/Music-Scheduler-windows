@@ -1,0 +1,138 @@
+using System.Text;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Logging;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using MusicDirector.App.ViewModels;
+using MusicDirector.App.Views;
+
+namespace MusicDirector.App;
+
+/// <summary>`MusicDirector.exe --smoke DBPATH OUTDIR`: open the database, show every page, render
+/// each to a PNG and collect Avalonia binding warnings. Exit code 1 when a page throws or a
+/// binding error is logged. Used by the build to catch XAML mistakes without clicking through.</summary>
+public static class Smoke
+{
+    private sealed class Sink : ILogSink
+    {
+        public readonly List<string> Lines = new();
+        public bool IsEnabled(LogEventLevel level, string area) => level >= LogEventLevel.Warning;
+        public void Log(LogEventLevel level, string area, object? source, string messageTemplate) => Add(level, area, source, messageTemplate);
+        public void Log(LogEventLevel level, string area, object? source, string messageTemplate, params object?[] propertyValues)
+        {
+            var msg = messageTemplate;
+            var re = new System.Text.RegularExpressions.Regex(@"\{[^}]*\}");
+            for (int i = 0; i < propertyValues.Length; i++) msg = re.Replace(msg, (propertyValues[i]?.ToString() ?? "null").Replace("$", "$$"), 1);
+            Add(level, area, source, msg);
+        }
+        private void Add(LogEventLevel level, string area, object? source, string msg)
+        {
+            if (area == LogArea.Binding && msg.Contains("$parent[") && msg.Contains("DataContext: Value is null")) return;   // view being torn down
+            lock (Lines) Lines.Add($"[{level}] {area} {source?.GetType().Name}: {msg}");
+        }
+    }
+
+    public static async Task RunAsync(Window window, string dbPath, string outDir)
+    {
+        var sink = new Sink();
+        Logger.Sink = sink;
+        Directory.CreateDirectory(outDir);
+        var report = new StringBuilder();
+        var failures = 0;
+        AppState state;
+        try { state = AppState.LoadFrom(dbPath); }
+        catch (Exception e) { File.WriteAllText(Path.Combine(outDir, "report.txt"), "OPEN FAILED: " + e); Environment.Exit(2); return; }
+        var vm = new MainViewModel(state);
+        window.DataContext = vm;
+        window.Show();
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        report.AppendLine($"db={dbPath} station={state.Tenant?.StationName} stations={vm.Stations.Count}");
+
+        var t = state.Tenant!;
+        var firstLog = state.Schedule.ListLogs(t).FirstOrDefault();
+        var pages = new List<(string Name, string Page, object? Param)>
+        {
+            ("dashboard", "dashboard", null), ("schedule", "schedule", null), ("log", "log", firstLog is null ? null : new LogEditViewModel.OpenRequest(firstLog.Id)),
+            ("grid", "grid", null), ("library", "library", null), ("clocks", "clocks", null), ("events", "events", null), ("rules", "rules", null),
+            ("categories", "categories", null), ("artists", "artists", null), ("import", "import", null), ("ai", "ai", null), ("intros", "intros", null),
+            ("settings", "settings", null), ("admin", "admin", null),
+        };
+        foreach (var (name, page, param) in pages)
+        {
+            var before = sink.Lines.Count;
+            try
+            {
+                await vm.Navigate(page, param);
+                await Task.Delay(400);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                if (vm.Current is ClocksViewModel cvm && cvm.Clocks.Count > 0) { await cvm.SelectClockCommand.ExecuteAsync(cvm.Clocks[0]); await Task.Delay(300); }
+                if (vm.Current is LibraryViewModel) await Task.Delay(400);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Save(window, Path.Combine(outDir, $"{name}.png"));
+                var err = (vm.Current as ViewModelBase)?.Error;
+                var newLines = sink.Lines.Skip(before).ToList();
+                report.AppendLine($"{name}: ok{(err is null ? "" : $" (page error: {err})")} bindingWarnings={newLines.Count}");
+                foreach (var l in newLines.Distinct().Take(30)) report.AppendLine("    " + l);
+                if (newLines.Count > 0 || (err is not null && !err.Contains(".secret_key"))) failures++;
+            }
+            catch (Exception e) { failures++; report.AppendLine($"{name}: EXCEPTION {e.GetType().Name}: {e.Message}\n{e.StackTrace}"); }
+        }
+        // song editor window
+        try
+        {
+            var song = state.Library.ListSongs(t).FirstOrDefault();
+            if (song is not null)
+            {
+                var before = sink.Lines.Count;
+                var sw = new SongEditWindow(new SongEditViewModel(vm, song.Id));
+                sw.Show();
+                await Task.Delay(600);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Save(sw, Path.Combine(outDir, "songedit.png"));
+                sw.Close();
+                var newLines = sink.Lines.Skip(before).ToList();
+                report.AppendLine($"songedit: ok bindingWarnings={newLines.Count}");
+                foreach (var l in newLines.Distinct().Take(30)) report.AppendLine("    " + l);
+                if (newLines.Count > 0) failures++;
+            }
+        }
+        catch (Exception e) { failures++; report.AppendLine($"songedit: EXCEPTION {e.Message}\n{e.StackTrace}"); }
+        // end to end: generate one far-future day with the engine, then remove it again
+        try
+        {
+            var day = new DateOnly(2031, 3, 5);
+            var existing = state.Schedule.ListLogs(t).FirstOrDefault(l => l.ScheduleDate == day);
+            if (existing is not null) state.Schedule.DeleteLog(t, existing.Id);
+            var results = await state.Schedule.GenerateAsync(t, new Core.Services.ScheduleService.GenerateRequest { ScheduleDate = day, ClockId = "" }, null, null, CancellationToken.None);
+            var r = results.Single();
+            var view = r.LogId is null ? null : state.Schedule.GetLog(t, r.LogId);
+            var music = view?.Entries.Count(e => e.IsMusic) ?? 0;
+            var filled = view?.Entries.Count(e => e.IsMusic && e.Entry.SongId is not null) ?? 0;
+            var unsched = r.LogId is null ? new() : state.Schedule.Unscheduled(t, r.LogId);
+            report.AppendLine($"generate: status={r.Status} songs={r.Songs.Count} musicSlots={music} filled={filled} unscheduled={unsched.Count} exports={string.Join(",", r.Exports.Select(x => $"{x.Format}:{(x.Ok ? "ok" : x.Error)}"))} {r.Error}");
+            if (r.Status != "created" || filled == 0) failures++;
+            if (view is not null)
+            {
+                var csv = new StringBuilder("hour,position,type,category_id,song_id,score,violations\n");
+                foreach (var e in view.Entries.OrderBy(e => e.Entry.Position))
+                    csv.AppendLine($"{e.Entry.Hour},{e.Entry.Position},{e.PositionType},{e.Entry.CategoryId},{e.Entry.SongId},{e.Entry.RotationScore},{string.Join("|", e.Entry.RuleViolations.OfType<System.Text.Json.Nodes.JsonObject>().Select(v => v["rule"]?.GetValue<string>()).OrderBy(x => x))}");
+                File.WriteAllText(Path.Combine(outDir, "generated.csv"), csv.ToString());
+            }
+            if (r.LogId is not null && Environment.GetEnvironmentVariable("MD_SMOKE_KEEP_LOG") != "1") state.Schedule.DeleteLog(t, r.LogId);
+        }
+        catch (Exception e) { failures++; report.AppendLine($"generate: EXCEPTION {e.Message}\n{e.StackTrace}"); }
+        report.AppendLine(failures == 0 ? "RESULT: PASS" : $"RESULT: FAIL ({failures})");
+        File.WriteAllText(Path.Combine(outDir, "report.txt"), report.ToString());
+        state.Dispose();
+        Environment.Exit(failures == 0 ? 0 : 1);
+    }
+
+    private static void Save(Window w, string path)
+    {
+        var size = new PixelSize((int)Math.Max(100, w.Bounds.Width), (int)Math.Max(100, w.Bounds.Height));
+        using var rtb = new RenderTargetBitmap(size, new Vector(96, 96));
+        rtb.Render(w);
+        rtb.Save(path);
+    }
+}

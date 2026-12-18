@@ -1,0 +1,48 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using MusicDirector.App.ViewModels;
+
+namespace MusicDirector.App.Views;
+
+public partial class WeekGridView : UserControl
+{
+    private WeekGridViewModel? _vm;
+
+    public WeekGridView()
+    {
+        InitializeComponent();
+        DataContextChanged += (_, _) => Bind();
+        Grid.RangePainted += (d0, d1, h0, h1) => { _vm?.PaintRange(d0, d1, h0, h1); Grid.Refresh(); };
+        Grid.DayClicked += d => { _vm?.FillDay(d); Grid.Refresh(); };
+        Grid.HourClicked += h => { _vm?.FillHour(h); Grid.Refresh(); };
+    }
+
+    private void Bind()
+    {
+        if (_vm is not null) { _vm.SlotsReplaced -= Sync; _vm.PropertyChanged -= OnVmChanged; }
+        _vm = DataContext as WeekGridViewModel;
+        if (_vm is null) return;
+        _vm.SlotsReplaced += Sync;
+        _vm.PropertyChanged += OnVmChanged;
+        Sync();
+    }
+
+    private void OnVmChanged(object? s, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(WeekGridViewModel.BrushClockId) or nameof(WeekGridViewModel.Slots)) Sync();
+    }
+
+    private void Sync()
+    {
+        if (_vm is null) return;
+        Grid.Slots = _vm.Slots;
+        Grid.Clocks = _vm.Clocks;
+        Grid.BrushClockId = _vm.BrushClockId;
+        Grid.Refresh();
+    }
+
+    private void OnBrushPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Border b && b.DataContext is BrushChoice choice) _vm?.SelectBrushCommand.Execute(choice);
+    }
+}

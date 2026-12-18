@@ -1,0 +1,85 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+
+namespace MusicDirector.App.Controls;
+
+/// <summary>One slice of the 60-minute dial.</summary>
+public sealed record DialSlice(double StartMs, double DurationMs, string Color, string Label, bool IsGap);
+
+/// <summary>Port of the SVG clock dial: 60-minute pie starting at 12 o'clock, minute ring, ticks, hub total.</summary>
+public sealed class ClockDialControl : Control
+{
+    public static readonly StyledProperty<IReadOnlyList<DialSlice>?> SlicesProperty = AvaloniaProperty.Register<ClockDialControl, IReadOnlyList<DialSlice>?>(nameof(Slices));
+    public static readonly StyledProperty<string> HubTextProperty = AvaloniaProperty.Register<ClockDialControl, string>(nameof(HubText), "0:00");
+    public IReadOnlyList<DialSlice>? Slices { get => GetValue(SlicesProperty); set => SetValue(SlicesProperty, value); }
+    public string HubText { get => GetValue(HubTextProperty); set => SetValue(HubTextProperty, value); }
+
+    private const double Hour = 3_600_000;
+
+    static ClockDialControl() { AffectsRender<ClockDialControl>(SlicesProperty, HubTextProperty); }
+
+    private static Point Polar(Point c, double r, double angleDeg)
+    {
+        var a = (angleDeg - 90) * Math.PI / 180;
+        return new Point(c.X + r * Math.Cos(a), c.Y + r * Math.Sin(a));
+    }
+
+    private static Color Parse(string hex) { try { return Color.Parse(hex); } catch { return Color.Parse("#aaaaaa"); } }
+
+    public override void Render(DrawingContext ctx)
+    {
+        var size = Math.Min(Bounds.Width, Bounds.Height);
+        if (size < 40) return;
+        var scale = size / 280.0;
+        var c = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        double R(double r) => r * scale;
+        var surface2 = new SolidColorBrush(Color.Parse("#23262d"));
+        var surface = new SolidColorBrush(Color.Parse("#1b1d22"));
+        var border = new SolidColorBrush(Color.Parse("#3a3f4a"));
+        var muted = new SolidColorBrush(Color.Parse("#9aa1ad"));
+        var tf = new Typeface("Segoe UI, Inter, sans-serif", FontStyle.Normal, FontWeight.SemiBold);
+
+        ctx.DrawEllipse(surface2, new Pen(border, 1), c, R(120), R(120));
+
+        foreach (var s in Slices ?? Array.Empty<DialSlice>())
+        {
+            if (s.DurationMs <= 0) continue;
+            double a0 = s.StartMs / Hour * 360, a1 = Math.Min(360, (s.StartMs + s.DurationMs) / Hour * 360);
+            if (a1 <= a0) continue;
+            var geo = new StreamGeometry();
+            using (var g = geo.Open())
+            {
+                g.BeginFigure(c, true);
+                g.LineTo(Polar(c, R(118), a0));
+                g.ArcTo(Polar(c, R(118), a1), new Size(R(118), R(118)), 0, a1 - a0 > 180, SweepDirection.Clockwise);
+                g.EndFigure(true);
+            }
+            var fill = s.IsGap ? new SolidColorBrush(Color.Parse("#2c3039")) : new SolidColorBrush(Parse(s.Color));
+            ctx.DrawGeometry(fill, new Pen(surface, 1), geo);
+            if (!s.IsGap && a1 - a0 > 8 && s.Label.Length > 0)
+            {
+                var t = new FormattedText(s.Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 9 * scale, Brushes.White);
+                var p = Polar(c, R(70), (a0 + a1) / 2);
+                ctx.DrawText(t, new Point(p.X - t.Width / 2, p.Y - t.Height / 2));
+            }
+        }
+
+        ctx.DrawEllipse(null, new Pen(new SolidColorBrush(Color.Parse("#9aa1ad"), 0.4), 1), c, R(120), R(120));
+        for (int m = 0; m < 60; m++)
+        {
+            bool major = m % 5 == 0;
+            ctx.DrawLine(new Pen(muted, major ? 1.5 : 0.8), Polar(c, R(major ? 109 : 113), m * 6), Polar(c, R(120), m * 6));
+            if (major)
+            {
+                var t = new FormattedText(m.ToString(), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 8.5 * scale, muted);
+                var p = Polar(c, R(101), m * 6);
+                ctx.DrawText(t, new Point(p.X - t.Width / 2, p.Y - t.Height / 2));
+            }
+        }
+        ctx.DrawEllipse(surface, null, c, R(16), R(16));
+        var hub = new FormattedText(HubText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 8 * scale, new SolidColorBrush(Color.Parse("#e8eaf0")));
+        ctx.DrawText(hub, new Point(c.X - hub.Width / 2, c.Y - hub.Height / 2));
+    }
+}

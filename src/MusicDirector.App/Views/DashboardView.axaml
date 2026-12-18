@@ -1,0 +1,36 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             x:Class="MusicDirector.App.Views.DashboardView"
+             x:DataType="vm:DashboardViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.stat">
+      <Setter Property="FontSize" Value="36" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="{DynamicResource MdAccent}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.statlabel">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+  </UserControl.Styles>
+  <StackPanel Spacing="16">
+    <TextBlock Classes="h1" Text="Dashboard" />
+    <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    <UniformGrid Columns="4" ColumnSpacing="16">
+      <Border Classes="card"><StackPanel><TextBlock Classes="statlabel" Text="SONGS" /><TextBlock Classes="stat" Text="{Binding Songs}" /></StackPanel></Border>
+      <Border Classes="card"><StackPanel><TextBlock Classes="statlabel" Text="ARTISTS" /><TextBlock Classes="stat" Text="{Binding Artists}" /></StackPanel></Border>
+      <Border Classes="card"><StackPanel><TextBlock Classes="statlabel" Text="CATEGORIES" /><TextBlock Classes="stat" Text="{Binding Categories}" /></StackPanel></Border>
+      <Border Classes="card"><StackPanel><TextBlock Classes="statlabel" Text="CLOCKS" /><TextBlock Classes="stat" Text="{Binding Clocks}" /></StackPanel></Border>
+    </UniformGrid>
+    <Border Classes="card">
+      <StackPanel Spacing="4">
+        <TextBlock Text="{Binding StationName, StringFormat='Active station: {0}'}" FontWeight="SemiBold" />
+        <TextBlock Classes="muted" Text="Welcome to Music Director. Use the top bar to manage your library, format clocks, and generate schedules." />
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

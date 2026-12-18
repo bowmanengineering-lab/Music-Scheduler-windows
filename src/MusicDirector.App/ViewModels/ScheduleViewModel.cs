@@ -1,0 +1,281 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MusicDirector.Core.Models;
+using MusicDirector.Core.Services;
+
+namespace MusicDirector.App.ViewModels;
+
+public sealed partial class LogRow : ObservableObject
+{
+    public ScheduleLog Log { get; }
+    [ObservableProperty] private bool _isSelected;
+    public LogRow(ScheduleLog l) => Log = l;
+    public string Date => Log.ScheduleDate.ToString("yyyy-MM-dd");
+    public string Station => Log.StationName.Length > 0 ? Log.StationName : "—";
+    public string Status => Log.Status.ToUpperInvariant();
+    public string StatusColor => Log.Status switch { "generated" => "#3dbf7d", "draft" => "#e0a43c", "exported" => "#4f8ef7", _ => "#9aa1ad" };
+}
+
+public sealed partial class CategoryPick : ObservableObject
+{
+    public Category Category { get; }
+    [ObservableProperty] private bool _isSelected = true;
+    public CategoryPick(Category c) => Category = c;
+}
+
+public sealed partial class DayResultRow : ObservableObject
+{
+    public ScheduleService.DayResult Result { get; }
+    [ObservableProperty] private bool _expanded;
+    public DayResultRow(ScheduleService.DayResult r) => Result = r;
+    public string Date => Result.Date.ToString("yyyy-MM-dd");
+    public bool HasSongs => Result.Songs.Count > 0;
+    public string SongCount => $"{Result.Songs.Count} songs";
+    public string ToggleLabel => Expanded ? "▲" : "▼";
+    public List<SongLine> Songs => Result.Songs.Select(s => new SongLine(s.Time, s.Category, s.Title, s.Artist)).ToList();
+    partial void OnExpandedChanged(bool value) => OnPropertyChanged(nameof(ToggleLabel));
+}
+
+public sealed record SongLine(string Time, string Category, string Title, string Artist);
+public sealed record ClockChoice(string Id, string Name);
+
+public sealed class UnscheduledGroup
+{
+    public string LogId { get; init; } = "";
+    public string Date { get; init; } = "";
+    public List<ScheduleService.UnscheduledPosition> Positions { get; init; } = new();
+    public string Count => $"{Positions.Count} unscheduled";
+}
+
+public sealed partial class ScheduleViewModel : ViewModelBase
+{
+    private readonly MainViewModel _main;
+    public ScheduleViewModel(MainViewModel main) => _main = main;
+
+    public ObservableCollection<LogRow> Logs { get; } = new();
+    public ObservableCollection<ClockChoice> Clocks { get; } = new();
+    public ObservableCollection<DayResultRow> Results { get; } = new();
+    public ObservableCollection<string> ExportFailures { get; } = new();
+    public ObservableCollection<string> DayErrors { get; } = new();
+    public ObservableCollection<CategoryPick> Categories { get; } = new();
+    public ObservableCollection<UnscheduledGroup> UnscheduledReport { get; } = new();
+
+    [ObservableProperty] private bool _editTab;
+    [ObservableProperty] private DateTimeOffset? _startDate = DateTimeOffset.Now;
+    [ObservableProperty] private TimeSpan? _startTime = TimeSpan.Zero;
+    [ObservableProperty] private DateTimeOffset? _endDate = DateTimeOffset.Now;
+    [ObservableProperty] private TimeSpan? _endTime = new TimeSpan(23, 59, 0);
+    [ObservableProperty] private ClockChoice? _clock;
+    [ObservableProperty] private bool _generating;
+    [ObservableProperty] private string _progressText = "";
+    [ObservableProperty] private double _progressPct;
+    [ObservableProperty] private string _summary = "";
+    [ObservableProperty] private bool _showUnscheduled;
+    [ObservableProperty] private bool _categoriesExpanded;
+    [ObservableProperty] private string _categoryMessage = "";
+    [ObservableProperty] private bool _unscheduling;
+    [ObservableProperty] private string? _unscheduleMessage;
+    [ObservableProperty] private bool _unscheduleOk;
+
+    private CancellationTokenSource? _cts;
+    private int _catVersion;
+
+    public string StationName => _main.State.Tenant?.StationName ?? "";
+    public bool HasLogs => Logs.Count > 0;
+    public bool CanGenerate => StartDate is not null && EndDate is not null && !Generating;
+    public int DayCount => StartDate is null || EndDate is null ? 1 : Math.Max(1, (EndDate.Value.Date - StartDate.Value.Date).Days + 1);
+    public string GenerateLabel => Generating ? "Generating…" : DayCount == 1 ? "Generate" : $"Generate {DayCount} days";
+    public int SelectedLogCount => Logs.Count(l => l.IsSelected);
+    public bool AnySelected => SelectedLogCount > 0;
+    public bool HasCategories => Categories.Count > 0;
+    public string CategoryToggleLabel => Categories.All(c => c.IsSelected) ? "All Categories" : $"{Categories.Count(c => c.IsSelected)} of {Categories.Count} categories";
+    public string CategoryChevron => CategoriesExpanded ? "▲" : "▼";
+    public string UnscheduleLabel => Unscheduling ? "Clearing…" : SelectedLogCount > 1 ? $"Unschedule ({SelectedLogCount} days)" : "Unschedule";
+    public bool CanUnschedule => AnySelected && !Unscheduling && Categories.Any(c => c.IsSelected);
+    public bool HasResults => Results.Count > 0 || DayErrors.Count > 0 || Summary.Length > 0;
+
+    partial void OnStartDateChanged(DateTimeOffset? value) { if (EndDate is null || EndDate < value) EndDate = value; Recalc(); }
+    partial void OnEndDateChanged(DateTimeOffset? value) => Recalc();
+    partial void OnGeneratingChanged(bool value) => Recalc();
+    partial void OnCategoriesExpandedChanged(bool value) => OnPropertyChanged(nameof(CategoryChevron));
+    partial void OnUnschedulingChanged(bool value) { OnPropertyChanged(nameof(UnscheduleLabel)); OnPropertyChanged(nameof(CanUnschedule)); }
+    private void Recalc() { OnPropertyChanged(nameof(CanGenerate)); OnPropertyChanged(nameof(DayCount)); OnPropertyChanged(nameof(GenerateLabel)); }
+
+    public override Task OnActivatedAsync() => RunAsync(() =>
+    {
+        var t = _main.Tenant;
+        var clocks = _main.State.Clocks.ListClocks(t);
+        var logs = _main.State.Schedule.ListLogs(t);
+        OnUi(() =>
+        {
+            Clocks.Clear(); Clocks.Add(new ClockChoice("", "Use Clock Grid"));
+            foreach (var c in clocks) Clocks.Add(new ClockChoice(c.Id, c.Name));
+            if (Clock is null || Clocks.All(c => c.Id != Clock.Id)) Clock = Clocks[0];
+            FillLogs(logs);
+            // first date from tomorrow without a log
+            var have = logs.Select(l => l.ScheduleDate).ToHashSet();
+            var d = DateOnly.FromDateTime(DateTime.Today).AddDays(1);
+            for (int i = 0; i < 365 && have.Contains(d); i++) d = d.AddDays(1);
+            if (have.Contains(d)) d = DateOnly.FromDateTime(DateTime.Today);
+            if (Results.Count == 0) { StartDate = new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue)); EndDate = StartDate; }
+            OnPropertyChanged(nameof(StationName));
+        });
+    });
+
+    private void FillLogs(List<ScheduleLog> logs)
+    {
+        var selected = Logs.Where(l => l.IsSelected).Select(l => l.Log.Id).ToHashSet();
+        Logs.Clear();
+        foreach (var l in logs)
+        {
+            var row = new LogRow(l) { IsSelected = selected.Contains(l.Id) };
+            row.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(LogRow.IsSelected)) SelectionChanged(); };
+            Logs.Add(row);
+        }
+        OnPropertyChanged(nameof(HasLogs));
+        SelectionChanged();
+    }
+
+    private void SelectionChanged()
+    {
+        OnPropertyChanged(nameof(SelectedLogCount)); OnPropertyChanged(nameof(AnySelected)); OnPropertyChanged(nameof(UnscheduleLabel)); OnPropertyChanged(nameof(CanUnschedule));
+        var sel = Logs.Where(l => l.IsSelected).Select(l => l.Log.ScheduleDate).ToList();
+        CategoriesExpanded = false;
+        if (sel.Count == 0) { Categories.Clear(); CategoryMessage = ""; OnPropertyChanged(nameof(HasCategories)); OnPropertyChanged(nameof(CanUnschedule)); return; }
+        var version = ++_catVersion;
+        var t = _main.State.Tenant;
+        if (t is null) return;
+        _ = Task.Run(() =>
+        {
+            List<Category> cats; string msg = "";
+            try { cats = _main.State.Schedule.ScheduledCategories(t, sel.Min(), sel.Max()); if (cats.Count == 0) msg = "No scheduled categories found."; }
+            catch
+            {
+                try { cats = _main.State.Library.ListCategories(t).Where(c => c.IsMusic).OrderBy(c => c.Name).ToList(); }
+                catch { cats = new(); msg = "Failed to load categories."; }
+            }
+            OnUi(() =>
+            {
+                if (version != _catVersion) return;
+                Categories.Clear();
+                foreach (var c in cats)
+                {
+                    var p = new CategoryPick(c);
+                    p.PropertyChanged += (_, _) => { OnPropertyChanged(nameof(CategoryToggleLabel)); OnPropertyChanged(nameof(CanUnschedule)); };
+                    Categories.Add(p);
+                }
+                CategoryMessage = msg;
+                OnPropertyChanged(nameof(HasCategories)); OnPropertyChanged(nameof(CategoryToggleLabel)); OnPropertyChanged(nameof(CanUnschedule));
+            });
+        });
+    }
+
+    [RelayCommand] private void ShowEdit() => EditTab = true;
+    [RelayCommand] private void ShowSchedule() => EditTab = false;
+    [RelayCommand] private void ToggleCategories() => CategoriesExpanded = !CategoriesExpanded;
+    [RelayCommand] private void SelectAllLogs() { foreach (var l in Logs) l.IsSelected = true; }
+    [RelayCommand] private void SelectNoLogs() { foreach (var l in Logs) l.IsSelected = false; }
+    [RelayCommand] private void ToggleExpand(DayResultRow r) => r.Expanded = !r.Expanded;
+    [RelayCommand] private void DismissUnscheduled() => ShowUnscheduled = false;
+
+    [RelayCommand]
+    private Task OpenLog(string logId) => _main.Navigate("log", new LogEditViewModel.OpenRequest(logId));
+
+    [RelayCommand]
+    private Task OpenPosition(ScheduleService.UnscheduledPosition pos)
+    {
+        var group = UnscheduledReport.FirstOrDefault(g => g.Positions.Contains(pos));
+        ShowUnscheduled = false;
+        return group is null ? Task.CompletedTask : _main.Navigate("log", new LogEditViewModel.OpenRequest(group.LogId, pos.Id));
+    }
+
+    [RelayCommand]
+    private Task OpenGroup(UnscheduledGroup g) { ShowUnscheduled = false; return _main.Navigate("log", new LogEditViewModel.OpenRequest(g.LogId)); }
+
+    [RelayCommand]
+    private Task PrintSendRow(DayResultRow r) => r.Result.LogId is null ? Task.CompletedTask : PrintSend.ShowAsync(_main.State, _main.Tenant, r.Result.LogId);
+
+    [RelayCommand]
+    private Task PrintSendLog(LogRow r) => PrintSend.ShowAsync(_main.State, _main.Tenant, r.Log.Id);
+
+    [RelayCommand]
+    private async Task Generate()
+    {
+        if (!CanGenerate || StartDate is null || EndDate is null) return;
+        Error = null; Results.Clear(); ExportFailures.Clear(); DayErrors.Clear(); Summary = ""; UnscheduledReport.Clear(); ShowUnscheduled = false;
+        OnPropertyChanged(nameof(HasResults));
+        var req = new ScheduleService.GenerateRequest
+        {
+            ScheduleDate = DateOnly.FromDateTime(StartDate.Value.Date), EndDate = DateOnly.FromDateTime(EndDate.Value.Date),
+            StartTime = TimeOnly.FromTimeSpan(StartTime ?? TimeSpan.Zero), EndTime = TimeOnly.FromTimeSpan(EndTime ?? new TimeSpan(23, 59, 0)),
+            ClockId = Clock?.Id ?? "",
+        };
+        if (req.EndDate < req.ScheduleDate) { Error = "end_date must be >= schedule_date"; return; }
+        Tenant t;
+        try { t = _main.Tenant; } catch (DomainException e) { Error = e.Message; return; }
+        Generating = true; var total = DayCount; ProgressText = $"Scheduling day 1 of {total}…"; ProgressPct = 0;
+        _cts = new CancellationTokenSource();
+        var all = new List<ScheduleService.DayResult>();
+        try
+        {
+            var progress = new Progress<(int Done, int Total)>(p => { ProgressPct = p.Total == 0 ? 0 : p.Done * 100.0 / p.Total; ProgressText = $"Scheduling day {Math.Min(p.Done + 1, p.Total)} of {p.Total}…"; });
+            await _main.State.Schedule.GenerateAsync(t, req, r => OnUi(() => AddResult(r, all)), progress, _cts.Token);
+        }
+        catch (Exception e) { Error = e.Message.Length > 0 ? e.Message : "Generation failed."; }
+        finally { Generating = false; }
+        // unscheduled report for created logs
+        var created = all.Where(r => r.Status == "created" && r.LogId is not null).ToList();
+        var groups = await Task.Run(() => created.Select(r =>
+        {
+            try { return new UnscheduledGroup { LogId = r.LogId!, Date = r.Date.ToString("yyyy-MM-dd"), Positions = _main.State.Schedule.Unscheduled(t, r.LogId!) }; }
+            catch { return new UnscheduledGroup { LogId = r.LogId!, Date = r.Date.ToString("yyyy-MM-dd") }; }
+        }).Where(g => g.Positions.Count > 0).ToList());
+        UnscheduledReport.Clear();
+        foreach (var g in groups) UnscheduledReport.Add(g);
+        ShowUnscheduled = groups.Count > 0;
+        var logs = await Task.Run(() => _main.State.Schedule.ListLogs(t));
+        FillLogs(logs);
+    }
+
+    private void AddResult(ScheduleService.DayResult r, List<ScheduleService.DayResult> all)
+    {
+        all.Add(r);
+        if (r.Status == "created" && r.LogId is not null) Results.Add(new DayResultRow(r));
+        foreach (var x in r.Exports.Where(x => !x.Ok)) ExportFailures.Add($"Export {x.Format} for {r.Date:yyyy-MM-dd} failed: {x.Error ?? "unknown error"}");
+        if (r.Status == "error") DayErrors.Add($"{r.Date:yyyy-MM-dd}: {r.Error}");
+        int c = all.Count(x => x.Status == "created"), s = all.Count(x => x.Status == "skipped"), e = all.Count(x => x.Status == "error");
+        var parts = new List<string>();
+        if (c > 0) parts.Add($"✓ {c} created"); if (s > 0) parts.Add($"{s} skipped"); if (e > 0) parts.Add($"{e} errors");
+        Summary = string.Join("   ", parts);
+        OnPropertyChanged(nameof(HasResults));
+    }
+
+    [RelayCommand]
+    private void CancelGenerate() => _cts?.Cancel();
+
+    [RelayCommand]
+    private async Task Unschedule()
+    {
+        if (!CanUnschedule) return;
+        var t = _main.State.Tenant;
+        if (t is null) return;
+        var logs = Logs.Where(l => l.IsSelected).Select(l => l.Log).ToList();
+        var cats = Categories.Where(c => c.IsSelected).Select(c => c.Category.Id).ToList();
+        Unscheduling = true; UnscheduleMessage = null;
+        var failures = new List<string>();
+        await Task.Run(() =>
+        {
+            foreach (var l in logs)
+            {
+                try { _main.State.Schedule.UnscheduleRange(t, l.ScheduleDate.ToDateTime(new TimeOnly(0, 0, 0)), l.ScheduleDate.ToDateTime(new TimeOnly(23, 59, 59)), cats); }
+                catch (Exception e) { failures.Add($"{l.ScheduleDate:yyyy-MM-dd}: {e.Message}"); }
+            }
+        });
+        Unscheduling = false;
+        if (failures.Count > 0) { UnscheduleOk = false; UnscheduleMessage = $"{failures.Count} of {logs.Count} failed — {string.Join("; ", failures)}"; }
+        else { UnscheduleOk = true; UnscheduleMessage = "Done"; _ = Task.Delay(3000).ContinueWith(_ => OnUi(() => { if (UnscheduleMessage == "Done") UnscheduleMessage = null; })); }
+        foreach (var l in Logs) l.IsSelected = false;
+        try { var fresh = await Task.Run(() => _main.State.Schedule.ListLogs(t)); FillLogs(fresh); } catch { }
+    }
+}

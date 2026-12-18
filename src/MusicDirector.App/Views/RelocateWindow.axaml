@@ -1,0 +1,35 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:MusicDirector.App.ViewModels"
+        x:Class="MusicDirector.App.Views.RelocateWindow"
+        x:DataType="vm:RelocateViewModel"
+        Title="Relocate Files" Width="640" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource MdBackground}">
+  <StackPanel Margin="20" Spacing="10">
+    <TextBlock Classes="h1" Text="Relocate Files" />
+    <TextBlock Classes="muted" TextWrapping="Wrap" Text="Replaces the folder prefix on every song whose file_path starts with the old path. Use this when you've moved your audio library to a new drive or folder." />
+    <TextBlock Classes="label" Text="Old folder prefix" />
+    <DockPanel><Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseOldCommand}" Margin="8,0,0,0" /><TextBox Text="{Binding OldFolder}" FontFamily="Consolas" /></DockPanel>
+    <TextBlock Classes="label" Text="New folder" />
+    <DockPanel><Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseNewCommand}" Margin="8,0,0,0" /><TextBox Text="{Binding NewFolder}" FontFamily="Consolas" /></DockPanel>
+    <TextBlock Text="{Binding Status}" FontSize="12" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    <TextBlock Classes="danger" Text="{Binding Failures.Count, StringFormat='{}{0} failed:'}" IsVisible="{Binding Failures.Count}" />
+    <ScrollViewer MaxHeight="120" IsVisible="{Binding Failures.Count}">
+      <ItemsControl ItemsSource="{Binding Failures}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="danger" Text="{Binding}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+    </ScrollViewer>
+    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+      <Button Content="Close" Click="OnClose" />
+      <Button Content="Preview" Command="{Binding PreviewCommand}" IsEnabled="{Binding CanPreview}" />
+      <Button Classes="primary" Content="{Binding ApplyLabel}" Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" />
+    </StackPanel>
+    <Separator Background="{DynamicResource MdBorder}" Height="1" Margin="0,6" />
+    <TextBlock Classes="h2" Text="Find missing paths" />
+    <TextBlock Classes="muted" TextWrapping="Wrap" Text="Scans a folder tree and sets file_path for any song that is missing it, matching by filename." />
+    <TextBlock Classes="label" Text="Root folder to scan" />
+    <DockPanel><Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseRootCommand}" Margin="8,0,0,0" /><TextBox Text="{Binding Root}" FontFamily="Consolas" /></DockPanel>
+    <DockPanel>
+      <Button DockPanel.Dock="Right" Content="{Binding FindLabel}" Command="{Binding FindCommand}" IsEnabled="{Binding CanFind}" />
+      <TextBlock Text="{Binding FindResult}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Classes.success="{Binding FindUpdated}" Classes.muted="{Binding !FindUpdated}" />
+    </DockPanel>
+  </StackPanel>
+</Window>

@@ -1,0 +1,115 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             xmlns:c="using:MusicDirector.App.Converters"
+             x:Class="MusicDirector.App.Views.CategoriesView"
+             x:DataType="vm:CategoriesViewModel">
+  <UserControl.Resources>
+    <c:HexBrushConverter x:Key="HexBrush" />
+  </UserControl.Resources>
+  <StackPanel Spacing="12">
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+        <Button Content="+ Music Category" Command="{Binding NewMusicCommand}" />
+        <Button Content="+ Non-Music Category" Command="{Binding NewNonMusicCommand}" />
+      </StackPanel>
+      <TextBlock Classes="h1" Text="Categories" VerticalAlignment="Center" />
+    </DockPanel>
+
+    <Border Classes="card" IsVisible="{Binding ShowForm}">
+      <StackPanel Spacing="10">
+        <TextBlock Classes="h2" Text="{Binding FormTitle}" />
+        <WrapPanel Orientation="Horizontal">
+          <StackPanel Margin="0,0,10,0" Width="220"><TextBlock Classes="label" Text="Name" /><TextBox Text="{Binding FormName}" /></StackPanel>
+          <StackPanel Margin="0,0,10,0" Width="70"><TextBlock Classes="label" Text="Code" /><TextBox Text="{Binding FormCode}" MaxLength="3" /></StackPanel>
+          <StackPanel Margin="0,0,10,0" Width="120"><TextBlock Classes="label" Text="Color" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Border Width="26" Height="26" CornerRadius="4" Background="{Binding FormColor, Converter={StaticResource HexBrush}}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="1" />
+              <TextBox Text="{Binding FormColor}" Width="84" />
+            </StackPanel>
+          </StackPanel>
+          <StackPanel Margin="0,0,10,0" Width="90" IsVisible="{Binding FormIsMusic}"><TextBlock Classes="label" Text="Sched Order" ToolTip.Tip="Scheduler pass order: 1 fills before 2, 0 = last." /><NumericUpDown Value="{Binding FormOrder}" Minimum="0" Increment="1" FormatString="0" /></StackPanel>
+          <StackPanel Margin="0,0,10,0" Width="110" IsVisible="{Binding FormIsMusic}"><TextBlock Classes="label" Text="Min Rest (min)" ToolTip.Tip="Minimum minutes before this category's song can repeat. Default 240 (4 hrs)." /><NumericUpDown Value="{Binding FormRest}" Minimum="0" Increment="15" FormatString="0" /></StackPanel>
+          <StackPanel Margin="0,0,10,0" Width="150" IsVisible="{Binding !FormIsMusic}"><TextBlock Classes="label" Text="Type" /><ComboBox ItemsSource="{Binding NonMusicTypes}" SelectedItem="{Binding FormNonMusicType}" /></StackPanel>
+          <StackPanel Margin="0,0,10,0"><TextBlock Classes="label" Text="Active" /><CheckBox IsChecked="{Binding FormActive}" Margin="4,0,0,0" /></StackPanel>
+        </WrapPanel>
+        <TextBlock Classes="label" Text="Notes (used by AI to guide categorization decisions)" />
+        <TextBox Text="{Binding FormNotes}" AcceptsReturn="True" MinHeight="48" TextWrapping="Wrap" Watermark="Describe this category…" />
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsEditing}">
+            <Button Content="◀ Prev" Command="{Binding PrevCommand}" IsEnabled="{Binding CanPrev}" />
+            <TextBlock Text="{Binding Position}" Classes="muted" VerticalAlignment="Center" MinWidth="48" TextAlignment="Center" />
+            <Button Content="Next ▶" Command="{Binding NextCommand}" IsEnabled="{Binding CanNext}" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="primary" Content="{Binding SaveLabel}" Command="{Binding SaveCommand}" IsEnabled="{Binding !Busy}" />
+            <Button Content="Cancel" Command="{Binding CancelCommand}" />
+            <TextBlock Classes="danger" Text="{Binding Error}" VerticalAlignment="Center" />
+          </StackPanel>
+        </DockPanel>
+      </StackPanel>
+    </Border>
+    <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding !ShowForm}" />
+
+    <TextBlock Classes="label" Text="MUSIC CATEGORIES" />
+    <Border Classes="card">
+      <StackPanel>
+        <DataGrid ItemsSource="{Binding MusicCats}" AutoGenerateColumns="False" MaxHeight="520">
+          <DataGrid.Columns>
+            <DataGridTemplateColumn Header="Code" Width="76">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                <Border Classes="badge" Background="{Binding Category.Color, Converter={StaticResource HexBrush}}" HorizontalAlignment="Left" Margin="6,0" VerticalAlignment="Center"><TextBlock Text="{Binding Category.ShortCode}" /></Border>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="Name" Binding="{Binding Category.Name}" Width="2*" />
+            <DataGridTextColumn Header="Songs" Binding="{Binding Songs}" Width="76" />
+            <DataGridTextColumn Header="Repeats Every" Binding="{Binding Repeat}" Width="2*" />
+            <DataGridTextColumn Header="Order" Binding="{Binding Order}" Width="72" />
+            <DataGridTextColumn Header="On" Binding="{Binding On}" Width="60" />
+            <DataGridTemplateColumn Header="" Width="120">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="4" Margin="4,0">
+                  <Button Classes="xs" Content="Edit" Command="{Binding $parent[DataGrid].DataContext.EditCommand}" CommandParameter="{Binding}" />
+                  <Button Classes="xs danger" Content="Del" Command="{Binding $parent[DataGrid].DataContext.DeleteCommand}" CommandParameter="{Binding}" />
+                </StackPanel>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+        <TextBlock Classes="muted" Text="No music categories yet" IsVisible="{Binding !MusicCats.Count}" HorizontalAlignment="Center" Margin="0,16" />
+      </StackPanel>
+    </Border>
+
+    <StackPanel Orientation="Horizontal" Spacing="8">
+      <TextBlock Classes="label" Text="NON-MUSIC CATEGORIES" />
+      <TextBlock Classes="muted" Text="Independent scheduling — no effect on music rotation" />
+    </StackPanel>
+    <Border Classes="card">
+      <StackPanel>
+        <DataGrid ItemsSource="{Binding NonMusicCats}" AutoGenerateColumns="False" MaxHeight="400">
+          <DataGrid.Columns>
+            <DataGridTemplateColumn Header="Code" Width="76">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                <Border Classes="badge" Background="{Binding Category.Color, Converter={StaticResource HexBrush}}" HorizontalAlignment="Left" Margin="6,0" VerticalAlignment="Center"><TextBlock Text="{Binding Category.ShortCode}" /></Border>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="Name" Binding="{Binding Category.Name}" Width="2*" />
+            <DataGridTextColumn Header="Songs" Binding="{Binding Songs}" Width="76" />
+            <DataGridTextColumn Header="Type" Binding="{Binding NonMusicType}" Width="90" />
+            <DataGridTextColumn Header="Repeats Every" Binding="{Binding Repeat}" Width="2*" />
+            <DataGridTextColumn Header="On" Binding="{Binding On}" Width="60" />
+            <DataGridTemplateColumn Header="" Width="120">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="4" Margin="4,0">
+                  <Button Classes="xs" Content="Edit" Command="{Binding $parent[DataGrid].DataContext.EditCommand}" CommandParameter="{Binding}" />
+                  <Button Classes="xs danger" Content="Del" Command="{Binding $parent[DataGrid].DataContext.DeleteCommand}" CommandParameter="{Binding}" />
+                </StackPanel>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+        <TextBlock Classes="muted" Text="No non-music categories yet" IsVisible="{Binding !NonMusicCats.Count}" HorizontalAlignment="Center" Margin="0,16" />
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

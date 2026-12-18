@@ -1,0 +1,206 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MusicDirector.Core.Models;
+using MusicDirector.Core.Scanner;
+using MusicDirector.Core.Services;
+
+namespace MusicDirector.App.ViewModels;
+
+public sealed record NamedChoice(string Id, string Label);
+
+/// <summary>The song editor (SongEditModal) and the "New Song" form.</summary>
+public sealed partial class SongEditViewModel : ViewModelBase
+{
+    public static readonly string[] Tempos = { "slow", "medium_slow", "medium", "medium_fast", "fast" };
+    public static readonly string[] Moods = { "upbeat", "neutral", "melancholy", "intense", "romantic" };
+    public static readonly string[] Genders = { "", "male", "female", "group", "instrumental" };
+    public static readonly string[] Keys = { "", "C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B",
+        "Cm", "C#m", "Dbm", "Dm", "D#m", "Ebm", "Em", "Fm", "F#m", "Gbm", "Gm", "G#m", "Abm", "Am", "A#m", "Bbm", "Bm" };
+
+    private readonly MainViewModel _main;
+    private readonly string? _songId;
+    private Song? _original;
+    private string _origDurationText = "", _origIntroText = "";
+
+    public SongEditViewModel(MainViewModel main, string? songId) { _main = main; _songId = songId; }
+
+    public bool IsNew => _songId is null;
+    public string Heading => IsNew ? "New Song" : (Title.Length > 0 ? Title : "Edit Song");
+    public string SaveLabel => Saving ? "Saving…" : IsNew ? "Create" : "Save";
+    public AudioPlayer Player => AudioPlayer.Instance;
+
+    public ObservableCollection<NamedChoice> ArtistChoices { get; } = new();
+    public ObservableCollection<NamedChoice> CategoryChoices { get; } = new();
+    public ObservableCollection<string> Keywords { get; } = new();
+    public List<DaypartRestriction> Dayparts { get; private set; } = new();
+    // Each list includes the song's current value, so a legacy value the web wrote still shows and is kept
+    public List<string> TempoChoices => WithCurrent(Tempos, Tempo); public List<string> MoodChoices => WithCurrent(Moods, Mood);
+    public List<string> GenderChoices => WithCurrent(Genders, Gender); public List<string> KeyChoices => WithCurrent(Keys, Key);
+    private static List<string> WithCurrent(string[] list, string cur) { var l = list.ToList(); if (cur is not null && !l.Contains(cur)) l.Add(cur); return l; }
+    // A ComboBox pushes null when its item vanishes; never let that reach the model
+    partial void OnTempoChanged(string? oldValue, string newValue) { if (newValue is null) Tempo = oldValue ?? "medium"; }
+    partial void OnMoodChanged(string? oldValue, string newValue) { if (newValue is null) Mood = oldValue ?? "neutral"; }
+    partial void OnGenderChanged(string? oldValue, string newValue) { if (newValue is null) Gender = oldValue ?? ""; }
+    partial void OnKeyChanged(string? oldValue, string newValue) { if (newValue is null) Key = oldValue ?? ""; }
+
+    [ObservableProperty] private bool _loading = true;
+    [ObservableProperty] private bool _saving;
+    [ObservableProperty] private string _title = "";
+    [ObservableProperty] private NamedChoice? _artist;
+    [ObservableProperty] private NamedChoice? _category;
+    [ObservableProperty] private string _album = "";
+    [ObservableProperty] private int _releaseYear;
+    [ObservableProperty] private string _durationText = "";
+    [ObservableProperty] private string _introText = "";
+    [ObservableProperty] private string _cutId = "";
+    [ObservableProperty] private string _automationCategory = "";
+    [ObservableProperty] private string _filePath = "";
+    [ObservableProperty] private string _tempo = "medium";
+    [ObservableProperty] private int _bpm;
+    [ObservableProperty] private int _energy = 5;
+    [ObservableProperty] private string _mood = "neutral";
+    [ObservableProperty] private string _gender = "";
+    [ObservableProperty] private string _key = "";
+    [ObservableProperty] private string _newKeyword = "";
+    [ObservableProperty] private string _notes = "";
+    [ObservableProperty] private bool _isActive = true;
+    [ObservableProperty] private bool _isHoldback;
+    [ObservableProperty] private bool _hasDayparts;
+    [ObservableProperty] private bool _hasFile;
+    [ObservableProperty] private bool _durationInvalid;
+    [ObservableProperty] private bool _introInvalid;
+
+    public bool HasKeywords => Keywords.Count > 0;
+    public bool HasAudio => HasFile && !IsNew;
+    public string PlayGlyph => Player.IsPlaying && Player.NowPlayingId == _songId ? "⏸" : "▶";
+
+    partial void OnTitleChanged(string value) => OnPropertyChanged(nameof(Heading));
+    partial void OnSavingChanged(bool value) => OnPropertyChanged(nameof(SaveLabel));
+    partial void OnFilePathChanged(string value) { HasFile = value.Trim().Length > 0; OnPropertyChanged(nameof(HasAudio)); }
+    partial void OnDurationTextChanged(string value) { try { Converters.Fmt.ParseTimeMs(value); DurationInvalid = false; } catch { DurationInvalid = true; } }
+    partial void OnIntroTextChanged(string value) { try { Converters.Fmt.ParseTimeMs(value); IntroInvalid = false; } catch { IntroInvalid = true; } }
+
+    public override Task OnActivatedAsync()
+    {
+        Player.PropertyChanged += (_, _) => OnPropertyChanged(nameof(PlayGlyph));
+        return RunAsync(() =>
+        {
+            var t = _main.Tenant;
+            var artists = _main.State.Library.ListArtists(t);
+            var cats = _main.State.Library.ListCategories(t);
+            Song? song = _songId is null ? null : _main.State.Library.GetSong(t, _songId);
+            if (_songId is not null && song is null) throw new NotFoundException("Song not found");
+            OnUi(() =>
+            {
+                ArtistChoices.Clear(); ArtistChoices.Add(new NamedChoice("", "-- select --"));
+                foreach (var a in artists) ArtistChoices.Add(new NamedChoice(a.Id, a.Name));
+                CategoryChoices.Clear(); CategoryChoices.Add(new NamedChoice("", "-- select --"));
+                foreach (var c in cats) CategoryChoices.Add(new NamedChoice(c.Id, c.Name));
+                if (song is not null) Fill(song);
+                else { Artist = ArtistChoices[0]; Category = CategoryChoices[0]; }
+                Loading = false;
+            });
+        });
+    }
+
+    private static string DurText(int ms)
+    {
+        var s = ms / 1000;
+        return s >= 3600 ? $"{s / 3600}:{s % 3600 / 60:00}:{s % 60:00}" : $"{s / 60}:{s % 60:00}";
+    }
+
+    private void Fill(Song s)
+    {
+        _original = s;
+        Title = s.Title; Album = s.Album; ReleaseYear = s.ReleaseYear; CutId = s.CutId; AutomationCategory = s.AutomationCategory; FilePath = s.FilePath;
+        Tempo = s.Tempo ?? "medium"; Bpm = s.Bpm; Energy = s.Energy; Mood = s.Mood ?? "neutral"; Gender = s.Gender ?? ""; Key = s.Key ?? ""; Notes = s.Notes; IsActive = s.IsActive; IsHoldback = s.IsHoldback;
+        foreach (var p in new[] { nameof(TempoChoices), nameof(MoodChoices), nameof(GenderChoices), nameof(KeyChoices) }) OnPropertyChanged(p);
+        Artist = ArtistChoices.FirstOrDefault(a => a.Id == s.ArtistId) ?? ArtistChoices[0];
+        Category = CategoryChoices.FirstOrDefault(c => c.Id == s.CategoryId) ?? CategoryChoices[0];
+        DurationText = _origDurationText = s.DurationMs > 0 ? DurText(s.DurationMs) : "";
+        IntroText = _origIntroText = s.IntroDurationMs is int im ? DurText(im) : "";
+        Keywords.Clear(); foreach (var k in s.Keywords) Keywords.Add(k);
+        Dayparts = s.DaypartRestrictions.Select(d => new DaypartRestriction { Day = d.Day, Hour = d.Hour }).ToList();
+        HasDayparts = Dayparts.Count > 0; OnPropertyChanged(nameof(HasKeywords)); OnPropertyChanged(nameof(Dayparts));
+    }
+
+    public void DaypartsChanged() => HasDayparts = Dayparts.Count > 0;
+
+    [RelayCommand] private void ClearDayparts() { Dayparts.Clear(); HasDayparts = false; OnPropertyChanged(nameof(Dayparts)); DaypartsReset?.Invoke(); }
+    public event Action? DaypartsReset;
+
+    [RelayCommand]
+    private void AddKeyword()
+    {
+        var k = NewKeyword.Trim().ToLowerInvariant();
+        if (k.Length > 0 && !Keywords.Contains(k)) Keywords.Add(k);
+        NewKeyword = ""; OnPropertyChanged(nameof(HasKeywords));
+    }
+
+    [RelayCommand] private void RemoveKeyword(string k) { Keywords.Remove(k); OnPropertyChanged(nameof(HasKeywords)); }
+
+    [RelayCommand]
+    private async Task BrowseFile()
+    {
+        var p = await Dialogs.PickFileAsync("Select Audio File", new[] { Dialogs.AudioType }, FilePath.Length > 0 ? FilePath : _main.State.Settings.MusicFolder);
+        if (p is not null) FilePath = p;
+    }
+
+    [RelayCommand]
+    private void TogglePlay()
+    {
+        if (_songId is null) return;
+        if (Player.NowPlayingId == _songId && Player.DurationSeconds > 0) { Player.Pause(); OnPropertyChanged(nameof(PlayGlyph)); return; }
+        var path = AudioPaths.ResolveAudioFile(FilePath, _main.State.Settings.MusicFolder);
+        if (path is null) { Error = "Audio file not found."; return; }
+        Player.Play(path, _songId, Title);
+        if (Player.Error is string e) Error = e;
+        OnPropertyChanged(nameof(PlayGlyph));
+    }
+
+    public void StopIfOurs() { if (Player.NowPlayingId == _songId) Player.Stop(); }
+
+    /// <summary>Validate and save; true when the dialog may close.</summary>
+    public async Task<bool> SaveAsync()
+    {
+        Error = null;
+        int durMs; int? introMs;
+        try
+        {
+            durMs = DurationText.Trim() == _origDurationText && _original is not null ? _original.DurationMs : (Converters.Fmt.ParseTimeMs(DurationText) ?? 0);
+            introMs = IntroText.Trim() == _origIntroText && _original is not null ? _original.IntroDurationMs : Converters.Fmt.ParseTimeMs(IntroText);
+        }
+        catch (FormatException) { Error = "Times must look like 45, 3:45 or 1:02:03."; return false; }
+        if (durMs > 0 && introMs is int i && i >= durMs) { Error = "The intro must be shorter than the song."; return false; }
+        var song = _original is null ? new Song() : Copy(_original);
+        song.Title = Title.Trim(); song.ArtistId = Artist?.Id ?? ""; song.CategoryId = Category?.Id ?? ""; song.Album = Album; song.ReleaseYear = ReleaseYear;
+        song.DurationMs = durMs; song.IntroDurationMs = introMs; song.CutId = CutId.Trim(); song.AutomationCategory = AutomationCategory.Trim(); song.FilePath = FilePath.Trim();
+        song.Tempo = Tempo ?? _original?.Tempo ?? "medium"; song.Bpm = Math.Max(0, Bpm); song.Energy = Energy; song.Mood = Mood ?? _original?.Mood ?? "neutral";
+        song.Gender = Gender ?? _original?.Gender ?? ""; song.Key = Key ?? _original?.Key ?? ""; song.Notes = Notes;
+        song.IsActive = IsActive; song.IsHoldback = IsHoldback; song.Keywords = Keywords.ToList(); song.DaypartRestrictions = Dayparts.ToList();
+        Saving = true;
+        try
+        {
+            var t = _main.Tenant;
+            if (_original is null) await Task.Run(() => _main.State.Library.CreateSong(t, song));
+            else await Task.Run(() => _main.State.Library.UpdateSong(t, song, _original));
+            return true;
+        }
+        catch (Exception e) { Error = e.Message.Length > 0 ? e.Message : "Save failed."; return false; }
+        finally { Saving = false; }
+    }
+
+    private static Song Copy(Song s)
+    {
+        var c = new Song();
+        foreach (var p in typeof(Song).GetProperties().Where(p => p.CanWrite && p.CanRead))
+        {
+            var v = p.GetValue(s);
+            if (v is List<string> ls) v = new List<string>(ls);
+            else if (v is List<DaypartRestriction> ld) v = ld.Select(d => new DaypartRestriction { Day = d.Day, Hour = d.Hour }).ToList();
+            p.SetValue(c, v);
+        }
+        return c;
+    }
+}

@@ -1,0 +1,252 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             xmlns:c="using:MusicDirector.App.Converters"
+             x:Class="MusicDirector.App.Views.AiAnalysisView"
+             x:DataType="vm:AiAnalysisViewModel">
+  <UserControl.Resources>
+    <c:HexBrushConverter x:Key="HexBrush" />
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="Button.tab">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="10,5" />
+    </Style>
+    <Style Selector="Button.tab.active">
+      <Setter Property="Foreground" Value="{DynamicResource MdAccent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MdAccent}" />
+    </Style>
+  </UserControl.Styles>
+  <StackPanel Spacing="12">
+    <TextBlock Classes="h1" Text="🤖 AI Song Analyzer" />
+    <Border Classes="banner-error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="danger" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+
+    <!-- SETUP -->
+    <Border Classes="card" IsVisible="{Binding IsSetup}" MaxWidth="900" HorizontalAlignment="Left">
+      <StackPanel Spacing="10">
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="Claude AI analyzes each song's title &amp; artist and suggests the best matching category. Requires an Anthropic API key in Settings → AI Assistant." />
+        <TextBlock Classes="label" Text="Scope" />
+        <StackPanel Spacing="2">
+          <RadioButton Content="{Binding AllUncatLabel}" IsChecked="{Binding ScopeIsAll}" GroupName="scope" />
+          <RadioButton Content="{Binding FilteredUncatLabel}" IsChecked="{Binding ScopeIsFiltered}" GroupName="scope" IsVisible="{Binding ShowFilteredUncat}" />
+          <RadioButton Content="{Binding SelectedUncatLabel}" IsChecked="{Binding ScopeIsSelUncat}" GroupName="scope" IsVisible="{Binding ShowSelectedUncat}" />
+          <RadioButton Content="{Binding SelectedAllLabel}" IsChecked="{Binding ScopeIsSelAll}" GroupName="scope" IsVisible="{Binding ShowSelectedAll}" />
+        </StackPanel>
+        <TextBlock Classes="label" Text="Options" />
+        <StackPanel Spacing="4">
+          <CheckBox Content="Suggest category" IsChecked="{Binding OptCategory}" />
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="24,0,0,0" IsVisible="{Binding OptCategory}">
+            <TextBlock Text="Move non-confirmed to:" Classes="muted" VerticalAlignment="Center" />
+            <ComboBox ItemsSource="{Binding TargetChoices}" SelectedItem="{Binding MoveTarget}" Width="220"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+          </StackPanel>
+          <CheckBox Content="Suggest musical key (analysed from the audio file)" IsChecked="{Binding OptKey}" />
+          <CheckBox Content="Detect BPM" IsChecked="{Binding OptBpm}" />
+          <StackPanel Orientation="Horizontal" Spacing="12" Margin="24,0,0,0" IsVisible="{Binding OptBpm}">
+            <RadioButton Content="built-in analyzer" IsChecked="{Binding BpmBuiltIn}" GroupName="bpm" />
+            <RadioButton Content="Abyssmedia" IsChecked="{Binding BpmAbyssmedia}" GroupName="bpm" IsEnabled="{Binding AbyssmediaConfigured}" />
+            <TextBlock Classes="muted" Text="(configure in Settings)" VerticalAlignment="Center" IsVisible="{Binding !AbyssmediaConfigured}" />
+          </StackPanel>
+          <CheckBox Content="Fix song titles &amp; artist names" IsChecked="{Binding OptTitles}" />
+          <CheckBox Content="Detect intro times" IsChecked="{Binding OptIntros}" />
+          <StackPanel Orientation="Horizontal" Spacing="12" Margin="24,0,0,0" IsVisible="{Binding OptIntros}">
+            <RadioButton Content="tiny" IsChecked="{Binding IntroTiny}" GroupName="intro" />
+            <RadioButton Content="base" IsChecked="{Binding IntroBase}" GroupName="intro" />
+            <RadioButton Content="small" IsChecked="{Binding IntroSmall}" GroupName="intro" />
+          </StackPanel>
+        </StackPanel>
+        <!-- hints -->
+        <Border BorderBrush="{DynamicResource MdBorder}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding ShowHints}">
+          <StackPanel Spacing="6">
+            <Button Background="Transparent" HorizontalAlignment="Stretch" Padding="2" Command="{Binding ToggleHintsCommand}">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding HintChevron}" Classes="muted" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="Category Hints" FontWeight="SemiBold" FontSize="12" />
+                  <Border Classes="badge" Background="{DynamicResource MdAccent}" IsVisible="{Binding HintCount}"><TextBlock Text="{Binding HintBadge}" /></Border>
+                </StackPanel>
+              </DockPanel>
+            </Button>
+            <StackPanel Spacing="6" IsVisible="{Binding HintsExpanded}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="Sort:" Classes="muted" VerticalAlignment="Center" />
+                <Button Classes="xs" Content="Category" Command="{Binding SortHintsCommand}" CommandParameter="category" />
+                <Button Classes="xs" Content="Title" Command="{Binding SortHintsCommand}" CommandParameter="title" />
+                <Button Classes="xs" Content="Artist" Command="{Binding SortHintsCommand}" CommandParameter="artist" />
+                <Button Classes="xs" Content="Clear all hints" Command="{Binding ClearHintsCommand}" IsVisible="{Binding HintCount}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ComboBox ItemsSource="{Binding HintTargets}" SelectedItem="{Binding HintTarget}" Width="240"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+                <Button Classes="sm" Content="{Binding SetHintLabel}" Command="{Binding SetHintCommand}" IsEnabled="{Binding CanSetHint}" />
+              </StackPanel>
+              <ScrollViewer MaxHeight="260">
+                <ItemsControl ItemsSource="{Binding HintRows}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:HintRow">
+                      <DockPanel Margin="0,1">
+                        <CheckBox IsChecked="{Binding Ticked}" MinHeight="22" Padding="4,0" />
+                        <Border Classes="badge" Background="{Binding CurrentColor, Converter={StaticResource HexBrush}}" VerticalAlignment="Center" Margin="0,0,8,0" Width="40"><TextBlock Text="{Binding CurrentCode}" TextAlignment="Center" /></Border>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasTarget}">
+                          <TextBlock Text="→" Classes="muted" VerticalAlignment="Center" />
+                          <Border Classes="badge" Background="{Binding TargetColor, Converter={StaticResource HexBrush}}" VerticalAlignment="Center"><TextBlock Text="{Binding TargetCode}" /></Border>
+                          <Button Classes="xs" Content="✕" Command="{Binding $parent[UserControl].DataContext.ClearHintCommand}" CommandParameter="{Binding}" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding Title}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="300" />
+                        <TextBlock Text="{Binding Artist}" Classes="muted" VerticalAlignment="Center" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" />
+                      </DockPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border Classes="banner" IsVisible="{Binding ShowPaidNotice}"><TextBlock Text="{Binding PaidNotice}" FontSize="12" TextWrapping="Wrap" /></Border>
+        <TextBlock Classes="muted" Text="No songs in the selected scope." IsVisible="{Binding ScopeEmpty}" />
+        <TextBlock Classes="muted" Text="Select at least one analysis option above." IsVisible="{Binding !AnyOption}" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Content="Cancel" Command="{Binding CloseCommand}" />
+          <Button Classes="primary" Content="{Binding AnalyzeLabel}" Command="{Binding AnalyzeCommand}" IsEnabled="{Binding CanAnalyze}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- LOADING -->
+    <Border Classes="card" IsVisible="{Binding IsLoading}" MaxWidth="700" HorizontalAlignment="Left">
+      <StackPanel Spacing="8">
+        <TextBlock Text="{Binding LoadingMessage}" FontWeight="SemiBold" />
+        <ProgressBar Value="{Binding LoadPct}" Maximum="100" Height="8" />
+        <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding LoadPct, StringFormat='{}{0:0}%'}" Classes="muted" /><TextBlock Text="{Binding LoadText}" Classes="muted" /></DockPanel>
+        <StackPanel IsVisible="{Binding ShowIntroBar}" Spacing="4"><ProgressBar Value="{Binding IntroPct}" Maximum="100" Height="6" /><TextBlock Text="{Binding IntroBarText}" Classes="muted" /></StackPanel>
+        <Button Content="Cancel" Command="{Binding CancelLoadingCommand}" HorizontalAlignment="Left" />
+      </StackPanel>
+    </Border>
+
+    <!-- REVIEW -->
+    <StackPanel IsVisible="{Binding IsReview}" Spacing="8">
+      <TextBlock Text="{Binding StatsText}" FontSize="12" />
+      <Border Classes="card" Padding="10,6" IsVisible="{Binding ShowBpmBar}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Classes="xs" Content="Cancel BPM" Command="{Binding CancelBpmCommand}" IsVisible="{Binding BpmRunning}" />
+          <StackPanel Orientation="Horizontal" Spacing="10"><ProgressBar Value="{Binding BpmPct}" Maximum="100" Width="200" Height="6" VerticalAlignment="Center" /><TextBlock Text="{Binding BpmBarText}" Classes="muted" VerticalAlignment="Center" /><TextBlock Text="{Binding BpmError}" Classes="danger" VerticalAlignment="Center" /></StackPanel>
+        </DockPanel>
+      </Border>
+      <Border Classes="card" Padding="10,6" IsVisible="{Binding ShowIntroBar}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Classes="xs" Content="Cancel" Command="{Binding CancelIntrosCommand}" IsVisible="{Binding IntroRunning}" />
+          <StackPanel Orientation="Horizontal" Spacing="10"><ProgressBar Value="{Binding IntroPct}" Maximum="100" Width="200" Height="6" VerticalAlignment="Center" /><TextBlock Text="{Binding IntroBarText}" Classes="muted" VerticalAlignment="Center" /></StackPanel>
+        </DockPanel>
+      </Border>
+      <StackPanel Orientation="Horizontal" IsVisible="{Binding OptCategory}">
+        <Button Classes="tab" Classes.active="{Binding TabIsAll}" Content="{Binding TabAll}" Command="{Binding ShowTabCommand}" CommandParameter="all" />
+        <Button Classes="tab" Classes.active="{Binding TabIsHigh}" Content="{Binding TabHigh}" Command="{Binding ShowTabCommand}" CommandParameter="high" />
+        <Button Classes="tab" Classes.active="{Binding TabIsMedium}" Content="{Binding TabMedium}" Command="{Binding ShowTabCommand}" CommandParameter="medium" />
+        <Button Classes="tab" Classes.active="{Binding TabIsLow}" Content="{Binding TabLow}" Command="{Binding ShowTabCommand}" CommandParameter="low" />
+        <Button Classes="tab" Classes.active="{Binding TabIsNone}" Content="{Binding TabNone}" Command="{Binding ShowTabCommand}" CommandParameter="none" />
+      </StackPanel>
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+          <Button Classes="xs" Content="{Binding NewCatToggleLabel}" Command="{Binding ToggleNewCatCommand}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Button Classes="xs" Content="✓ High" Command="{Binding TickHighCommand}" IsVisible="{Binding OptCategory}" />
+          <Button Classes="xs" Content="✓ High+Med" Command="{Binding TickHighMedCommand}" IsVisible="{Binding OptCategory}" />
+          <Button Classes="xs" Content="✓ All" Command="{Binding TickAllCommand}" />
+          <Button Classes="xs" Content="✗ None" Command="{Binding TickNoneCommand}" />
+        </StackPanel>
+      </DockPanel>
+      <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding ShowNewCat}">
+        <TextBox Text="{Binding NewCatName}" Watermark="Category name" Width="180" />
+        <TextBox Text="{Binding NewCatCode}" Watermark="Code" Width="70" MaxLength="6" />
+        <Border Width="26" Height="26" CornerRadius="4" Background="{Binding NewCatColor, Converter={StaticResource HexBrush}}" />
+        <TextBox Text="{Binding NewCatColor}" Width="80" FontFamily="Consolas" />
+        <Button Classes="sm primary" Content="Create" Command="{Binding CreateCatCommand}" IsEnabled="{Binding CanCreateCat}" />
+        <TextBlock Text="{Binding NewCatMessage}" Classes="muted" VerticalAlignment="Center" />
+      </StackPanel>
+      <Border Classes="card" Padding="0">
+        <DataGrid ItemsSource="{Binding Visible}" AutoGenerateColumns="False" MaxHeight="520" CanUserSortColumns="False" IsReadOnly="False">
+          <DataGrid.Columns>
+            <DataGridTemplateColumn Width="36">
+              <DataGridTemplateColumn.Header><CheckBox Click="OnHeaderCheck" Margin="4,0" /></DataGridTemplateColumn.Header>
+              <DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding Ticked}" Margin="6,0" /></DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="2*" IsReadOnly="True" />
+            <DataGridTextColumn Header="Artist" Binding="{Binding Artist}" Width="1.5*" IsReadOnly="True" Foreground="{DynamicResource MdTextMuted}" />
+            <DataGridTemplateColumn Header="Category" Width="180" IsVisible="{Binding OptCategory}">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                <ComboBox ItemsSource="{Binding $parent[DataGrid].DataContext.OverrideChoices}" SelectedItem="{Binding Override}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch">
+                  <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                </ComboBox>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="BPM" Binding="{Binding BpmText}" Width="56" IsReadOnly="True" IsVisible="{Binding ShowBpmCol}" />
+            <DataGridTextColumn Header="Key" Binding="{Binding KeyText}" Width="56" FontFamily="Consolas" IsReadOnly="True" IsVisible="{Binding ShowKeyCol}" />
+            <DataGridTemplateColumn Header="Fixed title" Width="2*" IsVisible="{Binding OptTitles}">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowTitleFix}" Margin="4,0">
+                  <TextBlock Text="{Binding TitleOld}" Classes="muted" TextDecorations="Strikethrough" VerticalAlignment="Center" MaxWidth="120" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="→" Classes="muted" VerticalAlignment="Center" />
+                  <TextBox Text="{Binding NewTitle}" MinHeight="22" FontSize="11" MinWidth="120" />
+                </StackPanel>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Fixed artist" Width="1.5*" IsVisible="{Binding OptTitles}">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowArtistFix}" Margin="4,0">
+                  <TextBlock Text="{Binding ArtistOld}" Classes="muted" TextDecorations="Strikethrough" VerticalAlignment="Center" MaxWidth="100" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="→" Classes="muted" VerticalAlignment="Center" />
+                  <TextBox Text="{Binding NewArtist}" MinHeight="22" FontSize="11" MinWidth="100" />
+                </StackPanel>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Conf" Width="70" IsVisible="{Binding OptCategory}">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                <Border Classes="badge" Background="{Binding ConfColor, Converter={StaticResource HexBrush}}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="4,0"><TextBlock Text="{Binding Confidence}" /></Border>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="Reason" Binding="{Binding Reason}" Width="2*" IsReadOnly="True" Foreground="{DynamicResource MdTextMuted}" IsVisible="{Binding OptCategory}" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </Border>
+      <TextBlock Classes="muted" Text="No results in this filter" IsVisible="{Binding !Visible.Count}" HorizontalAlignment="Center" />
+      <Border Classes="banner-error" IsVisible="{Binding PartialError, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="danger" Text="{Binding PartialError}" TextWrapping="Wrap" /></Border>
+      <ItemsControl ItemsSource="{Binding Notes}" IsVisible="{Binding HasNotes}">
+        <ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="warning" Text="{Binding}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Border Classes="banner-error" IsVisible="{Binding ApplyError, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="danger" Text="{Binding ApplyError}" TextWrapping="Wrap" /></Border>
+      <!-- collision -->
+      <Border Classes="card" IsVisible="{Binding Collision}" BorderBrush="{DynamicResource MdWarning}">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h2" Text="⚠️ Artist Name Collision Detected" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="The following renames match existing artist records. Confirming will merge the songs into the existing record and remove the duplicate." />
+          <TextBlock Text="{Binding CollisionText}" FontSize="12" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="Cancel" Command="{Binding CancelMergeCommand}" />
+            <Button Classes="primary" Content="Merge &amp; Apply" Command="{Binding MergeAndApplyCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+          <Button Content="Close" Command="{Binding CloseCommand}" />
+          <Button Classes="primary" Content="{Binding ApplyLabel}" Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" ToolTip.Tip="Wait for BPM detection to complete" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Content="⬇ Save List" Command="{Binding SaveListCommand}" />
+          <Button Content="← Re-run" Command="{Binding RerunCommand}" />
+        </StackPanel>
+      </DockPanel>
+    </StackPanel>
+
+    <!-- DONE -->
+    <Border Classes="banner-success" IsVisible="{Binding IsDone}" MaxWidth="700" HorizontalAlignment="Left">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="success" FontSize="15" FontWeight="SemiBold" Text="{Binding DoneText}" />
+        <Button Content="Close" Command="{Binding CloseCommand}" HorizontalAlignment="Left" />
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

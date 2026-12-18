@@ -1,0 +1,216 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             xmlns:v="using:MusicDirector.App.Views"
+             xmlns:ctl="using:MusicDirector.App.Controls"
+             xmlns:c="using:MusicDirector.App.Converters"
+             x:Class="MusicDirector.App.Views.ClocksView"
+             x:DataType="vm:ClocksViewModel">
+  <UserControl.Resources>
+    <c:HexBrushConverter x:Key="HexBrush" />
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="Border.clockitem">
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Margin" Value="0,0,0,4" />
+    </Style>
+    <Style Selector="Border.clockitem:pointerover">
+      <Setter Property="Background" Value="{DynamicResource MdSurface2}" />
+    </Style>
+    <Style Selector="Border.clockitem.selected">
+      <Setter Property="Background" Value="{DynamicResource MdAccentLight}" />
+    </Style>
+    <Style Selector="Button.tab">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="12,6" />
+    </Style>
+    <Style Selector="Button.tab.active">
+      <Setter Property="Foreground" Value="{DynamicResource MdAccent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MdAccent}" />
+    </Style>
+    <Style Selector="Border.posrow">
+      <Setter Property="Padding" Value="6,3" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MdBorder}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+  </UserControl.Styles>
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+      <Button DockPanel.Dock="Right" Classes="primary" Content="+ New Clock" Command="{Binding NewClockCommand}" />
+      <TextBlock Classes="h1" Text="Format Clocks" VerticalAlignment="Center" />
+    </DockPanel>
+    <TextBlock DockPanel.Dock="Top" Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" Margin="0,0,0,8" />
+    <Grid ColumnDefinitions="170,12,*">
+      <!-- clock list -->
+      <Border Grid.Column="0" Classes="card" Padding="6" VerticalAlignment="Top">
+        <StackPanel>
+          <TextBlock Classes="muted" Text="No clocks yet" IsVisible="{Binding !Clocks.Count}" Margin="6" />
+          <ItemsControl ItemsSource="{Binding Clocks}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ClockItem">
+                <Border Classes="clockitem" Classes.selected="{Binding IsSelected}" PointerPressed="OnClockPressed">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding PositionsLabel}" Classes="muted" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <StackPanel Grid.Column="2">
+        <Border Classes="card" IsVisible="{Binding ShowPlaceholder}"><TextBlock Classes="muted" Text="Select a clock or create a new one" HorizontalAlignment="Center" Margin="0,40" /></Border>
+        <!-- New clock -->
+        <Border Classes="card" IsVisible="{Binding ShowNew}">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="h2" Text="New Clock" />
+            <TextBlock Classes="label" Text="Name" /><TextBox Text="{Binding NewName}" MaxWidth="400" HorizontalAlignment="Left" MinWidth="300" />
+            <TextBlock Classes="label" Text="Description" /><TextBox Text="{Binding NewDescription}" MaxWidth="500" HorizontalAlignment="Left" MinWidth="300" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="primary" Content="Create" Command="{Binding CreateClockCommand}" />
+              <Button Content="Cancel" Command="{Binding CancelNewCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <!-- Editor -->
+        <Border Classes="card" IsVisible="{Binding HasSelected}">
+          <StackPanel Spacing="10">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                <Button Classes="sm" Content="Discard" Command="{Binding DiscardCommand}" IsVisible="{Binding IsDirty}" />
+                <Button Classes="sm danger" Content="Delete Clock" Command="{Binding DeleteClockCommand}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBox Text="{Binding ClockName}" FontSize="15" FontWeight="SemiBold" MinWidth="260" Background="Transparent" BorderThickness="0,0,0,1" LostFocus="OnNameLostFocus" KeyDown="OnNameKey" ToolTip.Tip="Click to rename" />
+                <TextBlock Classes="warning" Text="● unsaved" IsVisible="{Binding IsDirty}" VerticalAlignment="Center" />
+              </StackPanel>
+            </DockPanel>
+            <StackPanel Orientation="Horizontal">
+              <Button Classes="tab" Classes.active="{Binding TabPositions}" Content="Positions" Command="{Binding ShowTabCommand}" CommandParameter="0" />
+              <Button Classes="tab" Classes.active="{Binding TabCategories}" Content="Categories" Command="{Binding ShowTabCommand}" CommandParameter="1" />
+              <Button Classes="tab" Classes.active="{Binding TabRules}" Content="Rules Override" Command="{Binding ShowTabCommand}" CommandParameter="2" />
+            </StackPanel>
+
+            <!-- POSITIONS TAB -->
+            <Grid ColumnDefinitions="*,12,Auto" IsVisible="{Binding TabPositions}">
+              <StackPanel Grid.Column="0" Spacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button Classes="xs" Content="+ Music" Command="{Binding AddPositionCommand}" CommandParameter="music" />
+                  <Button Classes="xs" Content="+ Break" Command="{Binding AddPositionCommand}" CommandParameter="spot_break" />
+                  <Button Classes="xs" Content="+ Liner" Command="{Binding AddPositionCommand}" CommandParameter="liner" />
+                  <Button Classes="xs" Content="+ News" Command="{Binding AddPositionCommand}" CommandParameter="news" />
+                  <Button Classes="xs" Content="+ Note" Command="{Binding AddPositionCommand}" CommandParameter="note" />
+                </StackPanel>
+                <Grid ColumnDefinitions="56,110,*,210,70,80" Margin="6,0">
+                  <TextBlock Grid.Column="1" Classes="label" Text="TYPE" /><TextBlock Grid.Column="2" Classes="label" Text="CATEGORY / CONTENT" /><TextBlock Grid.Column="3" Classes="label" Text="EVENT ID" /><TextBlock Grid.Column="4" Classes="label" Text="RUNNING" TextAlignment="Right" />
+                </Grid>
+                <ItemsControl ItemsSource="{Binding Positions}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:PositionVm">
+                      <Border Classes="posrow" Background="{Binding TintColor, Converter={StaticResource HexBrush}, ConverterParameter=0.25}" Opacity="1">
+                        <Grid ColumnDefinitions="56,110,*,210,70,80">
+                          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                            <Button Classes="xs" Content="▲" Padding="3,0" Command="{Binding $parent[ItemsControl].DataContext.MovePositionUpCommand}" CommandParameter="{Binding}" />
+                            <Button Classes="xs" Content="▼" Padding="3,0" Command="{Binding $parent[ItemsControl].DataContext.MovePositionDownCommand}" CommandParameter="{Binding}" />
+                          </StackPanel>
+                          <ComboBox Grid.Column="1" ItemsSource="{Binding TypeChoices}" SelectedItem="{Binding Type}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch" />
+                          <TextBox Grid.Column="2" Text="{Binding Notes}" Watermark="Note…" IsVisible="{Binding IsNote}" MinHeight="24" FontSize="12" Margin="2" />
+                          <ComboBox Grid.Column="2" ItemsSource="{Binding SpotBreakChoices}" SelectedItem="{Binding SpotBreakChoice}" IsVisible="{Binding IsSpotBreak}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch">
+                            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                          </ComboBox>
+                          <ComboBox Grid.Column="2" ItemsSource="{Binding CategoryChoices}" SelectedItem="{Binding CategoryChoice}" IsVisible="{Binding IsCategoryType}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch">
+                            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                          </ComboBox>
+                          <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding HasEventInput}">
+                            <TextBox Text="{Binding EventId}" Width="70" MinHeight="24" FontSize="11" FontFamily="Consolas" Watermark="ID…" BorderBrush="{Binding EventBorder, Converter={StaticResource HexBrush}}" />
+                            <Button Classes="xs" Content="⋯" ToolTip.Tip="Browse events" Command="{Binding $parent[ItemsControl].DataContext.BrowseEventCommand}" CommandParameter="{Binding}" />
+                            <TextBlock Text="{Binding EventTitle}" Classes="muted" MaxWidth="90" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                          </StackPanel>
+                          <TextBlock Grid.Column="3" Text="{Binding SpotBreakInfo}" Classes="mono" Foreground="{DynamicResource MdAccent}" VerticalAlignment="Center" IsVisible="{Binding IsSpotBreak}" Margin="4,0" />
+                          <TextBlock Grid.Column="4" Text="{Binding Running}" Classes="mono" Foreground="{DynamicResource MdAccent}" TextAlignment="Right" VerticalAlignment="Center" />
+                          <Button Grid.Column="5" Classes="xs danger" Content="✕" HorizontalAlignment="Right" Command="{Binding $parent[ItemsControl].DataContext.RemovePositionCommand}" CommandParameter="{Binding}" />
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <DockPanel IsVisible="{Binding HasPositions}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                    <TextBlock Classes="muted" Text="Estimated total" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding TotalText}" FontWeight="Bold" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <CheckBox Content="incl. breaks" IsChecked="{Binding IncludeBreaks}" />
+                </DockPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding PositionsDirty}">
+                  <Button Classes="primary" Content="{Binding SaveLabel}" Command="{Binding SavePositionsCommand}" IsEnabled="{Binding !Saving}" />
+                  <TextBlock Classes="danger" Text="{Binding SaveError}" VerticalAlignment="Center" />
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasPositions}" VerticalAlignment="Top">
+                <ctl:ClockDialControl Width="300" Height="300" Slices="{Binding Slices}" HubText="{Binding TotalText}" />
+                <ItemsControl ItemsSource="{Binding Chips}" MaxWidth="70">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Button Padding="0" Margin="0,0,0,4" Background="Transparent" BorderThickness="0" ToolTip.Tip="{Binding Name}" Command="{Binding $parent[ItemsControl].DataContext.AddChipCommand}" CommandParameter="{Binding}">
+                        <Border Classes="badge" Background="{Binding Color, Converter={StaticResource HexBrush}, ConverterParameter=0.8}" BorderBrush="{Binding Color, Converter={StaticResource HexBrush}}" BorderThickness="1" Padding="8,3"><TextBlock Text="{Binding ShortCode}" /></Border>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Grid>
+
+            <!-- CATEGORIES TAB -->
+            <StackPanel IsVisible="{Binding TabCategories}" Spacing="8">
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="Select which categories are available as chips when editing this clock's positions. Uncheck to hide a category from the chip tray." />
+              <TextBlock Classes="label" Text="Music" />
+              <ItemsControl ItemsSource="{Binding AllowedMusic}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:CatCheck">
+                  <CheckBox IsChecked="{Binding IsChecked}" Margin="0,0,12,2"><StackPanel Orientation="Horizontal" Spacing="5"><Border Classes="badge" Background="{Binding Category.Color, Converter={StaticResource HexBrush}}"><TextBlock Text="{Binding Category.ShortCode}" /></Border><TextBlock Text="{Binding Category.Name}" FontSize="12" /></StackPanel></CheckBox>
+                </DataTemplate></ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="label" Text="Non-Music" />
+              <ItemsControl ItemsSource="{Binding AllowedNonMusic}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:CatCheck">
+                  <CheckBox IsChecked="{Binding IsChecked}" Margin="0,0,12,2"><StackPanel Orientation="Horizontal" Spacing="5"><Border Classes="badge" Background="{Binding Category.Color, Converter={StaticResource HexBrush}}"><TextBlock Text="{Binding Category.ShortCode}" /></Border><TextBlock Text="{Binding Category.Name}" FontSize="12" /></StackPanel></CheckBox>
+                </DataTemplate></ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Classes="primary sm" Content="Save" Command="{Binding SaveAllowedCommand}" />
+                <Button Classes="sm" Content="All" Command="{Binding AllowAllCommand}" />
+                <Button Classes="sm" Content="None" Command="{Binding AllowNoneCommand}" />
+                <TextBlock Classes="success" Text="Saved" IsVisible="{Binding AllowedSaved}" VerticalAlignment="Center" />
+              </StackPanel>
+            </StackPanel>
+
+            <!-- RULES OVERRIDE TAB -->
+            <StackPanel IsVisible="{Binding TabRules}" Spacing="8">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Category:" Classes="muted" VerticalAlignment="Center" />
+                <ComboBox ItemsSource="{Binding RuleCategories}" SelectedItem="{Binding RuleCategory}" Width="260" PlaceholderText="— select a category —">
+                  <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Classes="sm" Content="+ Add Rule" Command="{Binding RuleEditor.OpenAddCommand}" IsEnabled="{Binding HasRuleCategory}" />
+                <Button Classes="sm primary" Content="Save Rules" Command="{Binding SaveRulesCommand}" IsVisible="{Binding RulesDirty}" IsEnabled="{Binding !Saving}" />
+                <TextBlock Classes="danger" Text="{Binding SaveError}" VerticalAlignment="Center" />
+              </StackPanel>
+              <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !HasRuleCategory}" Text="Select a category above to view or edit its scheduling rules. Rules here override station defaults for that category only." />
+              <TextBlock Classes="muted" IsVisible="{Binding ShowNoRulesHint}" Text="No rules for this category — using station defaults." />
+              <v:RuleListView DataContext="{Binding RuleEditor}" IsVisible="{Binding $parent[UserControl].DataContext.HasRuleCategory}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Grid>
+  </DockPanel>
+</UserControl>

@@ -1,0 +1,45 @@
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml;
+using MusicDirector.App.ViewModels;
+using MusicDirector.App.Views;
+
+namespace MusicDirector.App;
+
+public partial class App : Application
+{
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            var args = desktop.Args ?? Array.Empty<string>();
+            if (args.Length >= 3 && args[0] == "--smoke")
+            {
+                var win = new MainWindow();
+                desktop.MainWindow = win;
+                desktop.ShutdownMode = Avalonia.Controls.ShutdownMode.OnExplicitShutdown;
+                _ = Smoke.RunAsync(win, args[1], args[2]);
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
+            AppState state;
+            try { state = AppState.Load(); }
+            catch (Exception e)
+            {
+                desktop.MainWindow = new Avalonia.Controls.Window
+                {
+                    Title = "Music Director", Width = 520, Height = 220,
+                    Content = new Avalonia.Controls.TextBlock { Margin = new Thickness(20), TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = $"The database could not be opened.\n\n{e.Message}\n\nFix or remove {Path.Combine(AppState.DataDir, "prefs.json")} and start again." },
+                };
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
+            var vm = new MainViewModel(state);
+            desktop.MainWindow = new MainWindow { DataContext = vm };
+            desktop.Exit += (_, _) => state.Dispose();
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+}

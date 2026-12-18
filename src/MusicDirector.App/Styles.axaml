@@ -1,0 +1,191 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="MdSurface" Color="#1b1d22" />
+          <SolidColorBrush x:Key="MdSurface2" Color="#23262d" />
+          <SolidColorBrush x:Key="MdSurface3" Color="#2c3039" />
+          <SolidColorBrush x:Key="MdBorder" Color="#3a3f4a" />
+          <SolidColorBrush x:Key="MdText" Color="#e8eaf0" />
+          <SolidColorBrush x:Key="MdTextMuted" Color="#9aa1ad" />
+          <SolidColorBrush x:Key="MdAccent" Color="#4f8ef7" />
+          <SolidColorBrush x:Key="MdAccentLight" Color="#1f4f8ef7" />
+          <SolidColorBrush x:Key="MdDanger" Color="#e05c5c" />
+          <SolidColorBrush x:Key="MdSuccess" Color="#3dbf7d" />
+          <SolidColorBrush x:Key="MdWarning" Color="#e0a43c" />
+          <SolidColorBrush x:Key="MdBackground" Color="#14161a" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="MdSurface" Color="#ffffff" />
+          <SolidColorBrush x:Key="MdSurface2" Color="#f3f4f7" />
+          <SolidColorBrush x:Key="MdSurface3" Color="#e8eaef" />
+          <SolidColorBrush x:Key="MdBorder" Color="#d5d9e0" />
+          <SolidColorBrush x:Key="MdText" Color="#1b1d22" />
+          <SolidColorBrush x:Key="MdTextMuted" Color="#6b7280" />
+          <SolidColorBrush x:Key="MdAccent" Color="#3b7de0" />
+          <SolidColorBrush x:Key="MdAccentLight" Color="#1f3b7de0" />
+          <SolidColorBrush x:Key="MdDanger" Color="#d04545" />
+          <SolidColorBrush x:Key="MdSuccess" Color="#2a9d5c" />
+          <SolidColorBrush x:Key="MdWarning" Color="#c48a1f" />
+          <SolidColorBrush x:Key="MdBackground" Color="#eef0f4" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{DynamicResource MdSurface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MdBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="16" />
+  </Style>
+  <Style Selector="TextBlock.h1">
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.h2">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.muted">
+    <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="TextBlock.label">
+    <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Margin" Value="0,0,0,2" />
+  </Style>
+  <Style Selector="TextBlock.danger">
+    <Setter Property="Foreground" Value="{DynamicResource MdDanger}" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="TextBlock.success">
+    <Setter Property="Foreground" Value="{DynamicResource MdSuccess}" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="TextBlock.warning">
+    <Setter Property="Foreground" Value="{DynamicResource MdWarning}" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="TextBlock.mono">
+    <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, monospace" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="{DynamicResource MdAccent}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#3b7de0" />
+    <Setter Property="TextBlock.Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.danger">
+    <Setter Property="Background" Value="#2ae05c5c" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MdDanger}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{DynamicResource MdDanger}" />
+  </Style>
+  <Style Selector="Button.xs">
+    <Setter Property="Padding" Value="6,2" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="MinHeight" Value="22" />
+  </Style>
+  <Style Selector="Button.sm">
+    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="MinHeight" Value="26" />
+  </Style>
+  <Style Selector="Button.nav">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
+    <Setter Property="Padding" Value="10,5" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="CornerRadius" Value="6" />
+  </Style>
+  <Style Selector="Button.nav:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MdSurface3}" />
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource MdText}" />
+  </Style>
+  <Style Selector="Button.nav.active">
+    <Setter Property="Background" Value="{DynamicResource MdAccentLight}" />
+    <Setter Property="Foreground" Value="{DynamicResource MdAccent}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Border.badge">
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="Padding" Value="5,1" />
+  </Style>
+  <Style Selector="Border.badge > TextBlock">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Border.banner">
+    <Setter Property="Background" Value="{DynamicResource MdAccentLight}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MdAccent}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="10,8" />
+  </Style>
+  <Style Selector="Border.banner-error">
+    <Setter Property="Background" Value="#22e05c5c" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MdDanger}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="10,8" />
+  </Style>
+  <Style Selector="Border.banner-success">
+    <Setter Property="Background" Value="#223dbf7d" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MdSuccess}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="10,8" />
+  </Style>
+  <Style Selector="DataGrid">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="GridLinesVisibility" Value="Horizontal" />
+    <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource MdBorder}" />
+    <Setter Property="RowHeight" Value="28" />
+    <Setter Property="CanUserReorderColumns" Value="False" />
+    <Setter Property="CanUserResizeColumns" Value="True" />
+    <Setter Property="IsReadOnly" Value="True" />
+  </Style>
+  <Style Selector="DataGridColumnHeader">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
+    <Setter Property="Background" Value="{DynamicResource MdSurface}" />
+    <Setter Property="Padding" Value="8,4" />
+  </Style>
+  <Style Selector="TextBox">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Padding" Value="6,3" />
+  </Style>
+  <Style Selector="TextBox.invalid">
+    <Setter Property="BorderBrush" Value="{DynamicResource MdDanger}" />
+  </Style>
+  <Style Selector="ComboBox">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Padding" Value="6,3" />
+  </Style>
+  <Style Selector="NumericUpDown">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="MinHeight" Value="28" />
+  </Style>
+  <Style Selector="CheckBox">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="MinHeight" Value="24" />
+  </Style>
+  <Style Selector="Button">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Padding" Value="12,4" />
+  </Style>
+</Styles>

@@ -1,0 +1,375 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MusicDirector.App.Views;
+using MusicDirector.Core.Ai;
+using MusicDirector.Core.Models;
+using MusicDirector.Core.Services;
+
+namespace MusicDirector.App.ViewModels;
+
+public sealed partial class ImportRow : ObservableObject
+{
+    public ImportService.ScannedRow Row { get; }
+    public string RelativePath { get; }
+    private readonly ImportViewModel _owner;
+    [ObservableProperty] private bool _selected = true;
+    [ObservableProperty] private CategoryChoice? _category;
+    [ObservableProperty] private string _automationCategory;
+
+    public ImportRow(ImportViewModel owner, ImportService.ScannedRow row, string relativePath)
+    {
+        _owner = owner; Row = row; RelativePath = relativePath; _automationCategory = row.AutomationCategory;
+        _category = owner.CategoryChoices.FirstOrDefault();
+    }
+
+    public string FileName => Row.FileName;
+    public string Title => Row.Title.Length > 0 ? Row.Title : "—";
+    public string Artist => Row.ArtistName.Length > 0 ? Row.ArtistName : "—";
+    public string Duration => Converters.Fmt.MsDash(Row.DurationMs) == "—" ? "0:00" : Converters.Fmt.Ms(Row.DurationMs);
+    public string Intro => Row.IntroMs > 0 ? Converters.Fmt.Ms(Row.IntroMs) : "—";
+    public string Chunks => string.Join(" ", Row.ChunksFound.Select(c => c.ToUpperInvariant()));
+    public bool HasError => Row.HasError;
+    public string ErrorText => string.Join("\n", Row.ParseErrors);
+    public IEnumerable<CategoryChoice> CategoryChoices => _owner.CategoryChoices;
+    partial void OnCategoryChanged(CategoryChoice? value) => Row.CategoryId = value?.Id;
+    partial void OnAutomationCategoryChanged(string value) => Row.AutomationCategory = value;
+    public void Notify(string property) => OnPropertyChanged(property);
+    public void Refresh() { foreach (var p in new[] { nameof(Title), nameof(Artist), nameof(Duration), nameof(Intro), nameof(Chunks), nameof(HasError), nameof(ErrorText) }) OnPropertyChanged(p); AutomationCategory = Row.AutomationCategory; }
+}
+
+public sealed record ImportResultRow(string File, string Status, bool Ok, string Note);
+
+public sealed partial class ImportViewModel : ViewModelBase
+{
+    private readonly MainViewModel _main;
+    public ImportViewModel(MainViewModel main)
+    {
+        _main = main;
+        BaseFolder = main.State.Preferences.ImportBaseFolder ?? "";
+    }
+
+    public ObservableCollection<ImportRow> Rows { get; } = new();
+    public ObservableCollection<CategoryChoice> CategoryChoices { get; } = new();
+    public ObservableCollection<CategoryChoice> BulkChoices { get; } = new();
+    public ObservableCollection<ImportResultRow> Results { get; } = new();
+    public string[] ModelChoices { get; } = { "tiny (fastest)", "base", "small" };
+    private List<Category> _categories = new();
+    private int _scanning;
+
+    [ObservableProperty] private string _baseFolder = "";
+    [ObservableProperty] private bool _isScanning;
+    [ObservableProperty] private int _scanDone;
+    [ObservableProperty] private int _scanTotal;
+    [ObservableProperty] private CategoryChoice? _bulkCategory;
+    [ObservableProperty] private bool _showNewCategory;
+    [ObservableProperty] private string _newCatName = "";
+    [ObservableProperty] private string _newCatCode = "";
+    [ObservableProperty] private string _newCatColor = "#888888";
+    [ObservableProperty] private bool _importing;
+    [ObservableProperty] private bool _hasResults;
+    [ObservableProperty] private int _importedWithFiles;
+    [ObservableProperty] private string _introModel = "small";
+    [ObservableProperty] private string _introStatus = "idle";
+    [ObservableProperty] private int _introDone;
+    [ObservableProperty] private int _introTotal;
+    [ObservableProperty] private string _introResult = "";
+    private List<string> _importedIds = new();
+    private IntroJob? _introJob;
+
+    public bool HasRows => Rows.Count > 0;
+    public string ScannedLabel => $"{Rows.Count} file{(Rows.Count == 1 ? "" : "s")} scanned";
+    public string ScanLabel => $"Scanning {ScanDone} / {ScanTotal} files…";
+    public int SelectedCount => Rows.Count(r => r.Selected);
+    public string ApplyLabel => $"Apply to selected ({SelectedCount})";
+    public string DeleteLabel => $"Delete selected ({SelectedCount})";
+    public bool CanApplyBulk => BulkCategory?.Id is not null && SelectedCount > 0;
+    public bool CanDeleteSelected => SelectedCount > 0;
+    public string ImportLabel => Importing ? "Importing…" : $"Import {Rows.Count} song{(Rows.Count == 1 ? "" : "s")}";
+    public bool CanImport => !Importing && !IsScanning && Rows.Count > 0;
+    public bool CanCreateCat => NewCatName.Trim().Length > 0 && NewCatCode.Trim().Length > 0;
+    public bool ShowIntroBar => HasResults && ImportedWithFiles > 0;
+    public string IntroCountLabel => $"{ImportedWithFiles} song{(ImportedWithFiles == 1 ? "" : "s")} imported with file paths";
+    public bool IntroIdle => IntroStatus == "idle";
+    public bool IntroRunning => IntroStatus == "running";
+    public bool IntroFinished => IntroStatus is "done" or "cancelled" or "failed";
+    public string IntroProgress => $"{IntroDone}/{IntroTotal}";
+    public double IntroPct => IntroTotal == 0 ? 0 : IntroDone * 100.0 / IntroTotal;
+
+    partial void OnBaseFolderChanged(string value) { _main.State.Preferences.ImportBaseFolder = value; _main.State.SavePrefs(); }
+    partial void OnBulkCategoryChanged(CategoryChoice? value)
+    {
+        OnPropertyChanged(nameof(CanApplyBulk));
+        if (value?.Id == "__new__") { ShowNewCategory = true; BulkCategory = BulkChoices[0]; }
+    }
+    partial void OnImportingChanged(bool value) { OnPropertyChanged(nameof(ImportLabel)); OnPropertyChanged(nameof(CanImport)); }
+    partial void OnIsScanningChanged(bool value) => OnPropertyChanged(nameof(CanImport));
+    partial void OnScanDoneChanged(int value) => OnPropertyChanged(nameof(ScanLabel));
+    partial void OnScanTotalChanged(int value) => OnPropertyChanged(nameof(ScanLabel));
+    partial void OnNewCatNameChanged(string value) => OnPropertyChanged(nameof(CanCreateCat));
+    partial void OnNewCatCodeChanged(string value) => OnPropertyChanged(nameof(CanCreateCat));
+    partial void OnHasResultsChanged(bool value) => OnPropertyChanged(nameof(ShowIntroBar));
+    partial void OnImportedWithFilesChanged(int value) { OnPropertyChanged(nameof(ShowIntroBar)); OnPropertyChanged(nameof(IntroCountLabel)); }
+    partial void OnIntroStatusChanged(string value) { OnPropertyChanged(nameof(IntroIdle)); OnPropertyChanged(nameof(IntroRunning)); OnPropertyChanged(nameof(IntroFinished)); }
+    partial void OnIntroDoneChanged(int value) { OnPropertyChanged(nameof(IntroProgress)); OnPropertyChanged(nameof(IntroPct)); }
+    partial void OnIntroTotalChanged(int value) { OnPropertyChanged(nameof(IntroProgress)); OnPropertyChanged(nameof(IntroPct)); }
+
+    private void RowsChanged()
+    {
+        foreach (var p in new[] { nameof(HasRows), nameof(ScannedLabel), nameof(SelectedCount), nameof(ApplyLabel), nameof(DeleteLabel), nameof(CanApplyBulk), nameof(CanDeleteSelected), nameof(ImportLabel), nameof(CanImport) }) OnPropertyChanged(p);
+    }
+
+    public override Task OnActivatedAsync() => RunAsync(() =>
+    {
+        var cats = _main.State.Library.ListCategories(_main.Tenant);
+        OnUi(() =>
+        {
+            _categories = cats;
+            var keep = BulkCategory?.Id;
+            CategoryChoices.Clear(); CategoryChoices.Add(new CategoryChoice(null, "— uncategorized —"));
+            BulkChoices.Clear(); BulkChoices.Add(new CategoryChoice(null, "Set category for selected…")); BulkChoices.Add(new CategoryChoice("__new__", "+ New category…"));
+            foreach (var c in cats.Where(c => !c.IsUncategorized)) { var ch = new CategoryChoice(c.Id, $"{c.ShortCode} — {c.Name}"); CategoryChoices.Add(ch); BulkChoices.Add(ch); }
+            BulkCategory = BulkChoices.FirstOrDefault(b => b.Id == keep && keep != "__new__") ?? BulkChoices[0];
+            foreach (var r in Rows) { var cur = r.Row.CategoryId; r.Category = CategoryChoices.FirstOrDefault(c => c.Id == cur) ?? CategoryChoices[0]; r.Notify(nameof(ImportRow.CategoryChoices)); }
+        });
+    });
+
+    // ── Files in ──────────────────────────────────────────────────────────────
+
+    [RelayCommand]
+    private async Task BrowseBase() { var p = await Dialogs.PickFolderAsync("Select Audio Folder", BaseFolder); if (p is not null) { BaseFolder = p; ApplyBaseFolder(); } }
+
+    public void ApplyBaseFolder()
+    {
+        foreach (var r in Rows)
+        {
+            r.Row.FilePath = BuildFilePath(r.FileName, r.RelativePath);
+            var auto = ImportService.ExtractAutoCat(r.Row.FilePath);
+            if (auto.Length == 0) auto = ImportService.ExtractAutoCat(r.RelativePath);
+            if (auto.Length > 0) r.AutomationCategory = auto;
+        }
+    }
+
+    /// <summary>Where the song's file_path will point: the scanned path itself, or the base folder plus the relative path when a base folder is set.</summary>
+    private string BuildFilePath(string fileName, string relOrFull)
+    {
+        var baseF = BaseFolder.Trim();
+        if (baseF.Length == 0) return relOrFull;
+        var sep = baseF.Contains('/') ? '/' : '\\';
+        baseF = baseF.TrimEnd('/', '\\');
+        var rel = Path.IsPathRooted(relOrFull) ? Path.GetFileName(relOrFull) : relOrFull;
+        var parts = rel.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+        var baseLast = baseF.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "";
+        if (parts.Count > 1 && string.Equals(parts[0], baseLast, StringComparison.OrdinalIgnoreCase)) parts.RemoveAt(0);
+        return baseF + sep + string.Join(sep, parts.Count > 0 ? parts : new List<string> { fileName });
+    }
+
+    [RelayCommand]
+    private async Task BrowseFiles()
+    {
+        var files = await Dialogs.PickFilesAsync("Select WAV files", new[] { Dialogs.WavType }, _main.State.Settings.MusicFolder);
+        await AddFiles(files.Select(f => (f, Path.GetFileName(f))).ToList());
+    }
+
+    [RelayCommand]
+    private async Task BrowseFolder()
+    {
+        var folder = await Dialogs.PickFolderAsync("Select folder of WAV files", _main.State.Settings.MusicFolder);
+        if (folder is null) return;
+        await AddFolder(folder);
+    }
+
+    public async Task AddFolder(string folder)
+    {
+        var root = Path.GetFileName(folder.TrimEnd('/', '\\'));
+        List<string> files;
+        try { files = await Task.Run(() => Directory.EnumerateFiles(folder, "*.wav", SearchOption.AllDirectories).Where(f => f.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)).ToList()); }
+        catch (Exception e) { Error = e.Message; return; }
+        await AddFiles(files.Select(f => (f, root + "/" + Path.GetRelativePath(folder, f).Replace('\\', '/'))).ToList());
+    }
+
+    public async Task AddDropped(IEnumerable<string> paths)
+    {
+        var list = new List<(string, string)>();
+        foreach (var p in paths)
+        {
+            if (Directory.Exists(p)) { await AddFolder(p); continue; }
+            if (p.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) list.Add((p, Path.GetFileName(p)));
+        }
+        if (list.Count > 0) await AddFiles(list);
+    }
+
+    private async Task AddFiles(List<(string Path, string Rel)> files)
+    {
+        files = files.Where(f => f.Path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (files.Count == 0) return;
+        _scanning++; IsScanning = true; ScanTotal += files.Count;
+        try
+        {
+            foreach (var chunk in files.Chunk(20))
+            {
+                var scanned = await Task.Run(() => chunk.Select(f => (f, Row: _main.State.Import.Scan(f.Path))).ToList());
+                foreach (var (f, row) in scanned)
+                {
+                    row.FilePath = BuildFilePath(Path.GetFileName(f.Path), BaseFolder.Trim().Length > 0 ? f.Rel : f.Path);
+                    if (row.AutomationCategory.Length == 0)
+                    {
+                        var auto = ImportService.ExtractAutoCat(f.Rel);
+                        if (auto.Length == 0) auto = ImportService.ExtractAutoCat(f.Path);
+                        if (auto.Length > 0) row.AutomationCategory = auto;
+                    }
+                    var ir = new ImportRow(this, row, f.Rel);
+                    ir.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ImportRow.Selected)) RowsChanged(); };
+                    Rows.Add(ir);
+                }
+                ScanDone += chunk.Length;
+                RowsChanged();
+            }
+        }
+        finally
+        {
+            if (--_scanning == 0) { IsScanning = false; ScanDone = 0; ScanTotal = 0; }
+        }
+    }
+
+    // ── Toolbar ───────────────────────────────────────────────────────────────
+
+    [RelayCommand] private void SelectAll(bool on) { foreach (var r in Rows) r.Selected = on; RowsChanged(); }
+
+    [RelayCommand]
+    private void ApplyBulk()
+    {
+        if (BulkCategory?.Id is not string cid || cid == "__new__") return;
+        var choice = CategoryChoices.FirstOrDefault(c => c.Id == cid);
+        foreach (var r in Rows.Where(r => r.Selected)) r.Category = choice;
+        BulkCategory = BulkChoices[0];
+    }
+
+    [RelayCommand] private void CancelNewCategory() { ShowNewCategory = false; NewCatName = ""; NewCatCode = ""; NewCatColor = "#888888"; }
+
+    [RelayCommand]
+    private async Task CreateAndApply()
+    {
+        if (!CanCreateCat) return;
+        try
+        {
+            var cat = new Category { Name = NewCatName.Trim(), ShortCode = NewCatCode.Trim().ToUpperInvariant(), Color = NewCatColor };
+            await Task.Run(() => _main.State.Library.CreateCategory(_main.Tenant, cat));
+            await OnActivatedAsync();
+            var choice = CategoryChoices.FirstOrDefault(c => c.Id == cat.Id);
+            foreach (var r in Rows.Where(r => r.Selected)) r.Category = choice;
+            CancelNewCategory();
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("Failed to create category: " + e.Message); }
+    }
+
+    [RelayCommand]
+    private async Task DeleteSelected()
+    {
+        var n = SelectedCount; if (n == 0) return;
+        if (!await Dialogs.ConfirmAsync($"Remove {n} selected song{(n == 1 ? "" : "s")} from the list?", "Remove from list", "Remove")) return;
+        foreach (var r in Rows.Where(r => r.Selected).ToList()) Rows.Remove(r);
+        RowsChanged();
+    }
+
+    [RelayCommand]
+    private async Task RemoveRow(ImportRow r)
+    {
+        if (!await Dialogs.ConfirmAsync($"Remove \"{(r.Row.Title.Length > 0 ? r.Row.Title : r.FileName)}\" from the list?", "Remove from list", "Remove")) return;
+        Rows.Remove(r); RowsChanged();
+    }
+
+    [RelayCommand]
+    private void Clear() { Rows.Clear(); Results.Clear(); HasResults = false; RowsChanged(); }
+
+    public async Task OpenDetails(ImportRow r)
+    {
+        var owner = MainWindow; if (owner is null) return;
+        var win = new ImportDetailsWindow(r, _main);
+        await win.ShowDialog(owner);
+        r.Refresh();
+    }
+
+    // ── Import ────────────────────────────────────────────────────────────────
+
+    [RelayCommand]
+    private async Task Import()
+    {
+        if (!CanImport) return;
+        Importing = true; Error = null;
+        var rows = Rows.ToList();
+        try
+        {
+            var t = _main.Tenant;
+            var results = await Task.Run(() => _main.State.Import.Confirm(t, rows.Select(r => r.Row)));
+            Results.Clear();
+            var okIds = new List<(string Id, string Path, string Title)>();
+            for (int i = 0; i < results.Count && i < rows.Count; i++)
+            {
+                var res = results[i];
+                var ok = res.SongId is not null && res.Error is null;
+                Results.Add(new ImportResultRow(res.FileName, ok ? "✓ Imported" : "✗ " + res.Error, ok, res.ArtistCreated ? "+ artist created" : ""));
+                if (ok) { Rows.Remove(rows[i]); if (rows[i].Row.FilePath.Length > 0) okIds.Add((res.SongId!, rows[i].Row.FilePath, rows[i].Row.Title)); }
+            }
+            HasResults = true; RowsChanged();
+            _importedIds = okIds.Select(x => x.Id).ToList();
+            ImportedWithFiles = okIds.Count; IntroStatus = "idle"; IntroResult = ""; _introJob = null;
+            if (okIds.Count > 0 && _main.State.ActiveBpmJob?.IsRunning != true)
+            {
+                var job = new BpmJob(_main.State.Db, t, okIds.Select(x => (x.Id, Core.Scanner.AudioPaths.ResolveAudioFile(x.Path, _main.State.Settings.MusicFolder) ?? x.Path)).ToList(), false, "");
+                _main.State.ActiveBpmJob = job;
+                _ = job.Run();
+            }
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("Import failed: " + e.Message); }
+        finally { Importing = false; }
+    }
+
+    // ── Post-import intro detection ───────────────────────────────────────────
+
+    [RelayCommand]
+    private async Task DetectIntros()
+    {
+        if (_importedIds.Count == 0) return;
+        try
+        {
+            var t = _main.Tenant;
+            var songs = await Task.Run(() => _main.State.Library.ListSongs(t));
+            var work = songs.Where(s => _importedIds.Contains(s.Id) && s.FilePath.Length > 0).Select(s => (s.Id, s.Title, s.FilePath)).ToList();
+            if (work.Count == 0) throw new DomainException("No songs found matching the given filters.");
+            if (IntroJob.Busy) throw new DomainException("The intro detector is busy. Try again in a few minutes.");
+            var model = IntroModel.Split(' ')[0];
+            // Library only; CART timers are written from the Detect Intros page after review
+            var job = new IntroJob(_main.State.Intros, work, model, writeCart: false, _main.State.Settings.MusicFolder);
+            _introJob = job; _main.State.ActiveIntroJob = job;
+            IntroTotal = job.Total; IntroDone = 0; IntroStatus = "running";
+            job.Changed += () => OnUi(() => OnIntroChanged(job));
+            _ = job.Run();
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("Failed to start intro detection: " + e.Message); }
+    }
+
+    private void OnIntroChanged(IntroJob job)
+    {
+        if (job != _introJob) return;
+        IntroDone = job.Completed;
+        if (job.IsRunning) return;
+        IntroStatus = job.Status;
+        if (job.Status == "done")
+        {
+            List<IntroJob.ItemResult> ok; lock (job.Results) ok = job.Results.Where(r => r.Status == "ok" && r.IntroMs is int).ToList();
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    var res = _main.State.AiApply.ApplyIntros(_main.Tenant, ok.Select(r => new AiApplyService.IntroEntry(r.SongId, r.IntroMs!.Value)).ToList(), job.WriteCart, _main.State.Settings.MusicFolder);
+                    OnUi(() => IntroResult = $"✓ {ok.Count} intros detected, {res.Applied} saved to the library (use Detect Intros to write CART timers)" + (res.Errors.Count > 0 ? $", {res.Errors.Count} error(s)" : ""));
+                }
+                catch (Exception e) { OnUi(() => IntroResult = $"✓ {ok.Count} intros detected — apply failed: {e.Message}"); }
+            });
+        }
+        else IntroResult = job.Status + (job.Error is not null ? $": {job.Error}" : "");
+    }
+
+    [RelayCommand] private void CancelIntros() { _introJob?.Cancel(); IntroStatus = "cancelled"; IntroResult = "cancelled"; }
+}

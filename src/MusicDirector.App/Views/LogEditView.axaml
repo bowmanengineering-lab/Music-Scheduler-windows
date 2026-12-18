@@ -1,0 +1,283 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             xmlns:ctl="using:MusicDirector.App.Controls"
+             xmlns:c="using:MusicDirector.App.Converters"
+             x:Class="MusicDirector.App.Views.LogEditView"
+             x:DataType="vm:LogEditViewModel">
+  <UserControl.Resources>
+    <c:HexBrushConverter x:Key="HexBrush" />
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="Button.tab">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="12,6" />
+    </Style>
+    <Style Selector="Button.tab.active">
+      <Setter Property="Foreground" Value="{DynamicResource MdAccent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MdAccent}" />
+    </Style>
+    <Style Selector="Border.cand">
+      <Setter Property="BorderThickness" Value="3,0,0,0" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="Margin" Value="0,0,0,4" />
+      <Setter Property="Background" Value="{DynamicResource MdSurface2}" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.cand:pointerover">
+      <Setter Property="Background" Value="{DynamicResource MdSurface3}" />
+    </Style>
+    <Style Selector="Border.cand.selected">
+      <Setter Property="Background" Value="{DynamicResource MdAccentLight}" />
+    </Style>
+    <Style Selector="Border.logrow">
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MdBorder}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="Border.logrow:pointerover">
+      <Setter Property="Background" Value="{DynamicResource MdSurface2}" />
+    </Style>
+    <Style Selector="DataGridRow.highlight">
+      <Setter Property="Background" Value="#33e0a43c" />
+    </Style>
+    <Style Selector="DataGridRow.selectedentry">
+      <Setter Property="Background" Value="{DynamicResource MdAccentLight}" />
+    </Style>
+  </UserControl.Styles>
+  <DockPanel>
+    <!-- Log list -->
+    <StackPanel DockPanel.Dock="Top" Spacing="10" IsVisible="{Binding !HasLog}">
+      <TextBlock Classes="h1" Text="Edit Log" />
+      <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <TextBlock Classes="muted" Text="Loading log…" IsVisible="{Binding LoadingLog}" />
+      <Border Classes="card" Padding="0">
+        <StackPanel>
+          <TextBlock Classes="muted" Text="No scheduled logs from today onward." IsVisible="{Binding !HasLogs}" Margin="16" />
+          <ItemsControl ItemsSource="{Binding Logs}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:LogRow">
+                <Border Classes="logrow" DoubleTapped="OnLogRowTapped">
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                      <Button Classes="xs" Content="Open" Command="{Binding $parent[UserControl].DataContext.OpenRowCommand}" CommandParameter="{Binding}" />
+                      <Button Classes="xs" Content="Print/Send" Command="{Binding $parent[UserControl].DataContext.PrintSendRowCommand}" CommandParameter="{Binding}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                      <TextBlock Text="{Binding Date}" FontWeight="SemiBold" Width="90" />
+                      <TextBlock Text="{Binding Station}" Classes="muted" VerticalAlignment="Center" Width="180" />
+                      <TextBlock Text="{Binding Log.ScheduleDate, StringFormat='{}{0:ddd}'}" Classes="muted" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+
+    <!-- Editor -->
+    <DockPanel IsVisible="{Binding HasLog}">
+      <Border DockPanel.Dock="Top" Classes="card" Padding="12,8" Margin="0,0,0,8">
+        <StackPanel Spacing="6">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+              <Button Background="#33e05c5c" Padding="8,2" IsVisible="{Binding HasUnscheduled}" Command="{Binding ToggleUnscheduledCommand}" ToolTip.Tip="Click to view unscheduled report">
+                <TextBlock Classes="danger" FontWeight="Bold" Text="{Binding UnscheduledBadge}" />
+              </Button>
+              <Button Classes="xs" Content="◀" IsVisible="{Binding HasUnscheduled}" Command="{Binding PrevUnscheduledCommand}" />
+              <Button Classes="xs" Content="▶" IsVisible="{Binding HasUnscheduled}" Command="{Binding NextUnscheduledCommand}" />
+              <Button Classes="sm primary" Content="Print / Send" Command="{Binding PrintSendLogCommand}" />
+              <Button Classes="sm" Content="✕" Command="{Binding CloseLogCommand}" ToolTip.Tip="Close" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <TextBlock Text="{Binding LogDate}" FontWeight="Bold" FontSize="15" />
+              <Border Background="{DynamicResource MdSurface3}" CornerRadius="10" Padding="8,1"><TextBlock Text="{Binding LogStation}" Classes="muted" /></Border>
+            </StackPanel>
+          </DockPanel>
+          <Border Classes="banner-error" IsVisible="{Binding SendWarning, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="danger" Text="{Binding SendWarning}" /></Border>
+          <Border Classes="banner-error" IsVisible="{Binding ReorderError, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <DockPanel><Button DockPanel.Dock="Right" Classes="xs" Content="Dismiss" Command="{Binding DismissReorderErrorCommand}" /><TextBlock Classes="danger" Text="{Binding ReorderError}" TextWrapping="Wrap" /></DockPanel>
+          </Border>
+          <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        </StackPanel>
+      </Border>
+
+      <!-- Unscheduled report -->
+      <Border DockPanel.Dock="Top" Classes="card" IsVisible="{Binding ShowUnscheduled}" Margin="0,0,0,8" Background="{DynamicResource MdSurface2}">
+        <StackPanel Spacing="6">
+          <DockPanel><Button DockPanel.Dock="Right" Classes="xs" Content="✕" Command="{Binding ToggleUnscheduledCommand}" /><TextBlock Classes="h2" Text="{Binding UnscheduledHeading}" /></DockPanel>
+          <ItemsControl ItemsSource="{Binding UnscheduledRows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:EntryRow">
+                <Button Background="Transparent" Padding="6,2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding $parent[UserControl].DataContext.GoToUnscheduledCommand}" CommandParameter="{Binding}">
+                  <Grid ColumnDefinitions="80,60,*">
+                    <TextBlock Grid.Column="0" Text="{Binding DisplayTime}" Classes="mono" />
+                    <Border Grid.Column="1" Classes="badge" Background="{Binding CatColor, Converter={StaticResource HexBrush}}" HorizontalAlignment="Left"><TextBlock Text="{Binding CatCode}" /></Border>
+                    <TextBlock Grid.Column="2" Text="{Binding UnscheduledReason}" Classes="danger" TextWrapping="Wrap" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Content="Close" Command="{Binding ToggleUnscheduledCommand}" HorizontalAlignment="Right" />
+        </StackPanel>
+      </Border>
+
+      <Grid ColumnDefinitions="*,12,320">
+        <Border Grid.Column="0" Classes="card" Padding="0">
+          <DataGrid x:Name="Grid" ItemsSource="{Binding Entries}" AutoGenerateColumns="False" CanUserSortColumns="False" SelectionMode="Single" MinHeight="400" MaxHeight="820">
+            <DataGrid.Styles>
+              <Style Selector="DataGridRow">
+                <Setter Property="Opacity" Value="{Binding Opacity}" />
+              </Style>
+            </DataGrid.Styles>
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="TIME" Binding="{Binding DisplayTime}" Width="98" FontFamily="Consolas" Foreground="{DynamicResource MdTextMuted}" />
+              <DataGridTemplateColumn Header="CAT" Width="66">
+                <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                  <Border Classes="badge" Background="{Binding CatColor, Converter={StaticResource HexBrush}}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0"><TextBlock Text="{Binding CatCode}" /></Border>
+                </DataTemplate></DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTemplateColumn Header="TITLE" Width="3*">
+                <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                  <TextBlock Text="{Binding Title}" Foreground="{Binding TitleColor, Converter={StaticResource HexBrush}}" FontWeight="{Binding IsUnscheduled, Converter={x:Static c:BoolConverters.Bold}}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="6,0" />
+                </DataTemplate></DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="ARTIST" Binding="{Binding Artist}" Width="2*" Foreground="{DynamicResource MdTextMuted}" />
+              <DataGridTextColumn Header="DUR" Binding="{Binding Dur}" Width="66" FontFamily="Consolas" />
+              <DataGridTextColumn Header="SCORE" Binding="{Binding Score}" Width="74" />
+              <DataGridTemplateColumn Header="" Width="110">
+                <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                  <ItemsControl ItemsSource="{Binding Flags}" VerticalAlignment="Center" Margin="4,0">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="3" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:FlagChip">
+                      <Border CornerRadius="3" Padding="4,0" Background="{Binding Color, Converter={StaticResource HexBrush}, ConverterParameter=0.2}" ToolTip.Tip="{Binding Tip}">
+                        <TextBlock Text="{Binding Text}" FontSize="11" FontWeight="Bold" Foreground="{Binding Color, Converter={StaticResource HexBrush}}" />
+                      </Border>
+                    </DataTemplate></ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </DataTemplate></DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTemplateColumn Header="" Width="250">
+                <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="3" Margin="4,0" VerticalAlignment="Center">
+                    <Button Classes="xs primary" Content="Pick" IsVisible="{Binding ShowPick}" Command="{Binding $parent[DataGrid].DataContext.PickCommand}" CommandParameter="{Binding}" />
+                    <Button Classes="xs" Content="Replace" IsVisible="{Binding ShowReplace}" Command="{Binding $parent[DataGrid].DataContext.PickCommand}" CommandParameter="{Binding}" />
+                    <Button Classes="xs danger" Content="Clear" IsVisible="{Binding ShowReplace}" Command="{Binding $parent[DataGrid].DataContext.UnscheduleCommand}" CommandParameter="{Binding}" />
+                    <Button Classes="xs" Content="📅" ToolTip.Tip="Schedule map" IsVisible="{Binding HasSong}" Command="{Binding $parent[DataGrid].DataContext.ShowEntryBubbleCommand}" CommandParameter="{Binding}" />
+                    <Button Classes="xs" Content="▲" ToolTip.Tip="Move up (within the hour)" IsEnabled="{Binding CanMoveUp}" Command="{Binding $parent[DataGrid].DataContext.MoveUpCommand}" CommandParameter="{Binding}" />
+                    <Button Classes="xs" Content="▼" ToolTip.Tip="Move down (within the hour)" IsEnabled="{Binding CanMoveDown}" Command="{Binding $parent[DataGrid].DataContext.MoveDownCommand}" CommandParameter="{Binding}" />
+                    <Button Classes="xs" Content="{Binding MixPlaying, Converter={x:Static c:BoolConverters.PlayStop}}" ToolTip.Tip="Preview transition" IsVisible="{Binding HasMixNext}" Command="{Binding $parent[DataGrid].DataContext.MixPreviewCommand}" CommandParameter="{Binding}" />
+                  </StackPanel>
+                </DataTemplate></DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+            </DataGrid.Columns>
+          </DataGrid>
+        </Border>
+
+        <!-- Fill panel -->
+        <Border Grid.Column="2" Classes="card" Padding="0" VerticalAlignment="Stretch">
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="8,0,8,0">
+              <Button DockPanel.Dock="Right" Classes="xs" Content="✕" Command="{Binding ClearSelectionCommand}" IsVisible="{Binding HasSelectedEntry}" VerticalAlignment="Center" />
+              <StackPanel Orientation="Horizontal">
+                <Button Classes="tab" Classes.active="{Binding !LibraryTab}" Content="Candidates" Command="{Binding ShowCandidatesTabCommand}" />
+                <Button Classes="tab" Classes.active="{Binding LibraryTab}" Content="Library" Command="{Binding ShowLibraryTabCommand}" />
+              </StackPanel>
+            </DockPanel>
+            <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,1,0,0" />
+            <!-- bubble map -->
+            <Border DockPanel.Dock="Bottom" Padding="10" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,1,0,0" IsVisible="{Binding ShowBubble}">
+              <StackPanel Spacing="4">
+                <DockPanel><Button DockPanel.Dock="Right" Classes="xs" Content="✕" Command="{Binding HideBubbleCommand}" /><TextBlock Text="{Binding BubbleTitle}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" /></DockPanel>
+                <ctl:BubbleMapControl Plays="{Binding BubblePlays}" />
+                <Button Classes="sm primary" Content="Assign this song" Command="{Binding AssignSelectedCandidateCommand}" IsVisible="{Binding HasCandidateSelected}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+              </StackPanel>
+            </Border>
+            <ScrollViewer Padding="10">
+              <StackPanel Spacing="6">
+                <!-- Candidates tab -->
+                <StackPanel IsVisible="{Binding !LibraryTab}" Spacing="6">
+                  <TextBlock Classes="label" Text="{Binding CandidatesHeading}" />
+                  <TextBlock Classes="muted" Text="Click Pick on an empty slot." IsVisible="{Binding !HasSelectedEntry}" />
+                  <TextBlock Classes="muted" Text="Loading…" IsVisible="{Binding LoadingCandidates}" />
+                  <TextBlock Classes="muted" Text="Click a candidate to see its schedule; double-click to assign." IsVisible="{Binding Candidates.Count}" />
+                  <ItemsControl ItemsSource="{Binding Candidates}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:CandidateRow">
+                        <Border Classes="cand" Classes.selected="{Binding Selected}" BorderBrush="{Binding BorderColor, Converter={StaticResource HexBrush}}" PointerPressed="OnCandidatePressed" DoubleTapped="OnCandidateTapped" ToolTip.Tip="{Binding ViolationText}">
+                          <StackPanel>
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                              <TextBlock Text="{Binding Artist}" Classes="muted" MaxWidth="120" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding Dur}" Classes="mono" />
+                              <TextBlock Text="{Binding Score}" Classes="muted" />
+                              <TextBlock Text="{Binding Warn}" Classes="danger" FontWeight="Bold" />
+                            </StackPanel>
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <StackPanel IsVisible="{Binding NoCandidates}" Spacing="6">
+                    <TextBlock Classes="muted" Text="No candidates found." />
+                    <TextBlock Classes="label" Text="Pick from category:" />
+                    <ComboBox ItemsSource="{Binding MusicCategories}" SelectedItem="{Binding FallbackCategory}" HorizontalAlignment="Stretch">
+                      <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Classes="muted" Text="Loading…" IsVisible="{Binding LoadingFallback}" />
+                    <ItemsControl ItemsSource="{Binding FallbackSongs}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:LibSongRow">
+                          <Border Classes="cand" BorderBrush="#e05c5c" DoubleTapped="OnLibraryTapped">
+                            <StackPanel>
+                              <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                              <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="{Binding Artist}" Classes="muted" /><TextBlock Text="{Binding Dur}" Classes="mono" /></StackPanel>
+                            </StackPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </StackPanel>
+                <!-- Library tab -->
+                <StackPanel IsVisible="{Binding LibraryTab}" Spacing="6">
+                  <TextBox Text="{Binding LibrarySearch}" Watermark="Search title or artist…" />
+                  <ComboBox ItemsSource="{Binding LibraryCategories}" SelectedItem="{Binding LibraryCategory}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <TextBlock Classes="muted" Text="Click Pick on a slot, then double-click a song to assign it." IsVisible="{Binding !HasSelectedEntry}" TextWrapping="Wrap" />
+                  <TextBlock Classes="muted" Text="Loading…" IsVisible="{Binding LibraryLoading}" />
+                  <TextBlock Classes="warning" Text="{Binding LibraryCapText}" IsVisible="{Binding LibraryCapped}" TextWrapping="Wrap" />
+                  <ItemsControl ItemsSource="{Binding LibrarySongs}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:LibSongRow">
+                        <Border Classes="cand" BorderBrush="#3dbf7d" DoubleTapped="OnLibraryTapped">
+                          <DockPanel>
+                            <Border DockPanel.Dock="Right" Classes="badge" Background="{Binding CatColor, Converter={StaticResource HexBrush}}" VerticalAlignment="Center" IsVisible="{Binding $parent[UserControl].DataContext.ShowLibraryCat}"><TextBlock Text="{Binding CatCode}" /></Border>
+                            <StackPanel>
+                              <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                              <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="{Binding Artist}" Classes="muted" MaxWidth="150" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Dur}" Classes="mono" /></StackPanel>
+                            </StackPanel>
+                          </DockPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Classes="muted" Text="No songs found." IsVisible="{Binding !LibrarySongs.Count}" />
+                </StackPanel>
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
+        </Border>
+      </Grid>
+    </DockPanel>
+  </DockPanel>
+</UserControl>

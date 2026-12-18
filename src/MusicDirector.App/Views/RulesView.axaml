@@ -1,0 +1,40 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             xmlns:v="using:MusicDirector.App.Views"
+             x:Class="MusicDirector.App.Views.RulesView"
+             x:DataType="vm:RulesViewModel">
+  <StackPanel Spacing="12">
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+        <ComboBox ItemsSource="{Binding Clocks}" SelectedItem="{Binding CopyTarget}" Width="200">
+          <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+        <Button Content="{Binding CopyLabel}" Command="{Binding CopyCommand}" IsEnabled="{Binding CanCopy}" />
+        <Button Classes="primary" Content="{Binding SaveLabel}" Command="{Binding SaveCommand}" IsEnabled="{Binding !Saving}" />
+      </StackPanel>
+      <StackPanel>
+        <TextBlock Classes="h1" Text="Scheduling Rules" />
+        <TextBlock Classes="muted" Text="Station defaults — clocks can override per-clock" />
+      </StackPanel>
+    </DockPanel>
+    <Border Classes="banner-success" IsVisible="{Binding Notice, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="success" Text="{Binding Notice}" /></Border>
+    <Border Classes="banner-error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="danger" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+    <Border Classes="card">
+      <StackPanel Spacing="10">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Classes="sm" Content="+ Add Rule" Command="{Binding Editor.OpenAddCommand}" />
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Classes="h2" Text="Scheduling Rules" />
+              <TextBlock Classes="warning" Text="● unsaved" IsVisible="{Binding Dirty}" VerticalAlignment="Center" />
+            </StackPanel>
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Use ▲▼ to set break priority — top = broken first. Hard rules are never violated (position left Unscheduled). Soft rules are progressively relaxed." />
+          </StackPanel>
+        </DockPanel>
+        <v:RuleListView DataContext="{Binding Editor}" />
+        <TextBlock Classes="muted" Text="No rules defined — click + Add Rule to get started." IsVisible="{Binding Editor.IsEmpty}" />
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

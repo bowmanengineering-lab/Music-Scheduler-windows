@@ -1,0 +1,524 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace MusicDirector.Core.Export;
+
+public sealed class ExportException : Exception
+{
+    public ExportException(string message) : base(message) { }
+}
+
+/// <summary>One log line as the export engines see it (the web app's enrich_entry dict).</summary>
+public sealed class ExportEntry
+{
+    public string ScheduledTime { get; set; } = "";   // "HH:MM:SS" or ""
+    public string CutId { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Artist { get; set; } = "";
+    public int DurationSec { get; set; }
+    public string CategoryCode { get; set; } = "";
+    public string CategoryName { get; set; } = "";
+    public int? Bpm { get; set; }
+    public string Key { get; set; } = "";
+    public string FilePath { get; set; } = "";
+    public int Position { get; set; }
+
+    public string Field(string key) => key switch
+    {
+        "scheduled_time" => ExportEngines.FmtTime(ScheduledTime, "HH:MM:SS"),
+        "cut_id" => CutId,
+        "title" => Title,
+        "artist" => Artist,
+        "duration_sec" => ExportEngines.FmtDuration(DurationSec, "seconds"),
+        "duration_mmss" => ExportEngines.FmtDuration(DurationSec, "MM:SS"),
+        "category_code" => CategoryCode,
+        "category_name" => CategoryName,
+        "bpm" => Bpm is > 0 ? Bpm.Value.ToString(CultureInfo.InvariantCulture) : "",
+        "key" => Key,
+        "file_path" => FilePath,
+        "position" => Position.ToString(CultureInfo.InvariantCulture),
+        _ => "",
+    };
+}
+
+public sealed record FormatInfo(string Key, string Label, string Extension, string MediaType, string Description, string Encoding = "utf-8");
+
+/// <summary>Python csv.writer-compatible quoting (QUOTE_MINIMAL, CRLF line endings).</summary>
+public static class Csv
+{
+    public static string Row(IEnumerable<string> fields, char delimiter = ',')
+    {
+        var sb = new StringBuilder();
+        bool first = true;
+        foreach (var f in fields)
+        {
+            if (!first) sb.Append(delimiter);
+            first = false;
+            var s = f ?? "";
+            bool quote = false;
+            if (s.IndexOf(delimiter) >= 0 || s.Contains('"') || s.Contains('\r') || s.Contains('\n')) quote = true;
+            if (quote) sb.Append('"').Append(s.Replace("\"", "\"\"")).Append('"');
+            else sb.Append(s);
+        }
+        return sb.ToString();
+    }
+}
+
+public static class ExportEngines
+{
+    public static readonly IReadOnlyDictionary<string, FormatInfo> FormatTypes = new Dictionary<string, FormatInfo>
+    {
+        ["csv"] = new("csv", "Generic CSV", "csv", "text/csv", "Comma-separated values. Compatible with any system that accepts CSV import."),
+        ["m3u"] = new("m3u", "M3U Playlist", "m3u", "audio/x-mpegurl", "Extended M3U playlist. Compatible with AzuraCast, SAM Broadcaster, Liquidsoap, and most streaming automation."),
+        ["playit"] = new("playit", "PlayIt Live", "pipl", "text/plain", "PlayIt Playout Log Format 2.0. Tab-delimited, hour-grouped. Import via PlayIt Live > Merge Music Log."),
+        ["faai"] = new("faai", "FAAI", "pipl", "text/plain", "FAAI format (PlayIt Playout Log Format 2.0). Identical to PlayIt Live export."),
+        ["scott"] = new("scott", "Scott Studios / NexGen", "dbs", "text/plain", "Scott Studios SS32 / NexGen automation log. Uses Cut ID as cart number."),
+        ["nexgen"] = new("nexgen", "Prophet NexGen", "log", "text/plain", "Prophet Systems NexGen music log. INI-style header with CSV entries."),
+        ["wideorbit"] = new("wideorbit", "WideOrbit Automation (WOA)", "csv", "text/csv", "WideOrbit Automation direct import CSV."),
+        ["natural_log"] = new("natural_log", "Natural Log (NL)", "nlx", "text/plain", "Natural Log fixed-width format, written as Windows-1252 (cp1252) text.", "cp1252"),
+        ["enco"] = new("enco", "Enco DAD", "log", "text/plain", "Enco Digital Audio Delivery music log import."),
+        ["simian"] = new("simian", "BSI Simian", "log", "text/plain", "BSI Simian automation log import."),
+        ["custom"] = new("custom", "Custom Delimited", "txt", "text/plain", "Fully configurable delimited file. Choose fields, delimiter, and labels in Settings."),
+        ["print_html"] = new("print_html", "Printed Log (HTML)", "html", "text/html", "Human-readable log formatted for printing. Open in any browser and print."),
+    };
+
+    public static readonly IReadOnlyDictionary<string, string> CustomFields = new Dictionary<string, string>
+    {
+        ["scheduled_time"] = "Scheduled Time",
+        ["cut_id"] = "Cut ID",
+        ["title"] = "Title",
+        ["artist"] = "Artist",
+        ["duration_sec"] = "Duration (seconds)",
+        ["duration_mmss"] = "Duration (MM:SS)",
+        ["category_code"] = "Category Code",
+        ["category_name"] = "Category Name",
+        ["bpm"] = "BPM",
+        ["key"] = "Musical Key",
+        ["file_path"] = "File Path",
+    };
+
+    public sealed record FieldSpec(string Field, string Label, string Width = "");
+
+    public static readonly FieldSpec[] DefaultPrintColumns =
+    {
+        new("scheduled_time", "Time", "70px"), new("cut_id", "Cut ID", "60px"), new("title", "Title"),
+        new("artist", "Artist"), new("duration_mmss", "Dur", "50px"), new("category_code", "Cat", "50px"),
+    };
+
+    public static readonly FieldSpec[] DefaultCustomFields =
+    {
+        new("scheduled_time", "Time"), new("cut_id", "Cut ID"), new("title", "Title"),
+        new("artist", "Artist"), new("duration_mmss", "Duration"), new("category_code", "Category"),
+    };
+
+    // ── Formatting helpers ────────────────────────────────────────────────────
+
+    public static string FmtTime(string? t, string fmt = "HH:MM:SS")
+    {
+        if (string.IsNullOrEmpty(t)) return "";
+        var parts = t.Split(':');
+        if (parts.Length < 2) return t;
+        if (!int.TryParse(parts[0], out var h) || !int.TryParse(parts[1], out var m)) return t;
+        int s = parts.Length > 2 && int.TryParse(parts[2].Split('.')[0], out var ss) ? ss : 0;
+        return fmt switch
+        {
+            "HH:MM" => $"{h:00}:{m:00}",
+            "HHMMSS" => $"{h:00}{m:00}{s:00}",
+            "HHMM" => $"{h:00}{m:00}",
+            _ => $"{h:00}:{m:00}:{s:00}",
+        };
+    }
+
+    public static string FmtDuration(int secs, string fmt = "seconds")
+    {
+        if (secs < 0) secs = 0;
+        switch (fmt)
+        {
+            case "MM:SS": return $"{secs / 60}:{secs % 60:00}";
+            case "MMSS":
+                if (secs > 99 * 60 + 59) secs = 99 * 60 + 59;
+                return $"{secs / 60:00}{secs % 60:00}";
+            default: return secs.ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
+    private static readonly Regex ControlRe = new("[\x00-\x1f\x7f-\x9f\u2028\u2029]", RegexOptions.Compiled);
+    private static readonly Regex PlainNumberRe = new(@"^[+-]?\d+(\.\d+)?$", RegexOptions.Compiled);
+
+    /// <summary>Make a value safe for a line-based log format: control characters and the
+    /// delimiter become spaces, so a title can never start a new playout line or shift a column.</summary>
+    public static string Clean(string? value, string? delimiter = null)
+    {
+        var s = ControlRe.Replace(value ?? "", " ");
+        if (!string.IsNullOrEmpty(delimiter)) s = s.Replace(delimiter, " ");
+        return s.Trim();
+    }
+
+    /// <summary>Neutralise spreadsheet formula injection.</summary>
+    public static string CsvSafe(string? value)
+    {
+        var s = value ?? "";
+        if (s.Length > 0 && (s[0] is '=' or '+' or '-' or '@' or '\t' or '\r') && !PlainNumberRe.IsMatch(s)) return "'" + s;
+        return s;
+    }
+
+    private static readonly Encoding Cp1252 = GetCp1252();
+
+    private static Encoding GetCp1252()
+    {
+        try
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            return Encoding.GetEncoding(1252, new EncoderReplacementFallback("?"), new DecoderReplacementFallback("?"));
+        }
+        catch { return Encoding.Latin1; }
+    }
+
+    public static Encoding EncodingFor(string fmt) =>
+        FormatTypes.TryGetValue(fmt, out var f) && f.Encoding == "cp1252" ? Cp1252 : new UTF8Encoding(false);
+
+    public static string ToCp1252(string value) => Cp1252.GetString(Cp1252.GetBytes(value));
+
+    public static string SafeFilenamePart(string? value, string fallback = "station")
+    {
+        var s = Regex.Replace(value ?? "", "[^A-Za-z0-9_-]", "_").Trim('_');
+        if (s.Length > 80) s = s[..80];
+        return s.Length == 0 ? fallback : s;
+    }
+
+    private static Dictionary<int, List<ExportEntry>> ByHour(IEnumerable<ExportEntry> entries)
+    {
+        var d = new Dictionary<int, List<ExportEntry>>();
+        foreach (var e in entries)
+        {
+            var raw = e.ScheduledTime ?? "";
+            int h = -1;
+            if (raw.Length > 0 && int.TryParse(raw.Split(':')[0], out var hh)) h = hh;
+            if (h is < 0 or > 23) continue;   // untimed entries would air at midnight; skip them
+            if (!d.TryGetValue(h, out var list)) d[h] = list = new List<ExportEntry>();
+            list.Add(e);
+        }
+        return d;
+    }
+
+    private static string Join(IEnumerable<string> lines) => string.Join("\r\n", lines) + "\r\n";
+
+    // ── Engines ───────────────────────────────────────────────────────────────
+
+    public static string EngineCsv(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station)
+    {
+        var sb = new StringBuilder();
+        sb.Append(Csv.Row(new[] { "Time", "Cut ID", "Title", "Artist", "Duration", "Category", "BPM", "Key", "File Path" })).Append("\r\n");
+        foreach (var e in entries)
+        {
+            sb.Append(Csv.Row(new[]
+            {
+                FmtTime(e.ScheduledTime), e.CutId, e.Title, e.Artist, FmtDuration(e.DurationSec, "MM:SS"), e.CategoryCode,
+                e.Bpm is > 0 ? e.Bpm.Value.ToString(CultureInfo.InvariantCulture) : "", e.Key, e.FilePath,
+            }.Select(CsvSafe))).Append("\r\n");
+        }
+        return sb.ToString();
+    }
+
+    public static string EngineM3u(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station)
+    {
+        var lines = new List<string> { "#EXTM3U", $"# Music Director schedule — {Clean(station)} — {Clean(logDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))}", "" };
+        foreach (var e in entries)
+        {
+            int secs = e.DurationSec > 0 ? e.DurationSec : -1;
+            var artist = Clean(e.Artist);
+            var title = Clean(e.Title);
+            var label = artist.Length > 0 ? $"{artist} - {title}" : title;
+            var scheduled = FmtTime(e.ScheduledTime);
+            var ext = $"#EXTINF:{secs},{label}";
+            if (scheduled.Length > 0) ext += $"\n# Scheduled: {scheduled}";
+            var cat = Clean(e.CategoryCode);
+            if (cat.Length > 0) ext += $"\n# Category: {cat}";
+            var path = Clean(e.FilePath);
+            if (path.Length > 0) { lines.Add(ext); lines.Add(path); }
+        }
+        return string.Join("\n", lines) + "\n";
+    }
+
+    public static string EnginePlayIt(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station)
+    {
+        const string Tab = "\t";
+        var lines = new List<string>
+        {
+            "-- PlayIt Playout Log Format 2.0 --", "-- Delimiter=TAB --",
+            $"# Station: {Clean(station)}  |  Date: {Clean(logDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))}",
+            "# Generated by Music Director (FAAI)",
+        };
+        var byHour = ByHour(entries);
+        foreach (var hour in byHour.Keys.OrderBy(h => h))
+        {
+            lines.Add("-- Hour --");
+            foreach (var e in byHour[hour])
+            {
+                var t = FmtTime(e.ScheduledTime);
+                var cart = Clean(e.CutId, Tab);
+                var recon = Clean(e.Position.ToString(CultureInfo.InvariantCulture), Tab);
+                var artist = Clean(e.Artist);
+                var title = Clean(e.Title);
+                var label = artist.Length > 0 && title.Length > 0 ? $"{artist} — {title}" : (artist.Length > 0 ? artist : title);
+                if (label.Length > 0) lines.Add("# " + label);
+                lines.Add(string.Join(Tab, t, cart, "", recon));
+            }
+        }
+        return Join(lines);
+    }
+
+    public static string EngineScott(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station)
+    {
+        var lines = new List<string>
+        {
+            ";Version=2.0", $";Station={Clean(station)}", $";Date={Clean(logDate.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture))}", ";", ";CART,TITLE,ARTIST,LENGTH,TIME,CATEGORY",
+        };
+        foreach (var e in entries)
+            lines.Add($"{Clean(e.CutId, ",")},{Clean(e.Title, ",")},{Clean(e.Artist, ",")},{FmtDuration(e.DurationSec)},{FmtTime(e.ScheduledTime, "HHMM")},{Clean(e.CategoryCode, ",")}");
+        return Join(lines);
+    }
+
+    public static string EngineNexGen(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station)
+    {
+        var lines = new List<string>
+        {
+            "[LOG]", $"Station={Clean(station)}", $"Date={Clean(logDate.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture))}", $"TotalTracks={entries.Count}", "[MUSIC]",
+        };
+        foreach (var e in entries)
+            lines.Add($"{FmtTime(e.ScheduledTime)},{Clean(e.CutId, ",")},{FmtDuration(e.DurationSec, "MMSS")},{Clean(e.Title, ",")},{Clean(e.Artist, ",")},{Clean(e.CategoryCode, ",")}");
+        return Join(lines);
+    }
+
+    public static string EngineWideOrbit(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station)
+    {
+        var sb = new StringBuilder();
+        sb.Append("[Header]\r\n");
+        sb.Append($"Station={Clean(station)}\r\n");
+        sb.Append($"LogDate={Clean(logDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture))}\r\n");
+        sb.Append("FileType=MusicLog\r\n");
+        sb.Append("[MusicLog]\r\n");
+        sb.Append(Csv.Row(new[] { "TITLE", "ARTIST", "CART", "SECS", "HHMM", "CATEGORY" })).Append("\r\n");
+        foreach (var e in entries)
+        {
+            sb.Append(Csv.Row(new[]
+            {
+                e.Title, e.Artist, e.CutId, FmtDuration(e.DurationSec), FmtTime(e.ScheduledTime, "HHMM"), e.CategoryCode,
+            }.Select(v => CsvSafe(Clean(v))))).Append("\r\n");
+        }
+        return sb.ToString();
+    }
+
+    public const int NlCartWidth = 7;
+
+    public static string EngineNaturalLog(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station)
+    {
+        var tooLong = entries.Select(e => ToCp1252(Clean(e.CutId))).Where(c => c.Length > NlCartWidth).ToList();
+        if (tooLong.Count > 0)
+        {
+            var shown = string.Join(", ", tooLong.Take(5)) + (tooLong.Count > 5 ? $" (+{tooLong.Count - 5} more)" : "");
+            throw new ExportException($"Natural Log cart IDs are limited to {NlCartWidth} characters; {tooLong.Count} cut ID(s) are longer and would air the wrong cart: {shown}");
+        }
+        var lines = new List<string>
+        {
+            ToCp1252(Clean(station)),
+            $"LOG DATE: {logDate.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture)}",
+            "",
+            $"{"TIME",-7} {"CART",-8} {"TITLE",-28} {"ARTIST",-22} {"LEN",-6} CAT",
+            new string('-', 80),
+        };
+        foreach (var e in entries)
+        {
+            var t = FmtTime(e.ScheduledTime, "HH:MM");
+            var cart = ToCp1252(Clean(e.CutId));
+            var title = Trunc(ToCp1252(Clean(e.Title)), 27);
+            var artist = Trunc(ToCp1252(Clean(e.Artist)), 21);
+            var dur = Trunc(FmtDuration(e.DurationSec, "MM:SS"), 6);
+            var cat = Trunc(ToCp1252(Clean(e.CategoryCode)), 5);
+            lines.Add($"{t,-7} {cart,-8} {title,-28} {artist,-22} {dur,-6} {cat}");
+        }
+        return Join(lines);
+    }
+
+    private static string Trunc(string s, int n) => s.Length > n ? s[..n] : s;
+
+    public static string EngineEnco(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station)
+    {
+        var lines = new List<string>
+        {
+            "; Enco DAD Music Log", $"; Station: {Clean(station)}", $"; Date: {Clean(logDate.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture))}", ";", "; TIME,CART,LENGTH,TITLE,ARTIST,CATEGORY",
+        };
+        foreach (var e in entries)
+            lines.Add($"{FmtTime(e.ScheduledTime, "HHMM")},{Clean(e.CutId, ",")},{FmtDuration(e.DurationSec)},{Clean(e.Title, ",")},{Clean(e.Artist, ",")},{Clean(e.CategoryCode, ",")}");
+        return Join(lines);
+    }
+
+    public static string EngineSimian(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station)
+    {
+        var lines = new List<string>
+        {
+            $"; BSI Simian Music Log — {Clean(station)} — {Clean(logDate.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture))}", "TIME,CART,TITLE,ARTIST,LENGTH,CATEGORY",
+        };
+        foreach (var e in entries)
+            lines.Add($"{FmtTime(e.ScheduledTime, "HH:MM")},{Clean(e.CutId, ",")},{Clean(e.Title, ",")},{Clean(e.Artist, ",")},{FmtDuration(e.DurationSec)},{Clean(e.CategoryCode, ",")}");
+        return Join(lines);
+    }
+
+    private static readonly Regex CssWidthRe = new(@"^\d+(px|%|em)?$", RegexOptions.Compiled);
+
+    public static string SafeCssWidth(JsonNode? value)
+    {
+        var s = value is JsonValue v ? (v.TryGetValue<string>(out var str) ? str : v.TryGetValue<int>(out var n) ? n.ToString() : "") : "";
+        s = s.Trim();
+        return CssWidthRe.IsMatch(s) ? s : "";
+    }
+
+    /// <summary>Normalise a stored field list (dicts or bare field names); unknown fields are dropped.</summary>
+    public static List<FieldSpec> NormalizeFieldList(JsonNode? fields, bool keepWidth = false)
+    {
+        var outList = new List<FieldSpec>();
+        if (fields is not JsonArray arr) return outList;
+        foreach (var item in arr)
+        {
+            string? key = null; string? label = null; string width = "";
+            if (item is JsonValue jv && jv.TryGetValue<string>(out var s)) key = s;
+            else if (item is JsonObject o)
+            {
+                key = o["field"]?.GetValue<string>();
+                label = o["label"] is JsonValue lv && lv.TryGetValue<string>(out var ls) ? ls : null;
+                if (keepWidth) width = SafeCssWidth(o["width"]);
+            }
+            if (key is null || !CustomFields.ContainsKey(key)) continue;
+            outList.Add(new FieldSpec(key, string.IsNullOrWhiteSpace(label) ? key : label!, width));
+        }
+        return outList;
+    }
+
+    /// <summary>Python html.escape(quote=True): only the five special characters, non-ASCII left alone.</summary>
+    public static string Esc(string? v) => (v ?? "").Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;").Replace("'", "&#x27;");
+
+    public static string EnginePrintHtml(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station,
+        string header = "", JsonNode? columns = null, bool pageNumbers = true, int entriesPerPage = 0)
+    {
+        var dateStr = logDate.ToString("dddd, MMMM dd, yyyy", CultureInfo.InvariantCulture);
+        var cols = columns is not null ? NormalizeFieldList(columns, keepWidth: true) : new List<FieldSpec>();
+        if (cols.Count == 0) cols = DefaultPrintColumns.ToList();
+        var titleText = Esc(string.IsNullOrEmpty(header) ? $"{station} — Music Log" : header);
+        dateStr = Esc(dateStr);
+        var pageBreakCss = "";
+        List<IReadOnlyList<ExportEntry>> pages;
+        if (entriesPerPage > 0)
+        {
+            pageBreakCss = "\n  .page-break { page-break-after: always; break-after: page; }";
+            pages = entries.Chunk(entriesPerPage).Select(ch => (IReadOnlyList<ExportEntry>)ch.ToList()).ToList();
+        }
+        else pages = new List<IReadOnlyList<ExportEntry>> { entries };
+        var pageNumCss = pageNumbers
+            ? "\n  .page-num { font-size: 9pt; color: #666; text-align: right; margin-bottom: 4px; }\n  @media print { .page-num { margin-bottom: 2px; } }"
+            : "";
+        var th = string.Concat(cols.Select(c => (c.Width.Length > 0 ? $"<th style=\"width:{Esc(c.Width)}\">" : "<th>") + Esc(c.Label) + "</th>"));
+        var body = new StringBuilder();
+        for (int p = 0; p < pages.Count; p++)
+        {
+            var pageLabel = pageNumbers ? $"<div class=\"page-num\">Page {p + 1} of {pages.Count}</div>" : "";
+            var rows = new StringBuilder();
+            int i = 0;
+            foreach (var e in pages[p])
+            {
+                var rowClass = i % 2 == 1 ? " class=\"even\"" : "";
+                rows.Append("<tr").Append(rowClass).Append('>');
+                foreach (var c in cols) rows.Append("<td>").Append(Esc(e.Field(c.Field))).Append("</td>");
+                rows.Append("</tr>\n");
+                i++;
+            }
+            var breakClass = p < pages.Count - 1 && entriesPerPage > 0 ? " class=\"page-break\"" : "";
+            body.Append($"\n{pageLabel}\n<table{breakClass}>\n<thead><tr>{th}</tr></thead>\n<tbody>{rows}</tbody>\n</table>");
+        }
+        var sb = new StringBuilder();
+        sb.Append("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n");
+        sb.Append($"<title>{titleText} — {dateStr}</title>\n<style>\n");
+        sb.Append("  body { font-family: Arial, sans-serif; font-size: 11pt; margin: 18mm; color: #000; }\n");
+        sb.Append("  h1 { font-size: 13pt; margin: 0 0 1px; }\n");
+        sb.Append("  .subtitle { font-size: 10pt; color: #555; margin-bottom: 12px; }\n");
+        sb.Append("  table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }\n");
+        sb.Append("  th { background: #222; color: #fff; text-align: left; padding: 5px 8px; font-size: 10pt; white-space: nowrap; }\n");
+        sb.Append("  td { padding: 4px 8px; border-bottom: 1px solid #ddd; font-size: 10pt; vertical-align: top; }\n");
+        sb.Append("  tr.even td { background: #f7f7f7; }\n");
+        sb.Append("  .footer { font-size: 9pt; color: #777; margin-top: 6px; }").Append(pageNumCss).Append(pageBreakCss).Append('\n');
+        sb.Append("  @media print {\n    body { margin: 10mm; }\n    @page { margin: 10mm; }\n  }\n</style>\n</head>\n<body>\n");
+        sb.Append($"<h1>{titleText}</h1>\n");
+        sb.Append($"<div class=\"subtitle\">{dateStr} &nbsp;·&nbsp; {entries.Count} tracks</div>\n");
+        sb.Append(body).Append('\n');
+        sb.Append("<div class=\"footer\">Generated by Music Director</div>\n</body>\n</html>");
+        return sb.ToString();
+    }
+
+    public static char SafeDelimiter(string? delimiter)
+    {
+        if (delimiter is "\\t" or "tab" or "TAB") return '\t';
+        if (delimiter is { Length: 1 } && delimiter[0] is not ('"' or '\r' or '\n' or '\'') && (delimiter[0] == '\t' || !ControlRe.IsMatch(delimiter)))
+            return delimiter[0];
+        return ',';
+    }
+
+    public static string EngineCustom(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station,
+        JsonNode? fields, string? delimiter = ",", bool includeHeader = true)
+    {
+        var specs = NormalizeFieldList(fields);
+        if (specs.Count == 0) specs = DefaultCustomFields.ToList();
+        var d = SafeDelimiter(delimiter);
+        var sb = new StringBuilder();
+        if (includeHeader) sb.Append(Csv.Row(specs.Select(f => CsvSafe(Clean(f.Label))), d)).Append("\r\n");
+        foreach (var e in entries)
+            sb.Append(Csv.Row(specs.Select(f => CsvSafe(Clean(e.Field(f.Field)))), d)).Append("\r\n");
+        return sb.ToString();
+    }
+
+    // ── Dispatch ──────────────────────────────────────────────────────────────
+
+    public sealed record ExportResult(string Content, string MediaType, string FileName);
+
+    /// <summary>Run the engine for fmt. customFields is a list of {field,label} or an object
+    /// {fields, delimiter, include_header}. The file name only ever contains [A-Za-z0-9_-.].</summary>
+    public static ExportResult Generate(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station, string fmt,
+        JsonNode? customFields = null, string? delimiter = null, bool? includeHeader = null,
+        string printHeader = "", JsonNode? printColumns = null, bool printPageNumbers = true, int printEntriesPerPage = 0)
+    {
+        if (!FormatTypes.TryGetValue(fmt, out var info)) throw new ArgumentException($"Unknown export format: {fmt}");
+        string content;
+        switch (fmt)
+        {
+            case "csv": content = EngineCsv(entries, logDate, station); break;
+            case "m3u": content = EngineM3u(entries, logDate, station); break;
+            case "playit":
+            case "faai": content = EnginePlayIt(entries, logDate, station); break;
+            case "scott": content = EngineScott(entries, logDate, station); break;
+            case "nexgen": content = EngineNexGen(entries, logDate, station); break;
+            case "wideorbit": content = EngineWideOrbit(entries, logDate, station); break;
+            case "natural_log": content = EngineNaturalLog(entries, logDate, station); break;
+            case "enco": content = EngineEnco(entries, logDate, station); break;
+            case "simian": content = EngineSimian(entries, logDate, station); break;
+            case "print_html": content = EnginePrintHtml(entries, logDate, station, printHeader, printColumns, printPageNumbers, printEntriesPerPage); break;
+            case "custom":
+            {
+                JsonNode? fields = customFields;
+                if (customFields is JsonObject o)
+                {
+                    fields = o["fields"];
+                    delimiter ??= o["delimiter"]?.GetValue<string>();
+                    includeHeader ??= o["include_header"] is JsonValue ih && ih.TryGetValue<bool>(out var b) ? b : null;
+                }
+                content = EngineCustom(entries, logDate, station, fields, delimiter ?? ",", includeHeader ?? true);
+                break;
+            }
+            default: throw new ArgumentException($"Unknown export format: {fmt}");
+        }
+        string fileName;
+        if (fmt is "playit" or "faai") fileName = logDate.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".pipl";
+        else fileName = $"{SafeFilenamePart(station)}_{logDate:yyyyMMdd}.{info.Extension}";
+        return new ExportResult(content, info.MediaType, fileName);
+    }
+}

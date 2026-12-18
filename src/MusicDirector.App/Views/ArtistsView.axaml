@@ -1,0 +1,60 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             x:Class="MusicDirector.App.Views.ArtistsView"
+             x:DataType="vm:ArtistsViewModel">
+  <StackPanel Spacing="12">
+    <DockPanel>
+      <Button DockPanel.Dock="Right" Classes="primary" Content="+ Add Artist" Command="{Binding NewCommand}" />
+      <TextBlock Classes="h1" Text="Artists" VerticalAlignment="Center" />
+    </DockPanel>
+    <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    <Border Classes="card" IsVisible="{Binding ShowForm}">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="h2" Text="{Binding FormTitle}" />
+        <TextBlock Classes="label" Text="Name" />
+        <TextBox Text="{Binding FormName}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320" />
+        <TextBlock Classes="label" Text="Aliases (comma-separated)" />
+        <TextBox Text="{Binding FormAliases}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320" />
+        <TextBlock Classes="label" Text="Notes" />
+        <TextBox Text="{Binding FormNotes}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="primary" Content="{Binding SaveLabel}" Command="{Binding SaveCommand}" />
+          <Button Content="Cancel" Command="{Binding CancelCommand}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <Border Classes="card">
+      <StackPanel Spacing="8">
+        <TextBox Text="{Binding Search}" Watermark="Search artists…" MaxWidth="300" HorizontalAlignment="Left" />
+        <DataGrid ItemsSource="{Binding Artists}" AutoGenerateColumns="False" MaxHeight="640">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" />
+            <DataGridTemplateColumn Header="Aliases" Width="2*">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <ItemsControl ItemsSource="{Binding Aliases}" Margin="8,0" VerticalAlignment="Center">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Classes="muted" Margin="0,0,8,0" /></DataTemplate></ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="Notes" Binding="{Binding Notes}" Width="3*" />
+            <DataGridTemplateColumn Header="" Width="130">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="4" Margin="4,0">
+                    <Button Classes="xs" Content="Edit" Command="{Binding $parent[DataGrid].DataContext.EditCommand}" CommandParameter="{Binding}" />
+                    <Button Classes="xs danger" Content="Del" Command="{Binding $parent[DataGrid].DataContext.DeleteCommand}" CommandParameter="{Binding}" />
+                  </StackPanel>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+        <TextBlock Classes="muted" Text="No artists yet" IsVisible="{Binding !Artists.Count}" HorizontalAlignment="Center" Margin="0,16" />
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>
