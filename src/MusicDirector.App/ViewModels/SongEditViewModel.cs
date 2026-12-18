@@ -70,6 +70,21 @@ public sealed partial class SongEditViewModel : ViewModelBase
     [ObservableProperty] private bool _hasFile;
     [ObservableProperty] private bool _durationInvalid;
     [ObservableProperty] private bool _introInvalid;
+    // Waveform editor: the intro and EOM (segue point) in ms, kept in step with the text boxes
+    [ObservableProperty] private int? _introMsValue;
+    [ObservableProperty] private int? _eomMs;
+    [ObservableProperty] private bool _writeCartOnSave;
+    [ObservableProperty] private string? _resolvedPath;
+    private bool _syncingIntro;
+    public bool HasAudioFile => ResolvedPath is not null;
+    partial void OnResolvedPathChanged(string? value) => OnPropertyChanged(nameof(HasAudioFile));
+    partial void OnIntroMsValueChanged(int? value)
+    {
+        if (_syncingIntro) return;
+        _syncingIntro = true;
+        try { IntroText = value is int ms ? (ms % 1000 == 0 ? DurText(ms) : $"{ms / 60000}:{ms / 1000 % 60:00}.{ms % 1000 / 100}") : ""; }
+        finally { _syncingIntro = false; }
+    }
 
     public bool HasKeywords => Keywords.Count > 0;
     public bool HasAudio => HasFile && !IsNew;
@@ -77,9 +92,20 @@ public sealed partial class SongEditViewModel : ViewModelBase
 
     partial void OnTitleChanged(string value) => OnPropertyChanged(nameof(Heading));
     partial void OnSavingChanged(bool value) => OnPropertyChanged(nameof(SaveLabel));
-    partial void OnFilePathChanged(string value) { HasFile = value.Trim().Length > 0; OnPropertyChanged(nameof(HasAudio)); }
+    partial void OnFilePathChanged(string value)
+    {
+        HasFile = value.Trim().Length > 0; OnPropertyChanged(nameof(HasAudio));
+        ResolvedPath = AudioPaths.ResolveAudioFile(value, _main.State.Settings.MusicFolder);
+    }
     partial void OnDurationTextChanged(string value) { try { Converters.Fmt.ParseTimeMs(value); DurationInvalid = false; } catch { DurationInvalid = true; } }
-    partial void OnIntroTextChanged(string value) { try { Converters.Fmt.ParseTimeMs(value); IntroInvalid = false; } catch { IntroInvalid = true; } }
+    partial void OnIntroTextChanged(string value)
+    {
+        int? ms = null;
+        try { ms = Converters.Fmt.ParseTimeMs(value); IntroInvalid = false; } catch { IntroInvalid = true; return; }
+        if (_syncingIntro) return;
+        _syncingIntro = true;
+        try { IntroMsValue = ms; } finally { _syncingIntro = false; }
+    }
 
     public override Task OnActivatedAsync()
     {
@@ -120,6 +146,8 @@ public sealed partial class SongEditViewModel : ViewModelBase
         Category = CategoryChoices.FirstOrDefault(c => c.Id == s.CategoryId) ?? CategoryChoices[0];
         DurationText = _origDurationText = s.DurationMs > 0 ? DurText(s.DurationMs) : "";
         IntroText = _origIntroText = s.IntroDurationMs is int im ? DurText(im) : "";
+        _syncingIntro = true; IntroMsValue = s.IntroDurationMs; _syncingIntro = false;
+        EomMs = s.SeguePointMs > 0 ? s.SeguePointMs : null;
         Keywords.Clear(); foreach (var k in s.Keywords) Keywords.Add(k);
         Dayparts = s.DaypartRestrictions.Select(d => new DaypartRestriction { Day = d.Day, Hour = d.Hour }).ToList();
         HasDayparts = Dayparts.Count > 0; OnPropertyChanged(nameof(HasKeywords)); OnPropertyChanged(nameof(Dayparts));
@@ -169,9 +197,12 @@ public sealed partial class SongEditViewModel : ViewModelBase
         try
         {
             durMs = DurationText.Trim() == _origDurationText && _original is not null ? _original.DurationMs : (Converters.Fmt.ParseTimeMs(DurationText) ?? 0);
-            introMs = IntroText.Trim() == _origIntroText && _original is not null ? _original.IntroDurationMs : Converters.Fmt.ParseTimeMs(IntroText);
+            // the waveform marker and the text box are kept in step; the marker value is the truth
+            introMs = IntroInvalid ? throw new FormatException() : IntroMsValue;
+            if (IntroText.Trim() == _origIntroText && _original is not null && introMs == _original.IntroDurationMs) introMs = _original.IntroDurationMs;
         }
         catch (FormatException) { Error = "Times must look like 45, 3:45 or 1:02:03."; return false; }
+        if (EomMs is int eomCheck && durMs > 0 && eomCheck > durMs) { Error = "The EOM must be inside the song."; return false; }
         if (durMs > 0 && introMs is int i && i >= durMs) { Error = "The intro must be shorter than the song."; return false; }
         var song = _original is null ? new Song() : Copy(_original);
         song.Title = Title.Trim(); song.ArtistId = Artist?.Id ?? ""; song.CategoryId = Category?.Id ?? ""; song.Album = Album; song.ReleaseYear = ReleaseYear;
@@ -179,12 +210,22 @@ public sealed partial class SongEditViewModel : ViewModelBase
         song.Tempo = Tempo ?? _original?.Tempo ?? "medium"; song.Bpm = Math.Max(0, Bpm); song.Energy = Energy; song.Mood = Mood ?? _original?.Mood ?? "neutral";
         song.Gender = Gender ?? _original?.Gender ?? ""; song.Key = Key ?? _original?.Key ?? ""; song.Notes = Notes;
         song.IsActive = IsActive; song.IsHoldback = IsHoldback; song.Keywords = Keywords.ToList(); song.DaypartRestrictions = Dayparts.ToList();
+        song.SeguePointMs = EomMs ?? 0;
         Saving = true;
         try
         {
             var t = _main.Tenant;
             if (_original is null) await Task.Run(() => _main.State.Library.CreateSong(t, song));
             else await Task.Run(() => _main.State.Library.UpdateSong(t, song, _original));
+            if (WriteCartOnSave && ResolvedPath is string path && File.Exists(path))
+            {
+                var problems = new List<string>();
+                var r = await Task.Run(() => (Intro: introMs is int im && im > 0 ? RiffParser.WriteCartIntroMs(path, im) : (true, "skipped"),
+                                              Eom: EomMs is int em && em > 0 ? RiffParser.WriteCartSegueMs(path, em) : (true, "skipped")));
+                if (!r.Intro.Item1) problems.Add("intro (INT): " + r.Intro.Item2);
+                if (!r.Eom.Item1) problems.Add("EOM (SEG): " + r.Eom.Item2);
+                if (problems.Count > 0) await Dialogs.AlertAsync("Saved to the library, but the CART timers were not written:\n" + string.Join("\n", problems), "CART chunk");
+            }
             return true;
         }
         catch (Exception e) { Error = e.Message.Length > 0 ? e.Message : "Save failed."; return false; }

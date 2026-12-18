@@ -485,8 +485,14 @@ public static class RiffParser
 
     /// <summary>Write the intro into the CART intro timer: reuse INTe, then "INT ", else the first
     /// empty slot. A slot holding another timer is never overwritten. Returns (ok, detail).</summary>
-    public static (bool Ok, string Detail) WriteCartIntro(string path, uint introSamples)
+    public static (bool Ok, string Detail) WriteCartIntro(string path, uint introSamples) => WriteCartTimer(path, "INT", 'e', introSamples);
+
+    /// <summary>Write one CART timer. prefix is "INT" or "SEG"; preferred is the suffix to reuse
+    /// first ('e' for INTe, 's' for SEGs), then the bare prefix, else the first empty slot. A slot
+    /// holding another timer is never overwritten. Returns (ok, detail).</summary>
+    public static (bool Ok, string Detail) WriteCartTimer(string path, string prefix, char preferred, uint samples)
     {
+        if (prefix.Length != 3) return (false, "bad timer prefix");
         var cart = FindCartChunk(path);
         if (cart is null) return (false, "no CART chunk");
         var (cartOffset, cartSize) = cart.Value;
@@ -503,8 +509,9 @@ public static class RiffParser
             }
         }
         int? idx = null;
-        byte[] code = Encoding.ASCII.GetBytes("INT ");
-        foreach (var wanted in new[] { "INTe", "INT ", "INT\0" })
+        var full = prefix + preferred;
+        byte[] code = Encoding.ASCII.GetBytes(full);
+        foreach (var wanted in new[] { full, prefix + " ", prefix + "\0" })
         {
             var wb = Encoding.Latin1.GetBytes(wanted);
             for (int i = 0; i < timers.Count; i++)
@@ -512,7 +519,7 @@ public static class RiffParser
                 if (timers[i].Usage.AsSpan().SequenceEqual(wb))
                 {
                     idx = i;
-                    code = Encoding.ASCII.GetBytes(wanted == "INTe" ? "INTe" : "INT ");
+                    code = Encoding.ASCII.GetBytes(wanted == full ? full : prefix + " ");
                     break;
                 }
             }
@@ -529,19 +536,24 @@ public static class RiffParser
             f.Seek(cartOffset + CartPostTimerOffset + idx.Value * TimerSize, SeekOrigin.Begin);
             f.Write(code, 0, 4);
             var v = new byte[4];
-            BinaryPrimitives.WriteUInt32LittleEndian(v, introSamples);
+            BinaryPrimitives.WriteUInt32LittleEndian(v, samples);
             f.Write(v, 0, 4);
             f.Flush(true);
         }
         return (true, $"timer[{idx}]");
     }
 
-    public static (bool Ok, string Detail) WriteCartIntroMs(string path, int introMs)
+    public static (bool Ok, string Detail) WriteCartIntroMs(string path, int introMs) => WriteCartTimerMs(path, "INT", 'e', introMs);
+
+    /// <summary>EOM / segue start: the SEGs timer.</summary>
+    public static (bool Ok, string Detail) WriteCartSegueMs(string path, int segueMs) => WriteCartTimerMs(path, "SEG", 's', segueMs);
+
+    public static (bool Ok, string Detail) WriteCartTimerMs(string path, string prefix, char preferred, int ms)
     {
         var sr = ReadSampleRate(path);
         if (sr is null) return (false, "no fmt chunk / sample rate");
-        var samples = Math.Round(introMs / 1000.0 * sr.Value);
-        if (!(samples > 0 && samples < 0xFFFFFFFF)) return (false, "intro out of range");
-        return WriteCartIntro(path, (uint)samples);
+        var samples = Math.Round(ms / 1000.0 * sr.Value);
+        if (!(samples > 0 && samples < 0xFFFFFFFF)) return (false, "time out of range");
+        return WriteCartTimer(path, prefix, preferred, (uint)samples);
     }
 }

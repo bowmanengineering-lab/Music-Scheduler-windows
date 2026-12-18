@@ -214,7 +214,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
         var t = _main.Tenant;
         var songs = _main.State.Library.ListSongs(t);
         var cats = _main.State.Library.ListCategories(t);
-        var abyss = _main.State.Settings.Get().AbyssmediaBpmPath.Trim().Length > 0;
+        var abyss = AbyssmediaLocator.Find(_main.State.Settings.Get().AbyssmediaBpmPath) is not null;
         var anth = _main.State.Settings.AnthropicApiKey().Length > 0;
         OnUi(() =>
         {
@@ -409,8 +409,8 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
         var folder = _main.State.Settings.MusicFolder;
         var work = scope.Where(s => s.Bpm <= 0 && s.FilePath.Length > 0).Select(s => (s.Id, AudioPaths.ResolveAudioFile(s.FilePath, folder) ?? s.FilePath)).ToList();
         if (work.Count == 0) { BpmError = "No songs without BPM found — all selected songs already have a BPM value."; return; }
-        var exe = _main.State.Settings.Get().AbyssmediaBpmPath;
-        if (BpmAbyssmedia && exe.Trim().Length == 0) { BpmError = "Abyssmedia BPM path not configured in Settings."; return; }
+        var exe = AbyssmediaLocator.Find(_main.State.Settings.Get().AbyssmediaBpmPath) ?? "";
+        if (BpmAbyssmedia && exe.Length == 0) { BpmError = "Abyssmedia BPM Counter was not found. Install it, or point Settings → Abyssmedia BPM Executable at consolebpm.exe."; return; }
         var job = new BpmJob(_main.State.Db, _main.Tenant, work, BpmAbyssmedia, exe);
         _bpmJob = job; _main.State.ActiveBpmJob = job;
         BpmTotal = job.Total; BpmDone = 0; BpmStatus = "running"; BpmError = null;

@@ -132,6 +132,28 @@ public static class Smoke
             }
         }
         catch (Exception e) { failures++; report.AppendLine($"songedit: EXCEPTION {e.Message}\n{e.StackTrace}"); }
+        // waveform editor on a fixture file
+        try
+        {
+            var wavDir = Environment.GetEnvironmentVariable("MD_SMOKE_WAVS");
+            var wav = wavDir is { Length: > 0 } && Directory.Exists(wavDir) ? Directory.EnumerateFiles(wavDir, "*.wav").FirstOrDefault() : null;
+            if (wav is not null)
+            {
+                var before = sink.Lines.Count;
+                var editor = new WaveformEditor { FilePath = wav, IntroMs = 1200, EomMs = 2500, Margin = new Thickness(16) };
+                var ww = new Window { Width = 760, Height = 300, Content = editor, Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#1b1d22")) };
+                ww.Show();
+                await Task.Delay(1200);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Save(ww, Path.Combine(outDir, "waveform.png"));
+                var peaksOk = editor.FindControl<Controls.WaveformControl>("Wave")?.Peaks is { } pk && pk.Max.Length > 0;
+                ww.Close();
+                var newLines = sink.Lines.Skip(before).ToList();
+                report.AppendLine($"waveform: peaks={peaksOk} bindingWarnings={newLines.Count}");
+                if (!peaksOk || newLines.Count > 0) failures++;
+            }
+        }
+        catch (Exception e) { failures++; report.AppendLine($"waveform: EXCEPTION {e.Message}\n{e.StackTrace}"); }
         // recycle-bin helper used by the Import page's "also delete the file" option
         try
         {

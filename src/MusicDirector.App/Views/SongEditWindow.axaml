@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:MusicDirector.App.ViewModels"
         xmlns:ctl="using:MusicDirector.App.Controls"
+        xmlns:v="using:MusicDirector.App.Views"
         x:Class="MusicDirector.App.Views.SongEditWindow"
         x:DataType="vm:SongEditViewModel"
         Title="{Binding Heading}" Width="900" Height="760" MinWidth="720" MinHeight="520"
@@ -67,6 +68,11 @@
             <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0"><TextBlock Classes="label" Text="Gender" /><ComboBox ItemsSource="{Binding GenderChoices}" SelectedItem="{Binding Gender}" HorizontalAlignment="Stretch" /></StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,8,0,0"><TextBlock Classes="label" Text="Key" /><ComboBox ItemsSource="{Binding KeyChoices}" SelectedItem="{Binding Key}" HorizontalAlignment="Stretch" /></StackPanel>
           </Grid>
+
+          <TextBlock Classes="label" Text="WAVEFORM — INTRO &amp; EOM" Margin="0,6,0,0" />
+          <TextBlock Classes="muted" Text="Drag the markers to set where the vocals begin (Intro) and where the next element may start (EOM)." />
+          <v:WaveformEditor FilePath="{Binding ResolvedPath}" IntroMs="{Binding IntroMsValue, Mode=TwoWay}" EomMs="{Binding EomMs, Mode=TwoWay}" />
+          <CheckBox Content="Also write the INT and SEG timers into the file's CART chunk when saving (the audio is never altered)" IsChecked="{Binding WriteCartOnSave}" IsEnabled="{Binding HasAudioFile}" />
 
           <TextBlock Classes="label" Text="KEYWORDS" Margin="0,6,0,0" />
           <TextBlock Classes="muted" Text="Shared keywords enforce separation. E.g. &quot;christmas&quot;, &quot;slow-opener&quot;." />

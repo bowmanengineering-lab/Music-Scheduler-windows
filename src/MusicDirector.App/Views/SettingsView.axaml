@@ -77,7 +77,7 @@
           <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseBpmExeCommand}" Margin="8,0,0,0" />
           <TextBox Text="{Binding AbyssmediaBpmPath}" Watermark="e.g. …\Abyssmedia\BPM Counter\consolebpm.exe" FontFamily="Consolas" />
         </DockPanel>
-        <TextBlock Classes="muted" Text="Use consolebpm.exe (not bpmcounter.exe): the console version prints the BPM. Both are in the same Abyssmedia install folder." />
+        <TextBlock Classes="muted" Text="Optional. Abyssmedia BPM Counter is a separate program; leave this blank and the app finds it in its usual install folder, or uses its own built-in BPM detector. If you set a path, use consolebpm.exe (not bpmcounter.exe)." />
         <TextBlock Classes="label" Text="Anthropic API Key" Margin="0,8,0,2" />
         <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding !ApiKeyChangeMode}">
           <Border Background="{DynamicResource MdSurface2}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="1" CornerRadius="4" Padding="10,5" MinWidth="360">

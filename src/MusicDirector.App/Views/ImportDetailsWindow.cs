@@ -75,6 +75,14 @@ public sealed class ImportDetailsWindow : Window
         timing.Children.Add(Field("Intro", TimeBox(r.IntroMs, v => r.IntroMs = v)));
         timing.Children.Add(Field("Segue Point", TimeBox(r.SegueMs, v => r.SegueMs = v)));
 
+        // Waveform editor for Intro / EOM; writes back into the row's timing fields
+        var wave = new WaveformEditor { FilePath = row.SourcePath, IntroMs = r.IntroMs > 0 ? r.IntroMs : null, EomMs = r.SegueMs > 0 ? r.SegueMs : null };
+        wave.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == WaveformEditor.IntroMsProperty) r.IntroMs = wave.IntroMs ?? 0;
+            if (e.Property == WaveformEditor.EomMsProperty) r.SegueMs = wave.EomMs ?? 0;
+        };
+
         var feel = new UniformGrid { Columns = 3 };
         feel.Children.Add(Field("BPM", Num(r.Bpm, 0, 300, v => r.Bpm = v)));
         feel.Children.Add(Field("Tempo", Combo(SongEditViewModel.Tempos, r.Tempo, v => r.Tempo = v)));
@@ -123,7 +131,7 @@ public sealed class ImportDetailsWindow : Window
                         Margin = new Thickness(16, 0), Spacing = 2,
                         Children =
                         {
-                            grid, Section("TIMING"), timing, Section("FEEL & ENERGY"), feel,
+                            grid, Section("TIMING"), timing, Section("WAVEFORM — INTRO & EOM"), wave, Section("FEEL & ENERGY"), feel,
                             Section("SOUND CODES"), Field("Codes (comma-separated, e.g. UP, BALLAD, ROCK)", codes),
                             Section("NOTES"), notes, rawToggle,
                         },
