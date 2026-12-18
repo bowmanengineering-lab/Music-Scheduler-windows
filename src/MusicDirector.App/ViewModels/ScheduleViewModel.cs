@@ -199,6 +199,36 @@ public sealed partial class ScheduleViewModel : ViewModelBase
     [RelayCommand]
     private Task PrintSendLog(LogRow r) => PrintSend.ShowAsync(_main.State, _main.Tenant, r.Log.Id);
 
+    /// <summary>Right-click → Unschedule: clear every song from this one log (the log itself is removed if nothing is left).</summary>
+    [RelayCommand]
+    private async Task UnscheduleLog(LogRow r)
+    {
+        if (!await Dialogs.ConfirmAsync($"Unschedule all music in the log for {r.Date}? The positions stay; the songs' play history is recomputed.", "Unschedule log", "Unschedule")) return;
+        var t = _main.State.Tenant; if (t is null) return;
+        try
+        {
+            await Task.Run(() => _main.State.Schedule.UnscheduleRange(t, r.Log.ScheduleDate.ToDateTime(new TimeOnly(0, 0, 0)), r.Log.ScheduleDate.ToDateTime(new TimeOnly(23, 59, 59))));
+            FillLogs(await Task.Run(() => _main.State.Schedule.ListLogs(t)));
+            UnscheduleOk = true; UnscheduleMessage = $"Unscheduled {r.Date}";
+        }
+        catch (Exception e) { UnscheduleOk = false; UnscheduleMessage = e.Message; }
+    }
+
+    /// <summary>Right-click → Delete: remove the log and its entries; the songs' play history is recomputed.</summary>
+    [RelayCommand]
+    private async Task DeleteLog(LogRow r)
+    {
+        if (!await Dialogs.ConfirmAsync($"Delete the log for {r.Date}? Its entries are removed and the songs' play history is recomputed.", "Delete log", "Delete")) return;
+        var t = _main.State.Tenant; if (t is null) return;
+        try
+        {
+            await Task.Run(() => _main.State.Schedule.DeleteLog(t, r.Log.Id));
+            FillLogs(await Task.Run(() => _main.State.Schedule.ListLogs(t)));
+            UnscheduleOk = true; UnscheduleMessage = $"Deleted {r.Date}";
+        }
+        catch (Exception e) { UnscheduleOk = false; UnscheduleMessage = e.Message; }
+    }
+
     [RelayCommand]
     private async Task Generate()
     {

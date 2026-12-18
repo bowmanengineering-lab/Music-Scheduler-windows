@@ -137,7 +137,8 @@
                             <TextBlock Text="{Binding EventTitle}" Classes="muted" MaxWidth="90" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                           </StackPanel>
                           <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding IsSpotBreak}" Margin="4,0">
-                            <TextBlock Text="{Binding StartsAtText}" Classes="mono" Foreground="{DynamicResource MdAccent}" VerticalAlignment="Center" />
+                            <TextBlock Text="@" Classes="muted" VerticalAlignment="Center" />
+                            <TextBox Text="{Binding StartsAtText}" Width="52" MinHeight="24" FontSize="11" FontFamily="Consolas" ToolTip.Tip="Hard start inside the hour (m:ss). Blank = the event's own start time; blank there too = floating." />
                             <TextBlock Text="dur" Classes="muted" VerticalAlignment="Center" />
                             <TextBox Text="{Binding BreakDurationText}" Width="56" MinHeight="24" FontSize="11" FontFamily="Consolas" ToolTip.Tip="Break length (m:ss). Blank = the event's own length." />
                           </StackPanel>

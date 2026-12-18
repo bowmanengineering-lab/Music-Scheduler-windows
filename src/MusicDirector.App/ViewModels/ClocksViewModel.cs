@@ -42,12 +42,28 @@ public sealed partial class PositionVm : ObservableObject
     private readonly ClocksViewModel _owner;
     public string? Id { get; }
     public List<string> AlternateCategoryIds { get; }
-    public int OffsetSeconds { get; }
+    /// <summary>Hard start inside the hour (seconds), stored in offset_seconds; 0 = follow the event's start time.</summary>
+    [ObservableProperty] private int _offsetSeconds;
     public bool IsBreak { get; }
     /// <summary>Break length set on the position (0 = use the event's own length).</summary>
     [ObservableProperty] private int _breakDurationMs;
     public bool IsTimesync => Type == "timesync";
-    public string StartsAtText => ResolvedEvent?.StartsAtSeconds is int s ? $"@ {s / 60}:{s % 60:00}" : "";
+    /// <summary>The effective hard start in seconds: the position's own, else the event's, else null (floating).</summary>
+    public int? EffectiveStartSeconds => OffsetSeconds > 0 ? OffsetSeconds : ResolvedEvent?.StartsAtSeconds;
+    /// <summary>Start time as m:ss; blank means floating (placed after what comes before it).</summary>
+    public string StartsAtText
+    {
+        get => EffectiveStartSeconds is int s ? $"{s / 60}:{s % 60:00}" : "";
+        set
+        {
+            int sec;
+            try { sec = (Converters.Fmt.ParseTimeMs(value) ?? 0) / 1000; } catch (FormatException) { OnPropertyChanged(); return; }
+            if (sec >= 3600) { OnPropertyChanged(); return; }
+            if (ResolvedEvent?.StartsAtSeconds is int es && sec == es) sec = 0;   // same as the event: keep following it
+            OffsetSeconds = sec;
+        }
+    }
+    partial void OnOffsetSecondsChanged(int value) { OnPropertyChanged(nameof(StartsAtText)); OnPropertyChanged(nameof(EffectiveStartSeconds)); _owner.PositionsChanged(); }
     /// <summary>The break duration as m:ss; blank shows the event's own length as the effective value.</summary>
     public string BreakDurationText
     {
@@ -73,7 +89,7 @@ public sealed partial class PositionVm : ObservableObject
 
     public PositionVm(ClocksViewModel owner, ClockPosition p)
     {
-        _owner = owner; Id = p.Id; AlternateCategoryIds = p.AlternateCategoryIds.ToList(); OffsetSeconds = p.OffsetSeconds; IsBreak = p.IsBreak; _breakDurationMs = p.BreakDurationMs;
+        _owner = owner; Id = p.Id; AlternateCategoryIds = p.AlternateCategoryIds.ToList(); _offsetSeconds = p.OffsetSeconds; IsBreak = p.IsBreak; _breakDurationMs = p.BreakDurationMs;
         _type = p.PositionType; _categoryId = p.CategoryId; _eventId = p.EventId ?? ""; _notes = p.Notes;
         SyncChoices();
     }
@@ -153,7 +169,7 @@ public sealed partial class PositionVm : ObservableObject
         SyncChoices(); _owner.ResolveEvent(this); _owner.PositionsChanged();
     }
     partial void OnNotesChanged(string value) => _owner.PositionsChanged();
-    partial void OnResolvedEventChanged(Event? value) { OnPropertyChanged(nameof(EventBorder)); OnPropertyChanged(nameof(EventTitle)); OnPropertyChanged(nameof(SpotBreakInfo)); OnPropertyChanged(nameof(StartsAtText)); OnPropertyChanged(nameof(BreakDurationText)); }
+    partial void OnResolvedEventChanged(Event? value) { OnPropertyChanged(nameof(EventBorder)); OnPropertyChanged(nameof(EventTitle)); OnPropertyChanged(nameof(SpotBreakInfo)); OnPropertyChanged(nameof(StartsAtText)); OnPropertyChanged(nameof(EffectiveStartSeconds)); OnPropertyChanged(nameof(BreakDurationText)); }
     partial void OnEventLookedUpChanged(bool value) => OnPropertyChanged(nameof(EventBorder));
 
     public ClockPosition ToPosition(int index) => new()
@@ -400,7 +416,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
             if (p.IsSpotBreak)
             {
                 var dur = BreakMs(p);
-                if (p.ResolvedEvent?.StartsAtSeconds is int s)
+                if (p.EffectiveStartSeconds is int s)
                 {
                     var anchor = s * 1000.0;
                     PlaceWindow(anchor);

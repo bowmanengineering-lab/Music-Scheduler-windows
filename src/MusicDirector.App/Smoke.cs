@@ -100,15 +100,16 @@ public static class Smoke
                         Save(window, Path.Combine(outDir, "clocks-break.png"));
                         var beforeSave = pos.EventId;
                         pos.BreakDurationText = "1:30";                       // own break length
+                        pos.StartsAtText = "40:00";                           // own hard start (event says 25:00)
                         cvm.AddPositionCommand.Execute("timesync");           // and a timesync after it
                         await cvm.SavePositionsCommand.ExecuteAsync(null);
                         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                         var storedAll = state.Clocks.GetClock(t, cvm.Selected!.Id)!.Positions.OrderBy(p => p.OrderIndex).ToList();
                         var stored = storedAll[^2]; var storedSync = storedAll[^1];
                         var shown = cvm.Positions[^2];
-                        var okBreak = beforeSave == "SMOKE BREAK" && stored.EventId == "SMOKE BREAK" && stored.BreakDurationMs == 90000 && storedSync.PositionType == "timesync"
-                                      && shown.EventId == "SMOKE BREAK" && shown.SpotBreakChoice?.EventId == "SMOKE BREAK" && shown.BreakDurationText == "1:30";
-                        report.AppendLine($"    spot break: {(okBreak ? "ok" : "FAILED")} choiceFound={choice is not null} beforeSave={beforeSave} stored={stored.EventId} storedDur={stored.BreakDurationMs} sync={storedSync.PositionType} shownAfter={shown.EventId} shownChoice={shown.SpotBreakChoice?.EventId} shownDur={shown.BreakDurationText} saveError={cvm.SaveError}");
+                        var okBreak = beforeSave == "SMOKE BREAK" && stored.EventId == "SMOKE BREAK" && stored.BreakDurationMs == 90000 && stored.OffsetSeconds == 2400 && storedSync.PositionType == "timesync"
+                                      && shown.EventId == "SMOKE BREAK" && shown.SpotBreakChoice?.EventId == "SMOKE BREAK" && shown.BreakDurationText == "1:30" && shown.StartsAtText == "40:00";
+                        report.AppendLine($"    spot break: {(okBreak ? "ok" : "FAILED")} choiceFound={choice is not null} beforeSave={beforeSave} stored={stored.EventId} storedDur={stored.BreakDurationMs} storedStart={stored.OffsetSeconds} sync={storedSync.PositionType} shownAfter={shown.EventId} shownChoice={shown.SpotBreakChoice?.EventId} shownDur={shown.BreakDurationText} shownStart={shown.StartsAtText} saveError={cvm.SaveError}");
                         if (!okBreak) failures++;
                         Save(window, Path.Combine(outDir, "clocks-break.png"));
                         state.Clocks.DeleteClock(t, cvm.Selected.Id);

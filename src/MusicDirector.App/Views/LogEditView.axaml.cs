@@ -19,6 +19,7 @@ public partial class LogEditView : UserControl
             if (_vm is not null) _vm.ScrollTo += OnScrollTo;
         };
         Grid.DoubleTapped += OnGridDoubleTapped;
+        Grid.AddHandler(PointerPressedEvent, OnGridRightClick, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Grid.LoadingRow += (_, e) =>
         {
             if (e.Row.DataContext is EntryRow row)
@@ -35,6 +36,52 @@ public partial class LogEditView : UserControl
     }
 
     private void OnScrollTo(EntryRow row) => Grid.ScrollIntoView(row, null);
+
+    /// <summary>Right-click on a row: Copy, Delete (clear the position), Replace (opens the candidates panel).</summary>
+    private void OnGridRightClick(object? sender, PointerPressedEventArgs e)
+    {
+        if (_vm is null || !e.GetCurrentPoint(Grid).Properties.IsRightButtonPressed || e.Source is not Control c) return;
+        var dgRow = c.FindAncestorOfType<DataGridRow>(true);
+        if (dgRow?.DataContext is not EntryRow row) return;
+        e.Handled = true;
+        var menu = new ContextMenu();
+        var items = new List<Control>();
+        if (row.HasSong)
+        {
+            var copy = new MenuItem { Header = "Copy" };
+            copy.Click += async (_, _) =>
+            {
+                var top = TopLevel.GetTopLevel(this);
+                if (top?.Clipboard is not null) await top.Clipboard.SetTextAsync($"{row.Entry.Song!.CutId}\t{row.Title}\t{row.Artist}\t{row.Dur}");
+            };
+            items.Add(copy);
+        }
+        if (row.IsMusic)
+        {
+            var replace = new MenuItem { Header = row.HasSong ? "Replace…" : "Pick a song…" };
+            replace.Click += async (_, _) => await _vm.Pick(row);
+            items.Add(replace);
+        }
+        if (row.HasSong)
+        {
+            var del = new MenuItem { Header = "Delete (clear this position)" };
+            del.Click += (_, _) => _vm.UnscheduleCommand.Execute(row);
+            items.Add(del);
+        }
+        if (row.HasSong)
+        {
+            items.Add(new Separator());
+            var edit = new MenuItem { Header = "Edit song…" };
+            edit.Click += async (_, _) => await _vm.EditSong(row);
+            items.Add(edit);
+            var map = new MenuItem { Header = "Schedule map" };
+            map.Click += async (_, _) => await _vm.ShowEntryBubble(row);
+            items.Add(map);
+        }
+        if (items.Count == 0) return;
+        menu.ItemsSource = items;
+        menu.Open(dgRow);
+    }
 
     private void OnGridDoubleTapped(object? sender, TappedEventArgs e)
     {

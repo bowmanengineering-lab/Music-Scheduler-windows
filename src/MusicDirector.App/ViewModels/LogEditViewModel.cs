@@ -133,6 +133,8 @@ public sealed partial class LogEditViewModel : ViewModelBase
     [ObservableProperty] private string? _reorderError;
     [ObservableProperty] private string? _sendWarning;
     [ObservableProperty] private bool _libraryTab;
+    /// <summary>The candidates/library panel; opened by Pick or right-click → Replace, closed with ✕.</summary>
+    [ObservableProperty] private bool _panelOpen;
     [ObservableProperty] private EntryRow? _selectedEntry;
     [ObservableProperty] private bool _loadingCandidates;
     [ObservableProperty] private CandidateRow? _selectedCandidate;
@@ -255,13 +257,13 @@ public sealed partial class LogEditViewModel : ViewModelBase
             {
                 var r = list[i]; var v = r.View;
                 double show;
-                if (v.EventStartsAtSeconds is int s) { show = s * 1000.0; running = show + v.BreakDurationMs; }
+                if (AnchorOf(v) is int s) { show = s * 1000.0; running = show + v.BreakDurationMs; }
                 else
                 {
                     show = running;
                     var len = r.HasSong ? r.Entry.Song!.DurationMs : v.PositionType != "music" ? v.BreakDurationMs : 0;
                     running += len;
-                    var nextAnchor = list.Skip(i + 1).Select(x => x.View.EventStartsAtSeconds).FirstOrDefault(x => x is not null);
+                    var nextAnchor = list.Skip(i + 1).Select(x => AnchorOf(x.View)).FirstOrDefault(x => x is not null);
                     if (nextAnchor is int na) running = Math.Min(running, na * 1000.0);
                 }
                 var totalSec = (int)Math.Round(show / 1000);
@@ -284,6 +286,9 @@ public sealed partial class LogEditViewModel : ViewModelBase
         SelectedEntry = selectedId is null ? null : Entries.FirstOrDefault(e => e.Id == selectedId);
         foreach (var p in new[] { nameof(UnscheduledCount), nameof(HasUnscheduled), nameof(UnscheduledBadge), nameof(UnscheduledHeading) }) OnPropertyChanged(p);
     }
+
+    /// <summary>A spot break's hard start: the clock position's own start, else the event's.</summary>
+    private static int? AnchorOf(ScheduleService.EntryView v) => v.PositionType == "spot_break" && v.OffsetSeconds > 0 ? v.OffsetSeconds : v.EventStartsAtSeconds;
 
     private void Highlight(EntryRow row)
     {
@@ -324,11 +329,12 @@ public sealed partial class LogEditViewModel : ViewModelBase
     private void CloseLog()
     {
         TransitionPlayer.Instance.Stop();
-        Log = null; Entries.Clear(); SelectedEntry = null; Candidates.Clear(); ShowBubble = false; ShowUnscheduled = false; Error = null;
+        Log = null; Entries.Clear(); SelectedEntry = null; Candidates.Clear(); ShowBubble = false; ShowUnscheduled = false; Error = null; PanelOpen = false;
         _ = OnActivatedAsync();
     }
 
-    [RelayCommand] private void ClearSelection() => SelectedEntry = null;
+    [RelayCommand] private void ClearSelection() { SelectedEntry = null; PanelOpen = false; }
+    [RelayCommand] private void OpenLibraryPanel() { LibraryTab = true; PanelOpen = true; }
 
     // ── Candidates / assign ───────────────────────────────────────────────────
 
@@ -336,7 +342,7 @@ public sealed partial class LogEditViewModel : ViewModelBase
     public async Task Pick(EntryRow row)
     {
         if (Log is null) return;
-        SelectedEntry = row; LibraryTab = false; SelectedCandidate = null; ShowBubble = false;
+        SelectedEntry = row; LibraryTab = false; SelectedCandidate = null; ShowBubble = false; PanelOpen = true;
         Candidates.Clear(); LoadingCandidates = true;
         try
         {
@@ -366,7 +372,7 @@ public sealed partial class LogEditViewModel : ViewModelBase
         try
         {
             await Task.Run(() => _main.State.Schedule.ReplaceEntry(_main.Tenant, logId, entryId, songId));
-            SelectedEntry = null; Candidates.Clear(); SelectedCandidate = null; ShowBubble = false;
+            SelectedEntry = null; Candidates.Clear(); SelectedCandidate = null; ShowBubble = false; PanelOpen = false;
             await ReloadLog();
         }
         catch (Exception e) { await Dialogs.AlertAsync(e.Message.Length > 0 ? e.Message : "That song could not be placed here."); }
