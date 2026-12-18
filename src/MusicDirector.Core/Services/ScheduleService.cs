@@ -502,6 +502,26 @@ public sealed class ScheduleService
         return (past.Take(12).ToList(), future.Take(8).ToList());
     }
 
+    /// <summary>Scheduled plays of the artist's OTHER songs on this station (for the candidate map:
+    /// "when did this artist last play"). Same window as SongScheduleGrid.</summary>
+    public (List<GridPlay> Past, List<GridPlay> Future) ArtistScheduleGrid(Tenant t, string artistId, string? excludeSongId)
+    {
+        using var c = _db.Open();
+        var rows = Db.Rows(c, "SELECT e.scheduled_time, l.schedule_date, l.station_name FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id JOIN songs s ON s.id = e.song_id WHERE l.station_id = @st AND s.artist_id = @a AND e.song_id != @x AND e.scheduled_time IS NOT NULL ORDER BY e.scheduled_time DESC LIMIT 80",
+            new { st = t.StationId, a = artistId, x = excludeSongId ?? "" });
+        var now = DateTime.Now;
+        var past = new List<GridPlay>(); var future = new List<GridPlay>();
+        foreach (var r in rows)
+        {
+            var stp = Db.ParseDateTime(r[0]);
+            if (stp is null) continue;
+            var item = new GridPlay(stp.Value, Db.ParseDate(r[1]) ?? default, r[2]?.ToString() ?? "");
+            if (stp <= now) past.Add(item); else future.Add(item);
+        }
+        future.Reverse();
+        return (past.Take(24).ToList(), future.Take(16).ToList());
+    }
+
     // ── Export ────────────────────────────────────────────────────────────────
 
     public static List<ExportEntry> BuildExportEntries(LogView view)

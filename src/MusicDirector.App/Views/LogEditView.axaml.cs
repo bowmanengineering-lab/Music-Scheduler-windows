@@ -56,12 +56,6 @@ public partial class LogEditView : UserControl
             };
             items.Add(copy);
         }
-        if (row.IsMusic)
-        {
-            var replace = new MenuItem { Header = row.HasSong ? "Replace…" : "Pick a song…" };
-            replace.Click += async (_, _) => await _vm.Pick(row);
-            items.Add(replace);
-        }
         if (row.HasSong)
         {
             var del = new MenuItem { Header = "Delete (clear this position)" };
@@ -95,6 +89,7 @@ public partial class LogEditView : UserControl
         if (_vm is null || sender is not Button b || b.DataContext is not EntryRow row) return;
         var map = new Controls.BubbleMapControl { DataContext = _vm };
         map.Bind(Controls.BubbleMapControl.PlaysProperty, new Avalonia.Data.Binding(nameof(LogEditViewModel.BubblePlays)));
+        map.Bind(Controls.BubbleMapControl.ArtistPlaysProperty, new Avalonia.Data.Binding(nameof(LogEditViewModel.BubbleArtistPlays)));
         var title = new TextBlock { FontWeight = Avalonia.Media.FontWeight.SemiBold, FontSize = 12, DataContext = _vm, MaxWidth = 360, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
         title.Bind(TextBlock.TextProperty, new Avalonia.Data.Binding(nameof(LogEditViewModel.BubbleTitle)));
         var flyout = new Flyout
@@ -109,6 +104,11 @@ public partial class LogEditView : UserControl
     private void OnLogRowTapped(object? sender, TappedEventArgs e)
     {
         if (sender is Border b && b.DataContext is LogRow row) _vm?.OpenRowCommand.Execute(row);
+    }
+
+    private void OnCandidateEntered(object? sender, PointerEventArgs e)
+    {
+        if (sender is Border b && b.DataContext is CandidateRow c && _vm is not null) _ = _vm.LoadCandidateMap(c);
     }
 
     private void OnCandidatePressed(object? sender, PointerPressedEventArgs e)

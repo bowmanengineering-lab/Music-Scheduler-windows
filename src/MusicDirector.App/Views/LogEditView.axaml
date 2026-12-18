@@ -146,7 +146,7 @@
             <Border DockPanel.Dock="Bottom" Padding="10" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,1,0,0" IsVisible="{Binding ShowBubble}">
               <StackPanel Spacing="4">
                 <DockPanel><Button DockPanel.Dock="Right" Classes="xs" Content="✕" Command="{Binding HideBubbleCommand}" /><TextBlock Text="{Binding BubbleTitle}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" /></DockPanel>
-                <ctl:BubbleMapControl Plays="{Binding BubblePlays}" />
+                <ctl:BubbleMapControl Plays="{Binding BubblePlays}" ArtistPlays="{Binding BubbleArtistPlays}" />
                 <Button Classes="sm primary" Content="Assign this song" Command="{Binding AssignSelectedCandidateCommand}" IsVisible="{Binding HasCandidateSelected}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
               </StackPanel>
             </Border>
@@ -157,11 +157,19 @@
                   <TextBlock Classes="label" Text="{Binding CandidatesHeading}" />
                   <TextBlock Classes="muted" Text="Right-click a row and choose Replace (or Pick on an empty slot) to see candidates." IsVisible="{Binding !HasSelectedEntry}" TextWrapping="Wrap" />
                   <TextBlock Classes="muted" Text="Loading…" IsVisible="{Binding LoadingCandidates}" />
-                  <TextBlock Classes="muted" Text="Click a candidate to see its schedule; double-click to assign." IsVisible="{Binding Candidates.Count}" />
+                  <TextBlock Classes="muted" Text="Hover or click a candidate for its map (● this song, ○ same artist); double-click to assign." IsVisible="{Binding Candidates.Count}" TextWrapping="Wrap" />
                   <ItemsControl ItemsSource="{Binding Candidates}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:CandidateRow">
-                        <Border Classes="cand" Classes.selected="{Binding Selected}" BorderBrush="{Binding BorderColor, Converter={StaticResource HexBrush}}" PointerPressed="OnCandidatePressed" DoubleTapped="OnCandidateTapped" ToolTip.Tip="{Binding ViolationText}">
+                        <Border Classes="cand" Classes.selected="{Binding Selected}" BorderBrush="{Binding BorderColor, Converter={StaticResource HexBrush}}" PointerPressed="OnCandidatePressed" DoubleTapped="OnCandidateTapped" PointerEntered="OnCandidateEntered" ToolTip.ShowDelay="350" ToolTip.Placement="Left">
+                          <ToolTip.Tip>
+                            <StackPanel Spacing="4" MaxWidth="420">
+                              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" />
+                              <TextBlock Text="{Binding Artist}" Classes="muted" />
+                              <ctl:BubbleMapControl Plays="{Binding MapPlays}" ArtistPlays="{Binding MapArtistPlays}" />
+                              <TextBlock Text="{Binding ViolationText}" Classes="danger" IsVisible="{Binding FailsHard}" TextWrapping="Wrap" />
+                            </StackPanel>
+                          </ToolTip.Tip>
                           <StackPanel>
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
                             <StackPanel Orientation="Horizontal" Spacing="8">

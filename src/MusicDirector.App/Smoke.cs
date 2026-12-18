@@ -134,6 +134,19 @@ public static class Smoke
                     }
                 }
                 if (vm.Current is CategoriesViewModel catVm) { catVm.NewMusicCommand.Execute(null); await Task.Delay(200); }
+                if (vm.Current is LogEditViewModel lvm && lvm.Entries.FirstOrDefault(e => e.HasSong) is { } firstEntry)
+                {
+                    // open the candidates panel for a filled slot and load one candidate's map (song + artist plays)
+                    await lvm.Pick(firstEntry);
+                    var cand = lvm.Candidates.FirstOrDefault();
+                    if (cand is not null) await lvm.LoadCandidateMap(cand);
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    var okCand = lvm.PanelOpen && lvm.Candidates.Count > 0 && cand?.MapPlays is not null && cand.MapArtistPlays is not null;
+                    report.AppendLine($"    candidates: {(okCand ? "ok" : "FAILED")} count={lvm.Candidates.Count} mapPlays={cand?.MapPlays?.Count} artistPlays={cand?.MapArtistPlays?.Count}");
+                    if (!okCand) failures++;
+                    Save(window, Path.Combine(outDir, "log-candidates.png"));
+                    lvm.ClearSelectionCommand.Execute(null);
+                }
                 if (vm.Current is ImportViewModel ivm && Environment.GetEnvironmentVariable("MD_SMOKE_WAVS") is { Length: > 0 } wavs && Directory.Exists(wavs))
                 {
                     await ivm.AddDropped(new[] { wavs });

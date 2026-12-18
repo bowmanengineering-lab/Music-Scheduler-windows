@@ -80,6 +80,10 @@ public sealed partial class CandidateRow : ObservableObject
 {
     public ScheduleService.Candidate Candidate { get; }
     [ObservableProperty] private bool _selected;
+    // Schedule map shown on hover: this song's plays and the artist's other plays (loaded once)
+    [ObservableProperty] private IReadOnlyList<BubblePlay>? _mapPlays;
+    [ObservableProperty] private IReadOnlyList<BubblePlay>? _mapArtistPlays;
+    public bool MapRequested { get; set; }
     public CandidateRow(ScheduleService.Candidate c) => Candidate = c;
     public Song Song => Candidate.Song;
     public string Title => Song.Title;
@@ -146,6 +150,7 @@ public sealed partial class LogEditViewModel : ViewModelBase
     [ObservableProperty] private int _libraryTotal;
     [ObservableProperty] private bool _showUnscheduled;
     [ObservableProperty] private IReadOnlyList<BubblePlay>? _bubblePlays;
+    [ObservableProperty] private IReadOnlyList<BubblePlay>? _bubbleArtistPlays;
     [ObservableProperty] private string _bubbleTitle = "";
     [ObservableProperty] private bool _showBubble;
     private List<Song> _libraryAll = new();
@@ -457,13 +462,35 @@ public sealed partial class LogEditViewModel : ViewModelBase
 
     private async Task LoadBubble(Song song, bool panel = true)
     {
-        BubbleTitle = song.Title; ShowBubble = panel; BubblePlays = null;
+        BubbleTitle = song.Title; ShowBubble = panel; BubblePlays = null; BubbleArtistPlays = null;
+        var (plays, artist) = await LoadMaps(song);
+        BubblePlays = plays; BubbleArtistPlays = artist;
+    }
+
+    /// <summary>(this song's plays, the artist's other plays) as map points; empty lists on error.</summary>
+    private async Task<(IReadOnlyList<BubblePlay> Song, IReadOnlyList<BubblePlay> Artist)> LoadMaps(Song song)
+    {
         try
         {
-            var (past, future) = await Task.Run(() => _main.State.Schedule.SongScheduleGrid(_main.Tenant, song.Id));
-            BubblePlays = past.Concat(future).Select(p => new BubblePlay(DateOnly.FromDateTime(p.ScheduledTime), p.ScheduledTime.Hour)).ToList();
+            var t = _main.Tenant;
+            return await Task.Run(() =>
+            {
+                var (p1, f1) = _main.State.Schedule.SongScheduleGrid(t, song.Id);
+                var (p2, f2) = song.ArtistId.Length > 0 ? _main.State.Schedule.ArtistScheduleGrid(t, song.ArtistId, song.Id) : (new(), new());
+                static BubblePlay Pt(ScheduleService.GridPlay p) => new(DateOnly.FromDateTime(p.ScheduledTime), p.ScheduledTime.Hour);
+                return ((IReadOnlyList<BubblePlay>)p1.Concat(f1).Select(Pt).ToList(), (IReadOnlyList<BubblePlay>)p2.Concat(f2).Select(Pt).ToList());
+            });
         }
-        catch { BubblePlays = Array.Empty<BubblePlay>(); }
+        catch { return (Array.Empty<BubblePlay>(), Array.Empty<BubblePlay>()); }
+    }
+
+    /// <summary>Hovering a candidate: load its map once so the tooltip can show it.</summary>
+    public async Task LoadCandidateMap(CandidateRow c)
+    {
+        if (c.MapRequested) return;
+        c.MapRequested = true;
+        var (plays, artist) = await LoadMaps(c.Song);
+        c.MapPlays = plays; c.MapArtistPlays = artist;
     }
 
     [RelayCommand] private void HideBubble() => ShowBubble = false;

@@ -12,15 +12,24 @@ public sealed record BubblePlay(DateOnly Date, int Hour);
 public sealed class BubbleMapControl : Control
 {
     public static readonly StyledProperty<IReadOnlyList<BubblePlay>?> PlaysProperty = AvaloniaProperty.Register<BubbleMapControl, IReadOnlyList<BubblePlay>?>(nameof(Plays));
+    /// <summary>Plays of the same artist's other songs: drawn as rings so a clash with the song's own plays is obvious.</summary>
+    public static readonly StyledProperty<IReadOnlyList<BubblePlay>?> ArtistPlaysProperty = AvaloniaProperty.Register<BubbleMapControl, IReadOnlyList<BubblePlay>?>(nameof(ArtistPlays));
     public IReadOnlyList<BubblePlay>? Plays { get => GetValue(PlaysProperty); set => SetValue(PlaysProperty, value); }
+    public IReadOnlyList<BubblePlay>? ArtistPlays { get => GetValue(ArtistPlaysProperty); set => SetValue(ArtistPlaysProperty, value); }
 
     private const double LabelW = 64, RowH = 16, ColW = 12, HeaderH = 14;
 
-    static BubbleMapControl() { AffectsRender<BubbleMapControl>(PlaysProperty); AffectsMeasure<BubbleMapControl>(PlaysProperty); }
+    static BubbleMapControl()
+    {
+        AffectsRender<BubbleMapControl>(PlaysProperty, ArtistPlaysProperty);
+        AffectsMeasure<BubbleMapControl>(PlaysProperty, ArtistPlaysProperty);
+    }
+
+    private IEnumerable<BubblePlay> All => (Plays ?? Array.Empty<BubblePlay>()).Concat(ArtistPlays ?? Array.Empty<BubblePlay>());
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        var rows = (Plays ?? Array.Empty<BubblePlay>()).Select(p => p.Date).Distinct().Count();
+        var rows = All.Select(p => p.Date).Distinct().Count();
         return new Size(LabelW + 24 * ColW, HeaderH + Math.Max(1, rows) * RowH + 18);
     }
 
@@ -29,7 +38,8 @@ public sealed class BubbleMapControl : Control
         var tf = new Typeface("Segoe UI, Inter, sans-serif");
         var muted = new SolidColorBrush(Color.Parse("#9aa1ad"));
         var plays = Plays ?? Array.Empty<BubblePlay>();
-        var dates = plays.Select(p => p.Date).Distinct().OrderBy(d => d).ToList();
+        var artist = ArtistPlays ?? Array.Empty<BubblePlay>();
+        var dates = All.Select(p => p.Date).Distinct().OrderBy(d => d).ToList();
         var today = DateOnly.FromDateTime(DateTime.Today);
         foreach (var h in new[] { 0, 6, 12, 18 })
         {
@@ -38,10 +48,11 @@ public sealed class BubbleMapControl : Control
         }
         if (dates.Count == 0)
         {
-            ctx.DrawText(new FormattedText("No scheduled plays", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 11, muted), new Point(0, HeaderH + 2));
+            ctx.DrawText(new FormattedText(Plays is null ? "Loading…" : "No scheduled plays", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 11, muted), new Point(0, HeaderH + 2));
             return;
         }
         var set = plays.Select(p => (p.Date, p.Hour)).ToHashSet();
+        var artistSet = artist.Select(p => (p.Date, p.Hour)).ToHashSet();
         var grid = new SolidColorBrush(Color.Parse("#2c3039"));
         for (int r = 0; r < dates.Count; r++)
         {
@@ -53,11 +64,13 @@ public sealed class BubbleMapControl : Control
             for (int h = 0; h < 24; h++)
             {
                 var cx = LabelW + h * ColW + ColW / 2; var cy = y + RowH / 2;
-                if (set.Contains((d, h))) ctx.DrawEllipse(new SolidColorBrush(color), null, new Point(cx, cy), 4, 4);
-                else ctx.DrawEllipse(grid, null, new Point(cx, cy), 1.2, 1.2);
+                bool song = set.Contains((d, h)), other = artistSet.Contains((d, h));
+                if (song) ctx.DrawEllipse(new SolidColorBrush(color), null, new Point(cx, cy), 4, 4);
+                if (other) ctx.DrawEllipse(null, new Pen(new SolidColorBrush(Color.Parse("#c084fc")), 1.5), new Point(cx, cy), song ? 5.5 : 4, song ? 5.5 : 4);
+                if (!song && !other) ctx.DrawEllipse(grid, null, new Point(cx, cy), 1.2, 1.2);
             }
         }
-        var legend = new FormattedText("▪ past   ▪ today   ▪ upcoming", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 9, muted);
+        var legend = new FormattedText("● this song (grey past · amber today · blue upcoming)   ○ same artist, other songs", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 9, muted);
         ctx.DrawText(legend, new Point(0, HeaderH + dates.Count * RowH + 4));
     }
 }
