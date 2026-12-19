@@ -268,6 +268,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
 
     private void HintsChanged() { OnPropertyChanged(nameof(HintCount)); OnPropertyChanged(nameof(HintBadge)); OnPropertyChanged(nameof(SetHintLabel)); OnPropertyChanged(nameof(CanSetHint)); }
 
+    [RelayCommand] private Task OpenIntroReview() => _main.Navigate("intros");
     [RelayCommand] private void ToggleHints() => HintsExpanded = !HintsExpanded;
     [RelayCommand] private void SortHints(string by) => HintSort = by;
     [RelayCommand] private void ClearHints() { foreach (var h in HintRows) h.Target = null; }

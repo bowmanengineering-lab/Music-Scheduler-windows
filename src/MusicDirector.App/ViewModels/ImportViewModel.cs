@@ -126,8 +126,8 @@ public sealed partial class ImportViewModel : ViewModelBase
     {
         if (newValue is null) { if (oldValue is not null) FilenamePattern = oldValue; return; }   // a recycled ComboBox pushes null
         _main.State.Preferences.FilenamePattern = FilenameParser.KeyOf(newValue.Pattern); _main.State.SavePrefs();
-        // re-read the names of MP3s already listed; tag values are never touched
-        foreach (var r in Rows.Where(r => r.Row.IsMp3))
+        // re-read the file names of the rows already listed; values the files' own data supplies are never touched
+        foreach (var r in Rows.Where(r => r.Row.UsesFilenamePattern))
         {
             ImportService.ApplyFilenamePattern(r.Row, newValue.Pattern);
             r.Refresh();
@@ -161,17 +161,25 @@ public sealed partial class ImportViewModel : ViewModelBase
     public override Task OnActivatedAsync() => RunAsync(() =>
     {
         var cats = _main.State.Library.ListCategories(_main.Tenant);
-        OnUi(() =>
+        OnUi(() => ApplyCategories(cats));
+    });
+
+    /// <summary>Rebuild the category choices; every row takes the choice matching its Row.CategoryId. Runs on the UI thread.</summary>
+    private void ApplyCategories(List<Category> cats)
+    {
         {
             _categories = cats;
+            // Clearing the choice list makes the grid's drop-downs push "nothing selected", which the row guard
+            // answers by restoring a stale choice: read every row's category first.
+            var wanted = Rows.ToDictionary(r => r, r => r.Row.CategoryId);
             var keep = BulkCategory?.Id;
             CategoryChoices.Clear(); CategoryChoices.Add(new CategoryChoice(null, "— uncategorized —"));
             BulkChoices.Clear(); BulkChoices.Add(new CategoryChoice(null, "Set category for selected…")); BulkChoices.Add(new CategoryChoice("__new__", "+ New category…"));
             foreach (var c in cats.Where(c => !c.IsUncategorized)) { var ch = new CategoryChoice(c.Id, $"{c.ShortCode} — {c.Name}"); CategoryChoices.Add(ch); BulkChoices.Add(ch); }
             BulkCategory = BulkChoices.FirstOrDefault(b => b.Id == keep && keep != "__new__") ?? BulkChoices[0];
-            foreach (var r in Rows) { var cur = r.Row.CategoryId; r.Category = CategoryChoices.FirstOrDefault(c => c.Id == cur) ?? CategoryChoices[0]; r.Notify(nameof(ImportRow.CategoryChoices)); }
-        });
-    });
+            foreach (var r in Rows) { var cur = wanted.GetValueOrDefault(r); r.Category = CategoryChoices.FirstOrDefault(c => c.Id == cur) ?? CategoryChoices[0]; r.Notify(nameof(ImportRow.CategoryChoices)); }
+        }
+    }
 
     // ── Files in ──────────────────────────────────────────────────────────────
 
@@ -309,11 +317,25 @@ public sealed partial class ImportViewModel : ViewModelBase
         if (!CanCreateCat) return;
         try
         {
-            var cat = new Category { Name = NewCatName.Trim(), ShortCode = NewCatCode.Trim().ToUpperInvariant(), Color = NewCatColor };
-            await Task.Run(() => _main.State.Library.CreateCategory(_main.Tenant, cat));
-            await OnActivatedAsync();
-            var choice = CategoryChoices.FirstOrDefault(c => c.Id == cat.Id);
-            foreach (var r in Rows.Where(r => r.Selected)) r.Category = choice;
+            var code = NewCatCode.Trim().ToUpperInvariant();
+            if (code.Length > 3) code = code[..3];   // the library keeps three characters
+            var name = NewCatName.Trim();
+            var cat = new Category { Name = name, ShortCode = code, Color = NewCatColor };
+            var tenant = _main.Tenant;
+            if (code == "??") { await Dialogs.AlertAsync("?? is the code of the uncategorized category. Choose another code."); return; }
+            var existing = await Task.Run(() => _main.State.Library.ListCategories(tenant));
+            if (existing.FirstOrDefault(c => string.Equals(c.ShortCode, code, StringComparison.OrdinalIgnoreCase) || string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)) is { } dup)
+            {
+                await Dialogs.AlertAsync($"A category \"{dup.Name}\" ({dup.ShortCode}) already exists. Choose it from the list, or use a different name and code.");
+                return;
+            }
+            await Task.Run(() => _main.State.Library.CreateCategory(tenant, cat));
+            // the selected rows get the new category first, then the choice list is rebuilt from the rows (no waiting on a posted refresh)
+            foreach (var r in Rows.Where(r => r.Selected)) r.Row.CategoryId = cat.Id;
+            List<Category> cats;
+            try { cats = await Task.Run(() => _main.State.Library.ListCategories(tenant)); }
+            catch { cats = existing.Append(cat).ToList(); }   // the category exists: still show it and apply it
+            ApplyCategories(cats);
             CancelNewCategory();
         }
         catch (Exception e) { await Dialogs.AlertAsync("Failed to create category: " + e.Message); }

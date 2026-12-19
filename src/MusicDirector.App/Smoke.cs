@@ -251,6 +251,32 @@ public static class Smoke
                     var nullCats = ivm.Rows.Count(r => r.Category is null);
                     report.AppendLine($"    import scanned {ivm.Rows.Count} files, selected {ivm.Rows.Count(r => r.Selected)}, rows with null category after render: {nullCats}");
                     if (nullCats > 0) failures++;
+                    // a category created on the import screen exists afterwards and the selected rows are in it (not "??")
+                    {
+                        ivm.SelectAllCommand.Execute(true);
+                        ivm.NewCatName = "Smoke Category"; ivm.NewCatCode = "smk"; ivm.NewCatColor = "#33aa55";
+                        await ivm.CreateAndApplyCommand.ExecuteAsync(null);
+                        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                        var newCat = state.Library.ListCategories(t).FirstOrDefault(c => c.ShortCode == "SMK");
+                        var rowsOk = newCat is not null && ivm.Rows.Count > 0 && ivm.Rows.All(r => r.Category?.Id == newCat.Id && r.Row.CategoryId == newCat.Id);
+                        var firstRow = ivm.Rows.FirstOrDefault();
+                        string? savedCat = null;
+                        if (firstRow is not null && newCat is not null)
+                        {
+                            var title = firstRow.Row.Title;
+                            await ivm.ImportRows(new List<ImportRow> { firstRow });
+                            var savedSong = state.Library.ListSongs(t).FirstOrDefault(x => x.Title == title && x.CategoryId == newCat.Id);
+                            savedCat = savedSong?.CategoryId;
+                            if (savedSong is not null) state.Library.DeleteSong(t, savedSong.Id);
+                        }
+                        var importOk = newCat is not null && savedCat == newCat.Id;
+                        report.AppendLine($"    new category from the import screen: created={(newCat is not null ? "ok" : "FAILED")} applied-to-rows={(rowsOk ? "ok" : "FAILED")} imported-song-in-it={(importOk ? "ok" : "FAILED")}");
+                        if (!rowsOk || !importOk) failures++;
+                        if (newCat is not null) { try { state.Library.DeleteCategory(t, newCat.Id); } catch { } }
+                        ivm.ClearCommand.Execute(null);
+                        await ivm.OnActivatedAsync(); await Task.Delay(300);
+                        await ivm.AddDropped(new[] { wavs }); await Task.Delay(300);
+                    }
                     // MP3: ID3 tags land in the row; import it; the saved song has them; it plays and has a waveform
                     var mp3Row = ivm.Rows.FirstOrDefault(r => r.Row.FileName.Equals("tagged.mp3", StringComparison.OrdinalIgnoreCase));
                     if (mp3Row is null) { report.AppendLine("    mp3: FAILED (tagged.mp3 not scanned)"); failures++; }

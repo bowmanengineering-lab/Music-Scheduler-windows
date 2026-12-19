@@ -50,6 +50,8 @@ public sealed class ImportService
         public bool HasError => ParseErrors.Count > 0;
         // MP3 only: which fields the ID3 tags supplied (those are never overwritten by the file name)
         public bool IsMp3 { get; set; }
+        /// <summary>Title, artist and album missing from the file's own data are read from its file name by the chosen pattern.</summary>
+        public bool UsesFilenamePattern { get; set; }
         public bool TagHasTitle { get; set; }
         public bool TagHasArtist { get; set; }
         public bool TagHasAlbum { get; set; }
@@ -99,7 +101,12 @@ public sealed class ImportService
             row.ChunksFound = parsed.ChunksFound; row.ParseErrors = parsed.ParseErrors;
             var (auto, cut) = ApplyNamingRules(row.FileName, path, parsed.CategoryHint, parsed.CutId);
             row.AutomationCategory = auto; row.CutId = cut;
-            if (row.Title.Length == 0) row.Title = Path.GetFileNameWithoutExtension(path);
+            // title / artist the cart or INFO data carries win; anything missing is read from the file name
+            // the parser already falls back to the file name when a WAV has no title, so a title equal to it counts as none
+            row.UsesFilenamePattern = true;
+            row.TagHasTitle = row.Title.Length > 0 && !row.Title.Equals(Path.GetFileNameWithoutExtension(path), StringComparison.OrdinalIgnoreCase);
+            row.TagHasArtist = row.ArtistName.Length > 0; row.TagHasAlbum = row.Album.Length > 0;
+            ApplyFilenamePattern(row, pattern);
         }
         catch (Exception e)
         {
@@ -114,7 +121,7 @@ public sealed class ImportService
     /// There is no cart data in an MP3, so intro and EOM start empty (set them in the song editor).</summary>
     private static ScannedRow ScanMp3(ScannedRow row, string path, FilenamePattern pattern)
     {
-        row.IsMp3 = true;
+        row.IsMp3 = true; row.UsesFilenamePattern = true;
         row.ChunksFound = new List<string> { "MP3" };
         try
         {
@@ -145,15 +152,29 @@ public sealed class ImportService
     /// Safe to call again when the user picks another pattern.</summary>
     public static void ApplyFilenamePattern(ScannedRow row, FilenamePattern pattern)
     {
-        if (!row.IsMp3) return;
+        if (!row.UsesFilenamePattern) return;
         var stem = Path.GetFileNameWithoutExtension(row.FileName);
+        if (!row.IsMp3)
+        {
+            // Station WAVs (IDs, sweepers, jingles) are named in many ways: a file that carries its own title is left alone,
+            // and a name that does not split stays exactly as it was (the raw file name, no clean-up).
+            if (row.TagHasTitle) { row.ParseErrors.RemoveAll(e => e == NoArtistNote); return; }
+            var split = FilenameParser.Parse(stem, pattern);
+            var did = split.Artist.Length > 0 || split.Album.Length > 0;
+            row.Title = did && split.Title.Length > 0 ? split.Title : stem;
+            if (!row.TagHasArtist) row.ArtistName = did ? split.Artist : "";
+            if (!row.TagHasAlbum) row.Album = did ? split.Album : "";
+            row.ParseErrors.RemoveAll(e => e == NoArtistNote);
+            return;
+        }
         var parts = FilenameParser.Parse(stem, pattern);
         string stemTitle = FilenameParser.Clean(stem);
         row.Title = row.TagHasTitle ? row.Title : (parts.Title.Length > 0 ? parts.Title : stemTitle);
         if (!row.TagHasArtist) row.ArtistName = parts.Artist;
         if (!row.TagHasAlbum) row.Album = parts.Album;
         row.ParseErrors.RemoveAll(e => e == NoArtistNote);
-        if (row.ArtistName.Length == 0) row.ParseErrors.Add(NoArtistNote);
+        // an MP3 should carry an artist; station WAVs (carts, jingles, spots) often have none and are not flagged for it
+        if (row.IsMp3 && row.ArtistName.Length == 0) row.ParseErrors.Add(NoArtistNote);
     }
 
     public sealed record ImportResult(string FileName, string? SongId, string? ArtistId, bool ArtistCreated, string? Error);

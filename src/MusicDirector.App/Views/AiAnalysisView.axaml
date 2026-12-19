@@ -53,7 +53,10 @@
             <TextBlock Classes="muted" Text="(configure in Settings)" VerticalAlignment="Center" IsVisible="{Binding !AbyssmediaConfigured}" />
           </StackPanel>
           <CheckBox Content="Fix song titles &amp; artist names" IsChecked="{Binding OptTitles}" />
-          <CheckBox Content="Detect intro times" IsChecked="{Binding OptIntros}" />
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <CheckBox Content="Detect intro times" IsChecked="{Binding OptIntros}" />
+            <Button Classes="xs" Content="Review intros and write CART timers…" Command="{Binding OpenIntroReviewCommand}" VerticalAlignment="Center" ToolTip.Tip="The intro detector page: check each detected intro, then save it to the library and, for WAV files, the file's CART chunk" />
+          </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="12" Margin="24,0,0,0" IsVisible="{Binding OptIntros}">
             <RadioButton Content="tiny" IsChecked="{Binding IntroTiny}" GroupName="intro" />
             <RadioButton Content="base" IsChecked="{Binding IntroBase}" GroupName="intro" />

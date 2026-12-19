@@ -26,7 +26,7 @@
         <Button Classes="sm primary" Content="Import a folder…" Command="{Binding ImportFolderCommand}" HorizontalAlignment="Center" ToolTip.Tip="Pick a folder and import every WAV in it (and its subfolders) straight away" />
         <TextBlock Classes="muted" Text="WAV: reads CART and SCOT chunks.  MP3: reads ID3 tags." HorizontalAlignment="Center" />
         <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,4,0,0">
-          <TextBlock Classes="muted" Text="Where an MP3 has no tag, read its file name as" VerticalAlignment="Center" />
+          <TextBlock Classes="muted" Text="Where a file has no title or artist of its own, read its file name as" VerticalAlignment="Center" />
           <ComboBox ItemsSource="{Binding PatternChoices}" SelectedItem="{Binding FilenamePattern}" Width="220" MinHeight="26" FontSize="12">
             <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
           </ComboBox>

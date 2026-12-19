@@ -113,6 +113,11 @@ public class FilenameParserTests
     [InlineData("Artist - Title", FilenamePattern.TitleOnly, "", "Artist - Title", "")]
     [InlineData("2 Unlimited - No Limit", FilenamePattern.ArtistTitle, "2 Unlimited", "No Limit", "")]
     [InlineData("Artist - Title - Remix", FilenamePattern.ArtistTitle, "Artist", "Title - Remix", "")]
+    [InlineData("102.5 The Fox ID", FilenamePattern.ArtistTitle, "", "102.5 The Fox ID", "")]
+    [InlineData("7-Eleven Spot", FilenamePattern.ArtistTitle, "", "7-Eleven Spot", "")]
+    [InlineData("24.7 Rock", FilenamePattern.ArtistTitle, "", "24.7 Rock", "")]
+    [InlineData("07) AC-DC - Thunderstruck", FilenamePattern.ArtistTitle, "AC-DC", "Thunderstruck", "")]
+    [InlineData("12_Foreigner - Head Games", FilenamePattern.ArtistTitle, "Foreigner", "Head Games", "")]
     public void Parses(string stem, FilenamePattern p, string artist, string title, string album)
     {
         var r = FilenameParser.Parse(stem, p);
@@ -189,5 +194,120 @@ public class FilenameParserTests
         var t = Env.T;
         var res = new ImportService(Env.Db).Confirm(t, new[] { new ImportService.ScannedRow { FilePath = @"C:\x\Zero.mp3", FileName = "Zero.mp3", Title = "Zero", ArtistName = "A", DurationMs = 0 } });
         Assert.Contains("no readable length", res[0].Error);
+    }
+}
+
+public class WavFilenameTests
+{
+    private static readonly TestEnv Env = new();
+    private static string Fx(string n) => Path.Combine(AppContext.BaseDirectory, "Fixtures", n);
+
+    /// <summary>A valid 1-second mono 8 kHz PCM WAV with no cart, INFO or other metadata.</summary>
+    private static byte[] BareWav()
+    {
+        var data = new byte[8000];
+        using var ms = new MemoryStream(); using var w = new BinaryWriter(ms);
+        w.Write("RIFF"u8.ToArray()); w.Write(36 + data.Length); w.Write("WAVE"u8.ToArray());
+        w.Write("fmt "u8.ToArray()); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(8000); w.Write(8000); w.Write((short)1); w.Write((short)8);
+        w.Write("data"u8.ToArray()); w.Write(data.Length); w.Write(data);
+        return ms.ToArray();
+    }
+
+    private static string Temp(string name, byte[] bytes)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "md-wav-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+        var f = Path.Combine(dir, name); File.WriteAllBytes(f, bytes); return f;
+    }
+
+    [Fact]
+    public void BareWav_TakesArtistAndTitleFromTheFileName_AndRepatterns()
+    {
+        var f = Temp("Led Zeppelin - Black Dog.wav", BareWav());
+        try
+        {
+            var svc = new ImportService(Env.Db);
+            var row = svc.Scan(f, FilenamePattern.ArtistTitle);
+            Assert.Equal(("Led Zeppelin", "Black Dog"), (row.ArtistName, row.Title));
+            Assert.Empty(row.ParseErrors.Where(e => e == ImportService.NoArtistNote));
+            ImportService.ApplyFilenamePattern(row, FilenamePattern.TitleArtist);
+            Assert.Equal(("Black Dog", "Led Zeppelin"), (row.ArtistName, row.Title));
+            ImportService.ApplyFilenamePattern(row, FilenamePattern.TitleOnly);
+            Assert.Equal(("", "Led Zeppelin - Black Dog"), (row.ArtistName, row.Title));
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(f)!, true); }
+    }
+
+    [Fact]
+    public void StationWavWithNoArtist_IsNotFlagged_AndKeepsItsPlainName()
+    {
+        var f = Temp("Sweeper One.wav", BareWav());
+        try
+        {
+            var row = new ImportService(Env.Db).Scan(f);
+            Assert.Equal("Sweeper One", row.Title); Assert.Equal("", row.ArtistName);
+            Assert.DoesNotContain(row.ParseErrors, e => e == ImportService.NoArtistNote);
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(f)!, true); }
+    }
+
+    [Theory]
+    [InlineData("102.5 The Fox ID.wav", "102.5 The Fox ID")]
+    [InlineData("Sweeper_One.wav", "Sweeper_One")]
+    [InlineData("7-Eleven Spot.wav", "7-Eleven Spot")]
+    public void StationNamesThatDoNotSplit_KeepTheRawName(string file, string expectedTitle)
+    {
+        var f = Temp(file, BareWav());
+        try
+        {
+            var row = new ImportService(Env.Db).Scan(f);
+            Assert.Equal(expectedTitle, row.Title); Assert.Equal("", row.ArtistName);
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(f)!, true); }
+    }
+
+    [Fact]
+    public void WavWithItsOwnTitle_NeverGetsAnArtistGuessedFromTheName()
+    {
+        // a cart-titled cut with no artist in "Sweeper 1 - Rock.wav" must not become artist "Sweeper 1"
+        var dir = Path.Combine(Path.GetTempPath(), "md-wav-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+        var f = Path.Combine(dir, "Sweeper 1 - Rock.wav"); File.Copy(Fx("cart_head.wav"), f);
+        try
+        {
+            using (var fs = File.Open(f, FileMode.Open, FileAccess.ReadWrite))
+            {   // blank the cart's artist field (bytes 68..131 of the CART data), keep the title
+                var bytes = new byte[fs.Length]; fs.Read(bytes, 0, bytes.Length);
+                var i = IndexOf(bytes, "cart"u8.ToArray()); Assert.True(i > 0);
+                for (var k = 0; k < 64; k++) bytes[i + 8 + 68 + k] = 0;
+                fs.Position = 0; fs.Write(bytes, 0, bytes.Length);
+            }
+            var row = new ImportService(Env.Db).Scan(f);
+            Assert.Equal("Head Song", row.Title);
+            Assert.Equal("", row.ArtistName);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static int IndexOf(byte[] hay, byte[] needle)
+    {
+        for (var i = 0; i + needle.Length <= hay.Length; i++) { var ok = true; for (var j = 0; j < needle.Length; j++) if (hay[i + j] != needle[j]) { ok = false; break; } if (ok) return i; }
+        return -1;
+    }
+
+    [Fact]
+    public void EmbeddedCartTitle_WinsOverTheFileName()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "md-wav-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+        var f = Path.Combine(dir, "Wrong Artist - Wrong Title.wav"); File.Copy(Fx("cart_head.wav"), f);
+        try
+        {
+            var embedded = RiffParser.ParseFile(f);
+            var realTitle = embedded.Scot?.Title is { Length: > 0 } st ? st : embedded.Cart?.Title ?? "";
+            var realArtist = embedded.Scot?.Artist is { Length: > 0 } sa ? sa : embedded.Cart?.Artist ?? "";
+            var row = new ImportService(Env.Db).Scan(f, FilenamePattern.ArtistTitle);
+            Assert.True(realTitle.Length > 0, "the fixture is expected to carry an embedded title");
+            Assert.Equal(realTitle, row.Title);
+            if (realArtist.Length > 0) Assert.Equal(realArtist, row.ArtistName);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 }

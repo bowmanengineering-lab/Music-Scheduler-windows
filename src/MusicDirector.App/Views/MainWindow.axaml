@@ -45,7 +45,6 @@
           <Button Classes="nav" Classes.active="{Binding IsImport}" Content="Import" Command="{Binding NavigateToCommand}" CommandParameter="import" />
           <Rectangle Width="1" Height="20" Fill="{DynamicResource MdBorder}" Margin="6,0" />
           <Button Classes="nav" Classes.active="{Binding IsAi}" Content="AI Tools" Command="{Binding NavigateToCommand}" CommandParameter="ai" />
-          <Button Classes="nav" Classes.active="{Binding IsIntros}" Content="Detect Intros" Command="{Binding NavigateToCommand}" CommandParameter="intros" />
         </StackPanel>
       </StackPanel>
     </Border>

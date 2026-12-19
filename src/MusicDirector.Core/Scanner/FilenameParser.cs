@@ -9,7 +9,7 @@ public sealed record FilenameParts(string Artist, string Title, string Album);
 
 public static class FilenameParser
 {
-    private static readonly Regex TrackNumber = new(@"^\s*\d{1,3}\s*[-._)]\s*(?=\S)", RegexOptions.Compiled);
+    private static readonly Regex TrackNumber = new(@"^\s*\d{1,3}(?:\s+-\s+|\.\s+|\)\s+|_)(?=\S)", RegexOptions.Compiled);   // "01 - ", "01. ", "01) ", "01_": never "102.5 The Fox", "7-Eleven", "24.7 Rock"
     private static readonly Regex Separator = new(@"\s+[-–—]\s+", RegexOptions.Compiled);
     private static readonly Regex Spaces = new(@"\s{2,}", RegexOptions.Compiled);
 
