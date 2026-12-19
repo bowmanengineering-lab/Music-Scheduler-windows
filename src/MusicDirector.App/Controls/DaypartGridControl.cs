@@ -19,7 +19,7 @@ public sealed class DaypartGridControl : Control
 
     static DaypartGridControl() { AffectsRender<DaypartGridControl>(RestrictionsProperty); }
 
-    public DaypartGridControl() { Cursor = new Cursor(StandardCursorType.Hand); Width = LabelW + 24 * Cell; Height = HeaderH + 7 * Cell; }
+    public DaypartGridControl() { ThemeWatch.Attach(this); Cursor = new Cursor(StandardCursorType.Hand); Width = LabelW + 24 * Cell; Height = HeaderH + 7 * Cell; }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
@@ -38,9 +38,9 @@ public sealed class DaypartGridControl : Control
     public override void Render(DrawingContext ctx)
     {
         var tf = new Typeface("Segoe UI, Inter, sans-serif");
-        var muted = new SolidColorBrush(Color.Parse("#6B675E"));
-        var empty = new SolidColorBrush(Color.Parse("#E3DED2"));
-        var blocked = new SolidColorBrush(Color.Parse("#D23A1E"));
+        var muted = ThemeColors.Brush(this, "MdTextMuted", "#6B675E");
+        var empty = ThemeColors.Brush(this, "MdSurface3", "#E3DED2");
+        var blocked = ThemeColors.Brush(this, "MdAccent", "#D23A1E");
         var set = (Restrictions ?? new()).Where(r => r.Day is int && r.Hour is int).Select(r => (r.Day!.Value, r.Hour!.Value)).ToHashSet();
         for (int h = 0; h < 24; h++)
         {

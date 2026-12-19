@@ -21,6 +21,7 @@ public partial class App : Application
             if (args.Length >= 2 && args[0] == "--license-check") { Smoke.LicenseCheck(args[1], args.Length >= 3 ? args[2] : null); return; }
             if (args.Length >= 3 && args[0] == "--smoke")
             {
+                ThemeService.Apply(Environment.GetEnvironmentVariable("MD_SMOKE_THEME") is { Length: > 0 } th ? th : "light");   // smoke runs do not follow the machine
                 var win = new MainWindow();
                 desktop.MainWindow = win;
                 desktop.ShutdownMode = Avalonia.Controls.ShutdownMode.OnExplicitShutdown;
@@ -40,8 +41,10 @@ public partial class App : Application
                 base.OnFrameworkInitializationCompleted();
                 return;
             }
+            ThemeService.Apply(state.Preferences.Theme);
             var vm = new MainViewModel(state);
             desktop.MainWindow = new MainWindow { DataContext = vm };
+            ActualThemeVariantChanged += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(vm.RefreshTheme);
             vm.StartLicensing();
             _ = vm.CheckForUpdatesQuietly();
             desktop.Exit += (_, _) => state.Dispose();

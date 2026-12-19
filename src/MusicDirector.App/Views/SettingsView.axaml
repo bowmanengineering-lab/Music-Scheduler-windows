@@ -32,6 +32,15 @@
 
     <Border Classes="card">
       <StackPanel Spacing="6">
+        <TextBlock Classes="h2" Text="Appearance" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="Light paper, dark night edition, or follow Windows. Saved on this computer." />
+        <ComboBox ItemsSource="{Binding ThemeChoices}" SelectedItem="{Binding Theme}" Width="220" HorizontalAlignment="Left">
+          <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+      </StackPanel>
+    </Border>
+    <Border Classes="card">
+      <StackPanel Spacing="6">
         <TextBlock Classes="h2" Text="Updates" />
         <TextBlock Classes="muted" Text="{Binding CurrentVersion, StringFormat='Installed version {0}. New builds are published on streamindemon.com; Music Director also looks once when it starts.'}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding UpdateStatus}" TextWrapping="Wrap" />

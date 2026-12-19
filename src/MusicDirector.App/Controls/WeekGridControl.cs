@@ -44,7 +44,7 @@ public sealed class WeekGridControl : Control
         AffectsRender<WeekGridControl>(SlotsProperty, ClocksProperty, BrushClockIdProperty, EmptyBrushProperty, LabelBrushProperty);
     }
 
-    public WeekGridControl() { Cursor = new Cursor(StandardCursorType.Cross); ClipToBounds = true; }
+    public WeekGridControl() { ThemeWatch.Attach(this); Cursor = new Cursor(StandardCursorType.Cross); ClipToBounds = true; }
 
     public void Refresh() => InvalidateVisual();
 
@@ -123,8 +123,8 @@ public sealed class WeekGridControl : Control
 
     public override void Render(DrawingContext ctx)
     {
-        var labelBrush = LabelBrush ?? Brushes.Gray;
-        var emptyBrush = EmptyBrush ?? new SolidColorBrush(Color.Parse("#E3DED2"));
+        var labelBrush = LabelBrush ?? ThemeColors.Brush(this, "MdTextMuted", "#6B675E");
+        var emptyBrush = EmptyBrush ?? ThemeColors.Brush(this, "MdSurface3", "#E3DED2");
         var tf = new Typeface("Segoe UI, Inter, sans-serif");
         var tfBold = new Typeface("Segoe UI, Inter, sans-serif", FontStyle.Normal, FontWeight.Bold);
         double cw = CellW, ch = CellH;
@@ -145,7 +145,7 @@ public sealed class WeekGridControl : Control
         (int d0, int d1, int h0, int h1)? sel = null;
         if (_painting && _anchor is { } a && _corner is { } c) sel = (Math.Min(a.Day, c.Day), Math.Max(a.Day, c.Day), Math.Min(a.Hour, c.Hour), Math.Max(a.Hour, c.Hour));
         var brushClock = BrushClockId is not null ? clocks.GetValueOrDefault(BrushClockId) : null;
-        var white = Brushes.White;
+        var white = ThemeColors.Brush(this, "MdBadgeText", "#FFFFFF");
 
         for (int d = 0; d < 7; d++)
             for (int h = 0; h < 24; h++)
@@ -157,7 +157,7 @@ public sealed class WeekGridControl : Control
                 if (id is not null)
                 {
                     if (clocks.TryGetValue(id, out var cl)) { fill = new SolidColorBrush(ParseColor(cl.Color)); label = Trunc(cl.Name); }
-                    else { fill = new SolidColorBrush(Color.Parse("#555555")); label = Trunc(id); }
+                    else { fill = new SolidColorBrush(ParseColor("#555555")); label = Trunc(id); }
                 }
                 ctx.FillRectangle(fill, rect, 2);
                 bool inSel = sel is { } s && d >= s.d0 && d <= s.d1 && h >= s.h0 && h <= s.h1;

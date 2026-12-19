@@ -22,6 +22,7 @@ public sealed class AppState : IDisposable
         public bool PrintDoPrint { get; set; }
         public string? ImportBaseFolder { get; set; }
         public string? FilenamePattern { get; set; }
+        public string? Theme { get; set; }   // "system" (default), "light", "dark"
         public int LibraryPageSize { get; set; } = 50;
         // Licensing: the id this install registered under, and the last answer from the server
         public string? InstallId { get; set; }

@@ -4,22 +4,40 @@
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="MdSurface" Color="#F4F1EA" />
-          <SolidColorBrush x:Key="MdSurface2" Color="#ECE7DC" />
-          <SolidColorBrush x:Key="MdSurface3" Color="#E3DED2" />
-          <SolidColorBrush x:Key="MdBorder" Color="#CFC9BC" />
-          <SolidColorBrush x:Key="MdText" Color="#1A1A18" />
-          <SolidColorBrush x:Key="MdTextMuted" Color="#6B675E" />
-          <SolidColorBrush x:Key="MdAccent" Color="#D23A1E" />
-          <SolidColorBrush x:Key="MdAccentLight" Color="#1FD23A1E" />
-          <SolidColorBrush x:Key="MdDanger" Color="#D23A1E" />
-          <SolidColorBrush x:Key="MdSuccess" Color="#2E7D4F" />
-          <SolidColorBrush x:Key="MdWarning" Color="#B5841A" />
-          <SolidColorBrush x:Key="MdBackground" Color="#F4F1EA" />
-          <SolidColorBrush x:Key="MdInk" Color="#1A1A18" />
-          <SolidColorBrush x:Key="MdPaper" Color="#F4F1EA" />
+          <Color x:Key="SystemAccentColor">#F26B4B</Color>
+          <Color x:Key="SystemAccentColorLight1">#F58A6F</Color>
+          <Color x:Key="SystemAccentColorLight2">#F8A792</Color>
+          <Color x:Key="SystemAccentColorLight3">#FAC2B3</Color>
+          <Color x:Key="SystemAccentColorDark1">#D0553A</Color>
+          <Color x:Key="SystemAccentColorDark2">#A94330</Color>
+          <Color x:Key="SystemAccentColorDark3">#823426</Color>
+          <SolidColorBrush x:Key="MdSurface" Color="#191815" />
+          <SolidColorBrush x:Key="MdSurface2" Color="#26241F" />
+          <SolidColorBrush x:Key="MdSurface3" Color="#2E2B25" />
+          <SolidColorBrush x:Key="MdBorder" Color="#3B3830" />
+          <SolidColorBrush x:Key="MdText" Color="#ECE7DB" />
+          <SolidColorBrush x:Key="MdTextMuted" Color="#A39D8F" />
+          <SolidColorBrush x:Key="MdAccent" Color="#F26B4B" />
+          <SolidColorBrush x:Key="MdAccentLight" Color="#2EF26B4B" />
+          <SolidColorBrush x:Key="MdDanger" Color="#F26B4B" />
+          <SolidColorBrush x:Key="MdSuccess" Color="#5DB884" />
+          <SolidColorBrush x:Key="MdWarning" Color="#DDA843" />
+          <SolidColorBrush x:Key="MdBackground" Color="#191815" />
+          <SolidColorBrush x:Key="MdInk" Color="#ECE7DB" />
+          <SolidColorBrush x:Key="MdPaper" Color="#191815" />
+          <SolidColorBrush x:Key="MdBlue" Color="#78A4E0" />
+          <SolidColorBrush x:Key="MdPurple" Color="#B98AE0" />
+          <SolidColorBrush x:Key="MdBadgeText" Color="#15140F" />
+          <SolidColorBrush x:Key="MdOverlay" Color="#22201C" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
+          <Color x:Key="SystemAccentColor">#D23A1E</Color>
+          <Color x:Key="SystemAccentColorLight1">#E0603F</Color>
+          <Color x:Key="SystemAccentColorLight2">#E98568</Color>
+          <Color x:Key="SystemAccentColorLight3">#F0A592</Color>
+          <Color x:Key="SystemAccentColorDark1">#B02F17</Color>
+          <Color x:Key="SystemAccentColorDark2">#8E2511</Color>
+          <Color x:Key="SystemAccentColorDark3">#6C1C0D</Color>
           <SolidColorBrush x:Key="MdSurface" Color="#F4F1EA" />
           <SolidColorBrush x:Key="MdSurface2" Color="#ECE7DC" />
           <SolidColorBrush x:Key="MdSurface3" Color="#E3DED2" />
@@ -34,6 +52,10 @@
           <SolidColorBrush x:Key="MdBackground" Color="#F4F1EA" />
           <SolidColorBrush x:Key="MdInk" Color="#1A1A18" />
           <SolidColorBrush x:Key="MdPaper" Color="#F4F1EA" />
+          <SolidColorBrush x:Key="MdBlue" Color="#2D5C9A" />
+          <SolidColorBrush x:Key="MdPurple" Color="#8A4FB8" />
+          <SolidColorBrush x:Key="MdBadgeText" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="MdOverlay" Color="#F7F4EC" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -107,8 +129,8 @@
     <Setter Property="Foreground" Value="{DynamicResource MdPaper}" />
   </Style>
   <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="#3A3A36" />
-    <Setter Property="BorderBrush" Value="#3A3A36" />
+    <Setter Property="Background" Value="{DynamicResource MdTextMuted}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MdTextMuted}" />
     <Setter Property="TextBlock.Foreground" Value="{DynamicResource MdPaper}" />
   </Style>
   <Style Selector="Button.danger">
@@ -158,7 +180,7 @@
     <Setter Property="FontFamily" Value="{StaticResource MdMono}" />
     <Setter Property="FontSize" Value="10" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="Foreground" Value="White" />
+    <Setter Property="Foreground" Value="{DynamicResource MdBadgeText}" />
   </Style>
   <Style Selector="Border.banner">
     <Setter Property="Background" Value="{DynamicResource MdSurface2}" />

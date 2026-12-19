@@ -110,6 +110,7 @@ public sealed partial class WeekGridViewModel : ViewModelBase
         return await Dialogs.ConfirmAsync("You have unsaved changes. Discard?", "Unsaved changes", "Discard");
     }
 
+    public override bool HoldsWork => Dirty;
     public override bool CanDeactivate()
     {
         if (!Dirty) return true;

@@ -38,7 +38,7 @@ public sealed partial class EntryRow : ObservableObject
     public string Title => HasSong ? Entry.Song!.Title : IsUnscheduled ? "UNSCHEDULED POSITION" : IsTimesync ? "⏱ TIMESYNC — next hour starts at :00"
         : IsSpotBreak ? (View.EventTitle.Length > 0 ? View.EventTitle : View.EventId.Length > 0 ? View.EventId : "Spot Break") + (View.EventStartsAtSeconds is int s ? $"  @ {s / 60:00}:{s % 60:00}" : "")
         : View.Notes.Length > 0 ? View.Notes : Category?.Name ?? "—";
-    public string TitleColor => IsUnscheduled ? "#D23A1E" : IsTimesync ? "#6B675E" : IsSpotBreak ? "#B5841A" : HasSong ? "#1A1A18" : "#6B675E";
+    public string TitleColor => IsUnscheduled ? Converters.Ink.Danger : IsTimesync ? Converters.Ink.Muted : IsSpotBreak ? Converters.Ink.Warn : HasSong ? Converters.Ink.Text : Converters.Ink.Muted;
     public bool TitleItalic => !HasSong && !IsUnscheduled && !IsSpotBreak && View.Notes.Length > 0;
     public string Artist => Entry.Song?.Artist?.Name ?? "";
     public string Dur => HasSong ? Converters.Fmt.Ms(Entry.Song!.DurationMs) : "";
@@ -51,8 +51,8 @@ public sealed partial class EntryRow : ObservableObject
         get
         {
             var list = new List<FlagChip>();
-            if (Entry.IsLocked) list.Add(new("🔒", "#6B675E", "Locked"));
-            if (Entry.WasManual) list.Add(new("M", "#2D5C9A", "Manual"));
+            if (Entry.IsLocked) list.Add(new("🔒", Converters.Ink.Muted, "Locked"));
+            if (Entry.WasManual) list.Add(new("M", Converters.Ink.Blue, "Manual"));
             foreach (var v in Entry.RuleViolations.OfType<JsonObject>())
             {
                 var sev = v["severity"]?.GetValue<string>() ?? "soft";
@@ -93,7 +93,7 @@ public sealed partial class CandidateRow : ObservableObject
     public int HardCount => Candidate.Violations.Count(v => v.IsHard);
     public bool FailsHard => !Candidate.PassesHard;
     public string Warn => FailsHard ? $"⚠{HardCount}" : "";
-    public string BorderColor => Candidate.PassesHard ? "#2E7D4F" : "#D23A1E";
+    public string BorderColor => Candidate.PassesHard ? Converters.Ink.Ok : Converters.Ink.Danger;
     public string ViolationText => string.Join(", ", Candidate.Violations.Select(v => v.Label.Length > 0 ? v.Label : v.RuleName));
 }
 

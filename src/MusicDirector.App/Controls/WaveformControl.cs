@@ -37,7 +37,7 @@ public sealed class WaveformControl : Control
         AffectsRender<WaveformControl>(PeaksProperty, IntroMsProperty, EomMsProperty, PlayheadSecondsProperty, MessageProperty);
     }
 
-    public WaveformControl() { ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand); Focusable = true; }
+    public WaveformControl() { ThemeWatch.Attach(this); ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand); Focusable = true; }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -110,10 +110,10 @@ public sealed class WaveformControl : Control
     public override void Render(DrawingContext ctx)
     {
         var w = Bounds.Width; var h = Bounds.Height;
-        var bg = new SolidColorBrush(Color.Parse("#ECE7DC"));
+        var bg = ThemeColors.Brush(this, "MdSurface2", "#ECE7DC");
         ctx.FillRectangle(bg, new Rect(0, 0, w, h), 4);
         var tf = new Typeface("Segoe UI, Inter, sans-serif");
-        var muted = new SolidColorBrush(Color.Parse("#6B675E"));
+        var muted = ThemeColors.Brush(this, "MdTextMuted", "#6B675E");
         if (Peaks is null || Duration <= 0)
         {
             var t = new FormattedText(Message ?? "No audio loaded", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 12, muted);
@@ -123,8 +123,8 @@ public sealed class WaveformControl : Control
         var peaks = Peaks;
         double top = LabelH, bottom = h - RulerH, mid = (top + bottom) / 2, half = (bottom - top) / 2 - 2;
         // waveform: one column per pixel, min/max over the buckets it covers
-        var wave = new SolidColorBrush(Color.Parse("#2D5C9A"));
-        var waveDim = new SolidColorBrush(Color.Parse("#9FB4D2"));
+        var wave = ThemeColors.Brush(this, "MdBlue", "#2D5C9A");
+        var waveDim = ThemeColors.Brush(this, "MdBlue", "#2D5C9A", 0.4);
         double bucketsPerPx = ViewDur * WaveformPeaks.PerSecond / Math.Max(1, w);
         int startBucket = (int)(ViewStart * WaveformPeaks.PerSecond);
         for (int x = 0; x < (int)w; x++)
@@ -151,7 +151,7 @@ public sealed class WaveformControl : Control
         for (double s = Math.Ceiling(ViewStart / step) * step; s <= ViewStart + ViewDur; s += step)
         {
             var x = SecToX(s);
-            ctx.DrawLine(new Pen(new SolidColorBrush(Color.Parse("#CFC9BC")), 1), new Point(x, bottom), new Point(x, h));
+            ctx.DrawLine(new Pen(ThemeColors.Brush(this, "MdBorder", "#CFC9BC"), 1), new Point(x, bottom), new Point(x, h));
             var t = new FormattedText($"{(int)s / 60}:{(int)s % 60:00}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 9, muted);
             ctx.DrawText(t, new Point(x + 2, bottom + 1));
         }
@@ -162,7 +162,7 @@ public sealed class WaveformControl : Control
         if (PlayheadSeconds >= ViewStart && PlayheadSeconds <= ViewStart + ViewDur)
         {
             var x = SecToX(PlayheadSeconds);
-            ctx.DrawLine(new Pen(new SolidColorBrush(Color.Parse("#1A1A18")), 1.5), new Point(x, top), new Point(x, bottom));
+            ctx.DrawLine(new Pen(ThemeColors.Brush(this, "MdText", "#1A1A18"), 1.5), new Point(x, top), new Point(x, bottom));
         }
     }
 

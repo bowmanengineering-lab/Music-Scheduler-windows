@@ -188,6 +188,26 @@ public static class Smoke
                         }
                     }
                 }
+                if (vm.Current is LogEditViewModel && page == "log")
+                {
+                    // live theme flip with a log open: it must stay open (same log), and row colours must follow the theme
+                    var openId = ((LogEditViewModel)vm.Current).Log?.Log.Id;
+                    ThemeService.Apply("dark");
+                    await Task.Delay(300); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    vm.RefreshTheme();
+                    for (var w = 0; w < 30 && !(vm.Current is LogEditViewModel l1 && l1.Log is not null); w++) await Task.Delay(100);
+                    var l2 = vm.Current as LogEditViewModel;
+                    var darkOk = l2?.Log?.Log.Id == openId && vm.Page == "log" && l2.Entries.Any(e => e.HasSong && e.TitleColor == "#ECE7DB");
+                    Save(window, Path.Combine(outDir, "log-liveflip-dark.png"));
+                    ThemeService.Apply("light");
+                    await Task.Delay(300); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    vm.RefreshTheme();
+                    for (var w = 0; w < 30 && !(vm.Current is LogEditViewModel l3 && l3.Log is not null); w++) await Task.Delay(100);
+                    var l4 = vm.Current as LogEditViewModel;
+                    var lightOk = l4?.Log?.Log.Id == openId && l4.Entries.Any(e => e.HasSong && e.TitleColor == "#1A1A18");
+                    report.AppendLine($"    live theme flip with a log open: dark={(darkOk ? "ok" : "FAILED")} back to light={(lightOk ? "ok" : "FAILED")}");
+                    if (!darkOk || !lightOk) failures++;
+                }
                 if (vm.Current is ImportViewModel ivm && Environment.GetEnvironmentVariable("MD_SMOKE_WAVS") is { Length: > 0 } wavs && Directory.Exists(wavs))
                 {
                     await ivm.AddDropped(new[] { wavs });

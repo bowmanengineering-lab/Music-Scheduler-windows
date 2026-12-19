@@ -149,9 +149,9 @@ public sealed partial class PositionVm : ObservableObject
         foreach (var i in items) target.Add(i);
     }
     public Category? Category => CategoryId is null ? null : _owner.CategoryById(CategoryId);
-    public string TintColor => IsSpotBreak ? "#B5841A" : IsTimesync ? "#6B675E" : Category?.Color ?? (IsNote ? "#B5841A" : "#000000");
+    public string TintColor => IsSpotBreak ? Converters.Ink.Warn : IsTimesync ? Converters.Ink.Muted : Category?.Color ?? (IsNote ? Converters.Ink.Warn : "#000000");
     public double TintOpacity => IsSpotBreak ? 0.25 : IsTimesync ? 0.18 : Category is not null ? 0.27 : IsNote ? 0.08 : 0;
-    public string EventBorder => EventId.Length == 0 ? "#CFC9BC" : ResolvedEvent is not null ? "#2E7D4F" : EventLookedUp ? "#D23A1E" : "#CFC9BC";
+    public string EventBorder => EventId.Length == 0 ? Converters.Ink.Rule : ResolvedEvent is not null ? Converters.Ink.Ok : EventLookedUp ? Converters.Ink.Danger : Converters.Ink.Rule;
     public string EventTitle => ResolvedEvent?.Title ?? "";
     public string SpotBreakInfo => ResolvedEvent is null ? "" : (ResolvedEvent.StartsAtSeconds is int s ? $"@ {s / 60}:{s % 60:00}  " : "") + Converters.Fmt.Ms(ResolvedEvent.DurationMs);
 
@@ -419,7 +419,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
                 {
                     var anchor = s * 1000.0;
                     PlaceWindow(anchor);
-                    slices.Add(new DialSlice(anchor, dur, "#B5841A", "SB", false));
+                    slices.Add(new DialSlice(anchor, dur, Converters.Ink.Warn, "SB", false));
                     p.Running = FmtMs(anchor + dur);
                     windowStart = anchor + dur;
                     continue;
@@ -437,7 +437,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
 
     private static string SliceColor(PositionVm p) => p.Type switch
     {
-        "music" => p.Category?.Color ?? "#5b9bd5", "spot_break" => "#B5841A", "liner" => "#6B675E", "news" => "#8A2D1E", "promo" => "#8e44ad", "timesync" => "#ffffff", _ => "#aaaaaa",
+        "music" => p.Category?.Color ?? "#5b9bd5", "spot_break" => Converters.Ink.Warn, "liner" => Converters.Ink.Muted, "news" => "#8A2D1E", "promo" => "#8e44ad", "timesync" => "#ffffff", _ => "#aaaaaa",
     };
 
     private static string SliceLabel(PositionVm p) => p.Type switch
@@ -457,6 +457,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
 
     // ── Selection, new, rename, delete ────────────────────────────────────────
 
+    public override bool HoldsWork => IsDirty;
     public override bool CanDeactivate()
     {
         if (!IsDirty) return true;

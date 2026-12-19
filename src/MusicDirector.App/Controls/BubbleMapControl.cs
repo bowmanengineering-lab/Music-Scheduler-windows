@@ -22,6 +22,8 @@ public sealed class BubbleMapControl : Control
 
     private double LabelW => 64 * Scale; private double RowH => 16 * Scale; private double ColW => 12 * Scale; private double HeaderH => 14 * Scale;
 
+    public BubbleMapControl() { ThemeWatch.Attach(this); }
+
     static BubbleMapControl()
     {
         AffectsRender<BubbleMapControl>(PlaysProperty, ArtistPlaysProperty, ScaleProperty);
@@ -39,7 +41,7 @@ public sealed class BubbleMapControl : Control
     public override void Render(DrawingContext ctx)
     {
         var tf = new Typeface("Segoe UI, Inter, sans-serif");
-        var muted = new SolidColorBrush(Color.Parse("#6B675E"));
+        var muted = ThemeColors.Brush(this, "MdTextMuted", "#6B675E");
         var plays = Plays ?? Array.Empty<BubblePlay>();
         var artist = ArtistPlays ?? Array.Empty<BubblePlay>();
         var dates = All.Select(p => p.Date).Distinct().OrderBy(d => d).ToList();
@@ -56,20 +58,20 @@ public sealed class BubbleMapControl : Control
         }
         var set = plays.Select(p => (p.Date, p.Hour)).ToHashSet();
         var artistSet = artist.Select(p => (p.Date, p.Hour)).ToHashSet();
-        var grid = new SolidColorBrush(Color.Parse("#CFC9BC"));
+        var grid = ThemeColors.Brush(this, "MdBorder", "#CFC9BC");
         for (int r = 0; r < dates.Count; r++)
         {
             var d = dates[r];
             var y = HeaderH + r * RowH;
             var label = new FormattedText(d.ToString("MM-dd ddd", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 9 * Scale, muted);
             ctx.DrawText(label, new Point(0, y + (RowH - label.Height) / 2));
-            var color = d < today ? Color.Parse("#6B675E") : d == today ? Color.Parse("#D23A1E") : Color.Parse("#2D5C9A");
+            var color = d < today ? ThemeColors.Get(this, "MdTextMuted", "#6B675E") : d == today ? ThemeColors.Get(this, "MdAccent", "#D23A1E") : ThemeColors.Get(this, "MdBlue", "#2D5C9A");
             for (int h = 0; h < 24; h++)
             {
                 var cx = LabelW + h * ColW + ColW / 2; var cy = y + RowH / 2;
                 bool song = set.Contains((d, h)), other = artistSet.Contains((d, h));
                 if (song) ctx.DrawEllipse(new SolidColorBrush(color), null, new Point(cx, cy), 4 * Scale, 4 * Scale);
-                if (other) ctx.DrawEllipse(null, new Pen(new SolidColorBrush(Color.Parse("#8A4FB8")), 1.5 * Scale), new Point(cx, cy), (song ? 5.5 : 4) * Scale, (song ? 5.5 : 4) * Scale);
+                if (other) ctx.DrawEllipse(null, new Pen(ThemeColors.Brush(this, "MdPurple", "#8A4FB8"), 1.5 * Scale), new Point(cx, cy), (song ? 5.5 : 4) * Scale, (song ? 5.5 : 4) * Scale);
                 if (!song && !other) ctx.DrawEllipse(grid, null, new Point(cx, cy), 1.2 * Scale, 1.2 * Scale);
             }
         }

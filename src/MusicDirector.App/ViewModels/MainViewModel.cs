@@ -88,15 +88,47 @@ public sealed partial class MainViewModel : ObservableObject
             _pages[page] = vm;
         }
         Page = page;
+        _pageParameter = parameter;
         Current = vm;
         await vm.OnActivatedAsync();
     }
+
+    private object? _pageParameter;
+    private static readonly HashSet<string> KeepOnThemeChange = new() { "import", "ai", "intros", "settings" };
 
     [RelayCommand]
     private Task NavigateTo(string page) => Navigate(page);
 
     [RelayCommand]
     private void DismissNotice() => Notice = null;
+
+    private bool _themeRefreshing;
+
+    /// <summary>The theme changed. Cached pages are dropped (they hold colours made for the old theme), and the page on
+    /// screen is rebuilt with its own parameter, unless it holds work a rebuild would lose (unsaved edits, scanned rows,
+    /// a running job): that page keeps its layout, switches its theme-aware parts at once, and shows its category
+    /// colours in the new theme the next time it is opened.</summary>
+    public void RefreshTheme()
+    {
+        if (_themeRefreshing) return;
+        _themeRefreshing = true;
+        try
+        {
+            var page = Page; var param = _pageParameter; var cur = Current;
+            var keep = cur is null || cur.HoldsWork || KeepOnThemeChange.Contains(page) || cur.Busy;
+            _pages.Clear();
+            if (keep) { if (cur is not null) _pages[page] = cur; return; }
+            Current = null;
+            _ = RebuildAsync(page, param);
+        }
+        finally { _themeRefreshing = false; }
+    }
+
+    private async Task RebuildAsync(string page, object? param)
+    {
+        try { await Navigate(page, param); }
+        catch (Exception e) { Notice = "Could not redraw the page for the new theme: " + e.Message; }
+    }
 
     // ── Updates ───────────────────────────────────────────────────────────────
     /// <summary>Set by the start-up check or by Settings; Settings shows it when opened.</summary>

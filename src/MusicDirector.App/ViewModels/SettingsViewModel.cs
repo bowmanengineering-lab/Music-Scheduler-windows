@@ -80,6 +80,23 @@ public sealed partial class SettingsViewModel : ViewModelBase
         return RunAsync(Load);
     }
 
+    // ── Appearance ────────────────────────────────────────────────────────────
+    public sealed record ThemeChoice(string Key, string Label);
+    public List<ThemeChoice> ThemeChoices { get; } = ThemeService.Choices.Select(c => new ThemeChoice(c.Key, c.Label)).ToList();
+    private ThemeChoice? _theme;
+    public ThemeChoice? Theme
+    {
+        get => _theme ??= ThemeChoices.FirstOrDefault(c => c.Key == (_main.State.Preferences.Theme ?? "system")) ?? ThemeChoices[0];
+        set
+        {
+            if (value is null || ReferenceEquals(value, _theme)) return;   // a recycled ComboBox pushes null
+            _theme = value; OnPropertyChanged();
+            ThemeService.Apply(value.Key);
+            _main.State.Preferences.Theme = value.Key == "system" ? null : value.Key;
+            try { _main.State.SavePrefs(); } catch { /* the choice still applies for this session */ }
+        }
+    }
+
     // ── Updates ───────────────────────────────────────────────────────────────
     public string CurrentVersion => UpdateService.Current.ToString(3);
     [ObservableProperty] private string _updateStatus = "Not checked yet.";
@@ -91,6 +108,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private CancellationTokenSource? _updateCts;
 
     /// <summary>Leaving the page mid-download would orphan it (station switch rebuilds pages).</summary>
+    public override bool HoldsWork => true;   // its colours are all theme resources; rebuilding would drop unsaved fields
     public override bool CanDeactivate()
     {
         if (!UpdateDownloading) return true;

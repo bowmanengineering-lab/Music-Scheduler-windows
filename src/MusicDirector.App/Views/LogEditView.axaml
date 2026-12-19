@@ -188,7 +188,7 @@
                     <ItemsControl ItemsSource="{Binding FallbackSongs}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:LibSongRow">
-                          <Border Classes="cand" BorderBrush="#D23A1E" DoubleTapped="OnLibraryTapped">
+                          <Border Classes="cand" BorderBrush="{DynamicResource MdDanger}" DoubleTapped="OnLibraryTapped">
                             <StackPanel>
                               <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                               <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="{Binding Artist}" Classes="muted" /><TextBlock Text="{Binding Dur}" Classes="mono" /></StackPanel>
@@ -211,7 +211,7 @@
                   <ItemsControl ItemsSource="{Binding LibrarySongs}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:LibSongRow">
-                        <Border Classes="cand" BorderBrush="#2E7D4F" DoubleTapped="OnLibraryTapped">
+                        <Border Classes="cand" BorderBrush="{DynamicResource MdSuccess}" DoubleTapped="OnLibraryTapped">
                           <DockPanel>
                             <Border DockPanel.Dock="Right" Classes="badge" Background="{Binding CatColor, Converter={StaticResource HexBrush}}" VerticalAlignment="Center" IsVisible="{Binding $parent[UserControl].DataContext.ShowLibraryCat}"><TextBlock Text="{Binding CatCode}" /></Border>
                             <StackPanel>
@@ -280,7 +280,7 @@
         </Border>
         <!-- Schedule map: large, centred over the log -->
         <Border IsVisible="{Binding ShowBubble}" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="900" Padding="22" CornerRadius="10"
-                Background="#F7F4EC" BorderBrush="{DynamicResource MdInk}" BorderThickness="1,1,1,3" BoxShadow="0 10 30 0 #40000000">
+                Background="{DynamicResource MdOverlay}" BorderBrush="{DynamicResource MdInk}" BorderThickness="1,1,1,3" BoxShadow="0 10 30 0 #40000000">
           <StackPanel Spacing="10">
             <DockPanel>
               <Button DockPanel.Dock="Right" Classes="sm" Content="✕" Command="{Binding HideBubbleCommand}" ToolTip.Tip="Close (Esc)" />

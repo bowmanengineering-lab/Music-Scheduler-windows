@@ -44,4 +44,7 @@ public abstract partial class ViewModelBase : ObservableObject
 
     public virtual Task OnActivatedAsync() => Task.CompletedTask;
     public virtual bool CanDeactivate() => true;
+    /// <summary>True when rebuilding this page would lose something (unsaved edits, scanned rows, a running job, a
+    /// download). Unlike CanDeactivate it never changes state or shows a message.</summary>
+    public virtual bool HoldsWork => false;
 }

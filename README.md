@@ -91,3 +91,10 @@ name. Length comes from the decoder the player uses. An MP3 has no CART chunk, s
 the library only. Alt+Up / Alt+Down move the selected log row (or the focused clock position); rows also drag from
 anywhere. macOS `._` stub files and hidden files are skipped; a file with no readable length is listed but not ticked
 and is refused on import. TagLibSharp (LGPL-2.1) is shipped as a separate DLL.
+
+## Themes
+
+Settings → Appearance: Same as Windows (default), Light, or Dark. The choice is saved per computer in prefs.json.
+A change while the app is open redraws the page you are on with its own parameters (an open log stays open). Pages
+that hold work a redraw would lose (unsaved clock or grid edits, scanned import rows, running jobs) keep their
+layout and show their category colours in the new theme the next time they are opened.

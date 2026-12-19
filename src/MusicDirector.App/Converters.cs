@@ -9,6 +9,18 @@ public static class Ink
 {
     /// <summary>A category's stored colour as it prints on paper: saturation eased and lightness
     /// capped so a neon green or pale yellow reads as an ink. Hue is kept, so colours stay recognisable.</summary>
+    /// <summary>True while the app shows its dark theme (the actual variant, so "System" resolves).</summary>
+    public static bool Dark => Avalonia.Application.Current?.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark;
+
+    // semantic colours as hex text for view models that hand colour strings to the views
+    public static string Text => Dark ? "#ECE7DB" : "#1A1A18";
+    public static string Muted => Dark ? "#A39D8F" : "#6B675E";
+    public static string Rule => Dark ? "#3B3830" : "#CFC9BC";
+    public static string Danger => Dark ? "#F26B4B" : "#D23A1E";
+    public static string Warn => Dark ? "#DDA843" : "#B5841A";
+    public static string Ok => Dark ? "#5DB884" : "#2E7D4F";
+    public static string Blue => Dark ? "#78A4E0" : "#2D5C9A";
+
     public static Color ForPaper(Color c)
     {
         double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
@@ -21,14 +33,19 @@ public static class Ink
             h /= 6;
         }
         s = Math.Min(s * 0.62, 0.62);
-        l = Math.Clamp(l * 0.82, 0.22, 0.42);
+        l = Dark ? Math.Clamp(l, 0.60, 0.70) : Math.Clamp(l * 0.82, 0.22, 0.42);
         double q = l < 0.5 ? l * (1 + s) : l + s - l * s, pp = 2 * l - q;
         static double Hue(double p, double q, double t) { if (t < 0) t += 1; if (t > 1) t -= 1; return t < 1.0 / 6 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2.0 / 3 ? p + (q - p) * (2.0 / 3 - t) * 6 : p; }
         return d <= 1e-6 ? Color.FromArgb(c.A, (byte)(l * 255), (byte)(l * 255), (byte)(l * 255))
             : Color.FromArgb(c.A, (byte)Math.Round(Hue(pp, q, h + 1.0 / 3) * 255), (byte)Math.Round(Hue(pp, q, h) * 255), (byte)Math.Round(Hue(pp, q, h - 1.0 / 3) * 255));
     }
+    // the semantic colours above are already right for their theme: never re-toned like a category colour
+    private static readonly HashSet<string> Chrome = new(StringComparer.OrdinalIgnoreCase)
+        { "#ECE7DB", "#1A1A18", "#A39D8F", "#6B675E", "#3B3830", "#CFC9BC", "#F26B4B", "#D23A1E", "#DDA843", "#B5841A", "#5DB884", "#2E7D4F", "#78A4E0", "#2D5C9A" };
+
     public static Color Parse(string? hex, string fallback = "#888888")
     {
+        if (hex is not null && Chrome.Contains(hex)) return Color.Parse(hex);
         try { return ForPaper(Color.Parse(string.IsNullOrWhiteSpace(hex) ? fallback : hex!)); } catch { return ForPaper(Color.Parse(fallback)); }
     }
 }
