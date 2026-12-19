@@ -47,7 +47,7 @@ public partial class WaveformEditor : UserControl
         if (change.Property == FilePathProperty) SyncBoxes();
         if (change.Property == FilePathProperty) { _hasFile = !string.IsNullOrWhiteSpace(FilePath) && File.Exists(FilePath); RefreshPlayBar(); }
         if (change.Property == IntroMsProperty) { Wave.IntroMs = IntroMs; SyncBoxes(); }
-        if (change.Property == EomMsProperty) { Wave.EomMs = EomMs; SyncBoxes(); }
+        if (change.Property == EomMsProperty) { Wave.EomMs = EomMs; SyncBoxes(); UpdateEomLit(); }
     }
 
     private async Task LoadAsync()
@@ -103,6 +103,14 @@ public partial class WaveformEditor : UserControl
         var len = mine && AudioPlayer.Instance.DurationSeconds > 0 ? AudioPlayer.Instance.DurationSeconds : (Wave.Peaks?.DurationSeconds ?? 0);
         TimeText.Text = $"{ClockTenths(pos)} / {Clock(len)}";
         PlayBtn.IsEnabled = _hasFile;
+        UpdateEomLit();
+    }
+
+    /// <summary>The EOM button lights while the playhead (of this song's playback) is at or past the EOM marker.</summary>
+    private void UpdateEomLit()
+    {
+        var lit = EomMs is int m && AudioPlayer.Instance.NowPlayingId == _playerId && AudioPlayer.Instance.PositionSeconds * 1000 >= m;
+        EomBtn.Classes.Set("lit", lit);
     }
 
     private static string Fmt(int? ms) => ms is int m ? $"{m / 60000}:{m / 1000 % 60:00}.{m % 1000 / 100}" : "";

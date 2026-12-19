@@ -33,6 +33,10 @@
         </StackPanel>
       </DockPanel>
     </Border>
+    <!-- Waveform, transport and the Intro / EOM buttons: always in view, the form below scrolls -->
+    <Border DockPanel.Dock="Top" Background="{DynamicResource MdSurface}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,0,0,1" Padding="16,8" IsVisible="{Binding !Loading}">
+      <v:WaveformEditor x:Name="WaveEdit" FilePath="{Binding ResolvedPath}" IntroMs="{Binding IntroMsValue, Mode=TwoWay}" EomMs="{Binding EomMs, Mode=TwoWay}" />
+    </Border>
     <ScrollViewer x:Name="FormScroll">
       <StackPanel Margin="16" Spacing="12">
         <TextBlock Classes="muted" Text="Loading…" IsVisible="{Binding Loading}" />
@@ -68,10 +72,6 @@
             <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0"><TextBlock Classes="label" Text="Gender" /><ComboBox ItemsSource="{Binding GenderChoices}" SelectedItem="{Binding Gender}" HorizontalAlignment="Stretch" /></StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,8,0,0"><TextBlock Classes="label" Text="Key" /><ComboBox ItemsSource="{Binding KeyChoices}" SelectedItem="{Binding Key}" HorizontalAlignment="Stretch" /></StackPanel>
           </Grid>
-
-          <TextBlock Classes="label" Text="WAVEFORM — INTRO &amp; EOM" Margin="0,6,0,0" />
-          <TextBlock Classes="muted" Text="Drag the markers to set where the vocals begin (Intro) and where the next element may start (EOM)." />
-          <v:WaveformEditor x:Name="WaveEdit" FilePath="{Binding ResolvedPath}" IntroMs="{Binding IntroMsValue, Mode=TwoWay}" EomMs="{Binding EomMs, Mode=TwoWay}" />
 
           <TextBlock Classes="label" Text="KEYWORDS" Margin="0,6,0,0" />
           <TextBlock Classes="muted" Text="Shared keywords enforce separation. E.g. &quot;christmas&quot;, &quot;slow-opener&quot;." />
