@@ -554,8 +554,8 @@ public sealed partial class ClocksViewModel : ViewModelBase
     /// <summary>Ctrl+C: remember this line (type, category, alternates, event, start, break length, note).</summary>
     public void CopyPosition(PositionVm p) { var d = p.ToPosition(0); d.Id = ""; d.AlternateCategoryIds = d.AlternateCategoryIds.ToList(); _clip = d; OnPropertyChanged(nameof(CanPaste)); }
 
-    /// <summary>Ctrl+V: a new line like the copied one goes below the given line (at the end when there is none).</summary>
-    public PositionVm? PastePosition(PositionVm? after)
+    /// <summary>Ctrl+V: a new line like the copied one takes the place of the given line and pushes it down (at the end when there is none).</summary>
+    public PositionVm? PastePosition(PositionVm? at)
     {
         if (_clip is not { } c || Selected is null) return null;
         var data = new ClockPosition
@@ -566,8 +566,8 @@ public sealed partial class ClocksViewModel : ViewModelBase
             OffsetSeconds = c.OffsetSeconds, IsBreak = c.IsBreak, BreakDurationMs = c.BreakDurationMs, Notes = c.Notes,
         };
         var copy = new PositionVm(this, data);
-        var i = after is null ? -1 : Positions.IndexOf(after);
-        if (i >= 0) Positions.Insert(i + 1, copy); else Positions.Add(copy);
+        var i = at is null ? -1 : Positions.IndexOf(at);
+        if (i >= 0) Positions.Insert(i, copy); else Positions.Add(copy);
         ResolveEvent(copy); PositionsChanged();
         return copy;
     }

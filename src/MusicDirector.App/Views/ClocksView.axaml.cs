@@ -19,6 +19,8 @@ public partial class ClocksView : UserControl
         AddHandler(PointerPressedEvent, OnPositionRightClick, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerPressedEvent, OnRowPressedMarkCurrent, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(GotFocusEvent, OnRowFocused, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(PointerMovedEvent, (_, e) => _lastPointer = e.GetPosition(this), RoutingStrategies.Tunnel, handledEventsToo: true);   // where the mouse is
+        PointerExited += (_, _) => _lastPointer = null;
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, OnPositionDragOver);
         AddHandler(DragDrop.DragLeaveEvent, (_, _) => ClearMark());
@@ -26,7 +28,7 @@ public partial class ClocksView : UserControl
     }
 
     private const string DragFormat = "md-clock-position";
-    private Border? _currentRow; private PositionVm? _currentVm;
+    private Border? _currentRow; private PositionVm? _currentVm; private Point? _lastPointer;
 
     /// <summary>The line last clicked is the "current" one: Ctrl+C copies it, Ctrl+V pastes below it.</summary>
     private void SetCurrent(Border? row)
@@ -46,6 +48,15 @@ public partial class ClocksView : UserControl
             var row = this.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("posrow") && ReferenceEquals(b.DataContext, pasted));
             if (row is not null) SetCurrent(row);
         }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>The line under the mouse right now (looked up when needed, so scrolling or a change of layout under a still mouse is respected).</summary>
+    private PositionVm? HoveredLine()
+    {
+        if (_lastPointer is not { } pt) return null;
+        var hit = this.InputHitTest(pt) as Control;
+        var vm = FindPosRow(hit)?.DataContext as PositionVm;
+        return vm is not null && Vm is not null && Vm.Positions.Contains(vm) ? vm : null;
     }
 
     private void OnRowFocused(object? sender, GotFocusEventArgs e)
@@ -70,9 +81,10 @@ public partial class ClocksView : UserControl
             if (f is TextBox || f?.FindAncestorOfType<TextBox>(true) is not null) return;
             if (Vm.Selected is null || !Vm.TabPositions) return;   // only while a clock's positions are on screen
             if (_currentVm is not null && !Vm.Positions.Contains(_currentVm)) { _currentRow = null; _currentVm = null; }   // that line is gone (another clock, or deleted)
-            var vm = _currentVm;
-            if (e.Key == Key.C) { if (vm is not null) { Vm.CopyPosition(vm); e.Handled = true; } return; }
-            if (Vm.CanPaste) { e.Handled = true; HighlightPasted(Vm.PastePosition(vm)); }
+            var hovered = HoveredLine();
+            if (e.Key == Key.C) { var src = hovered ?? _currentVm; if (src is not null) { Vm.CopyPosition(src); e.Handled = true; } return; }
+            // paste where the mouse is; with the mouse elsewhere, at the line that was clicked; only then at the end
+            if (Vm.CanPaste) { e.Handled = true; HighlightPasted(Vm.PastePosition(hovered ?? _currentVm)); }
             return;
         }
         if (Vm is null || e.KeyModifiers != KeyModifiers.Alt || e.Key is not (Key.Up or Key.Down)) return;
@@ -97,7 +109,7 @@ public partial class ClocksView : UserControl
         var dup = new MenuItem { Header = "Duplicate" }; dup.Click += (_, _) => vm.DuplicatePositionCommand.Execute(p);
         var del = new MenuItem { Header = "Delete" }; del.Click += (_, _) => vm.RemovePositionCommand.Execute(p);
         var copy = new MenuItem { Header = "Copy  (Ctrl+C)" }; copy.Click += (_, _) => { SetCurrent(row); vm.CopyPosition(p); };
-        var paste = new MenuItem { Header = "Paste below  (Ctrl+V)", IsEnabled = vm.CanPaste }; paste.Click += (_, _) => HighlightPasted(vm.PastePosition(p));
+        var paste = new MenuItem { Header = "Paste here  (Ctrl+V)", IsEnabled = vm.CanPaste }; paste.Click += (_, _) => HighlightPasted(vm.PastePosition(p));
         new ContextMenu { ItemsSource = new List<Control> { insert, dup, new Separator(), copy, paste, new Separator(), del } }.Open(row);
     }
 

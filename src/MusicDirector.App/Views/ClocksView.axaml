@@ -12,7 +12,8 @@
   <UserControl.Styles>
     <Style Selector="Border.posrow.current">
       <Setter Property="BorderBrush" Value="{DynamicResource MdAccent}" />
-      <Setter Property="BorderThickness" Value="3,0,0,1" />
+      <Setter Property="BorderThickness" Value="5,0,0,1" />
+      <Setter Property="Padding" Value="1,3,6,3" />   <!-- 5px of border + 1px = the normal 6px, so the content stays where it was -->
     </Style>
     <Style Selector="Border.posrow.droptarget">
       <Setter Property="BorderBrush" Value="{DynamicResource MdInk}" />
