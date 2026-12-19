@@ -38,9 +38,9 @@ public sealed class DaypartGridControl : Control
     public override void Render(DrawingContext ctx)
     {
         var tf = new Typeface("Segoe UI, Inter, sans-serif");
-        var muted = new SolidColorBrush(Color.Parse("#9aa1ad"));
-        var empty = new SolidColorBrush(Color.Parse("#2c3039"));
-        var blocked = new SolidColorBrush(Color.Parse("#e05c5c"));
+        var muted = new SolidColorBrush(Color.Parse("#6B675E"));
+        var empty = new SolidColorBrush(Color.Parse("#E3DED2"));
+        var blocked = new SolidColorBrush(Color.Parse("#D23A1E"));
         var set = (Restrictions ?? new()).Where(r => r.Day is int && r.Hour is int).Select(r => (r.Day!.Value, r.Hour!.Value)).ToHashSet();
         for (int h = 0; h < 24; h++)
         {

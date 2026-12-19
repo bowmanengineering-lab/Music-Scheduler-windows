@@ -149,9 +149,9 @@ public sealed partial class PositionVm : ObservableObject
         foreach (var i in items) target.Add(i);
     }
     public Category? Category => CategoryId is null ? null : _owner.CategoryById(CategoryId);
-    public string TintColor => IsSpotBreak ? "#c0392b" : IsTimesync ? "#4f8ef7" : Category?.Color ?? (IsNote ? "#e0a43c" : "#000000");
+    public string TintColor => IsSpotBreak ? "#B5841A" : IsTimesync ? "#6B675E" : Category?.Color ?? (IsNote ? "#B5841A" : "#000000");
     public double TintOpacity => IsSpotBreak ? 0.25 : IsTimesync ? 0.18 : Category is not null ? 0.27 : IsNote ? 0.08 : 0;
-    public string EventBorder => EventId.Length == 0 ? "#3a3f4a" : ResolvedEvent is not null ? "#3dbf7d" : EventLookedUp ? "#e05c5c" : "#3a3f4a";
+    public string EventBorder => EventId.Length == 0 ? "#CFC9BC" : ResolvedEvent is not null ? "#2E7D4F" : EventLookedUp ? "#D23A1E" : "#CFC9BC";
     public string EventTitle => ResolvedEvent?.Title ?? "";
     public string SpotBreakInfo => ResolvedEvent is null ? "" : (ResolvedEvent.StartsAtSeconds is int s ? $"@ {s / 60}:{s % 60:00}  " : "") + Converters.Fmt.Ms(ResolvedEvent.DurationMs);
 
@@ -419,7 +419,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
                 {
                     var anchor = s * 1000.0;
                     PlaceWindow(anchor);
-                    slices.Add(new DialSlice(anchor, dur, "#c0392b", "SB", false));
+                    slices.Add(new DialSlice(anchor, dur, "#B5841A", "SB", false));
                     p.Running = FmtMs(anchor + dur);
                     windowStart = anchor + dur;
                     continue;
@@ -437,7 +437,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
 
     private static string SliceColor(PositionVm p) => p.Type switch
     {
-        "music" => p.Category?.Color ?? "#5b9bd5", "spot_break" => "#c0392b", "liner" => "#6c757d", "news" => "#c0392b", "promo" => "#8e44ad", "timesync" => "#ffffff", _ => "#aaaaaa",
+        "music" => p.Category?.Color ?? "#5b9bd5", "spot_break" => "#B5841A", "liner" => "#6B675E", "news" => "#8A2D1E", "promo" => "#8e44ad", "timesync" => "#ffffff", _ => "#aaaaaa",
     };
 
     private static string SliceLabel(PositionVm p) => p.Type switch
@@ -546,6 +546,14 @@ public sealed partial class ClocksViewModel : ViewModelBase
     }
 
     [RelayCommand] private void RemovePosition(PositionVm p) { Positions.Remove(p); PositionsChanged(); }
+    /// <summary>Drag and drop: the position takes the target's place.</summary>
+    public void MovePositionTo(PositionVm from, PositionVm to)
+    {
+        var i = Positions.IndexOf(from); var j = Positions.IndexOf(to);
+        if (i < 0 || j < 0 || i == j) return;
+        Positions.Move(i, j); PositionsChanged();
+    }
+
     [RelayCommand] private void MovePositionUp(PositionVm p) { var i = Positions.IndexOf(p); if (i > 0) { Positions.Move(i, i - 1); PositionsChanged(); } }
     [RelayCommand] private void MovePositionDown(PositionVm p) { var i = Positions.IndexOf(p); if (i >= 0 && i < Positions.Count - 1) { Positions.Move(i, i + 1); PositionsChanged(); } }
 

@@ -154,6 +154,21 @@ public static class Smoke
                     if (!okCand) failures++;
                     Save(window, Path.Combine(outDir, "log-candidates.png"));
                     lvm.ClearSelectionCommand.Execute(null);
+                    // drag and drop: the drop handler calls MoveTo; one row onto a neighbour in the same hour
+                    var list = lvm.Entries.ToList();
+                    var a = list.FirstOrDefault(e => e.HasSong && list.IndexOf(e) + 1 < list.Count && list[list.IndexOf(e) + 1].HasSong && list[list.IndexOf(e) + 1].Entry.Hour == e.Entry.Hour);
+                    if (a is null) report.AppendLine("    drag-drop: SKIPPED (no adjacent pair)");
+                    else
+                    {
+                        var b = list[list.IndexOf(a) + 1];
+                        var idA = a.Id; var idB = b.Id;
+                        await lvm.MoveTo(a, b);
+                        var now = lvm.Entries.ToList();
+                        var okDnd = now.FindIndex(e => e.Id == idA) > now.FindIndex(e => e.Id == idB) && !lvm.CanDropOn(a, a)
+                            && !lvm.CanDropOn(a, now.First(e => e.Entry.Hour != a.Entry.Hour));
+                        report.AppendLine($"    drag-drop (log): {(okDnd ? "ok" : "FAILED")}");
+                        if (!okDnd) failures++;
+                    }
                 }
                 if (vm.Current is ImportViewModel ivm && Environment.GetEnvironmentVariable("MD_SMOKE_WAVS") is { Length: > 0 } wavs && Directory.Exists(wavs))
                 {

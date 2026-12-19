@@ -39,7 +39,7 @@ public sealed class BubbleMapControl : Control
     public override void Render(DrawingContext ctx)
     {
         var tf = new Typeface("Segoe UI, Inter, sans-serif");
-        var muted = new SolidColorBrush(Color.Parse("#9aa1ad"));
+        var muted = new SolidColorBrush(Color.Parse("#6B675E"));
         var plays = Plays ?? Array.Empty<BubblePlay>();
         var artist = ArtistPlays ?? Array.Empty<BubblePlay>();
         var dates = All.Select(p => p.Date).Distinct().OrderBy(d => d).ToList();
@@ -56,24 +56,24 @@ public sealed class BubbleMapControl : Control
         }
         var set = plays.Select(p => (p.Date, p.Hour)).ToHashSet();
         var artistSet = artist.Select(p => (p.Date, p.Hour)).ToHashSet();
-        var grid = new SolidColorBrush(Color.Parse("#2c3039"));
+        var grid = new SolidColorBrush(Color.Parse("#CFC9BC"));
         for (int r = 0; r < dates.Count; r++)
         {
             var d = dates[r];
             var y = HeaderH + r * RowH;
             var label = new FormattedText(d.ToString("MM-dd ddd", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 9 * Scale, muted);
             ctx.DrawText(label, new Point(0, y + (RowH - label.Height) / 2));
-            var color = d < today ? Color.Parse("#7f8c8d") : d == today ? Color.Parse("#f59e0b") : Color.Parse("#4f8ef7");
+            var color = d < today ? Color.Parse("#6B675E") : d == today ? Color.Parse("#D23A1E") : Color.Parse("#2D5C9A");
             for (int h = 0; h < 24; h++)
             {
                 var cx = LabelW + h * ColW + ColW / 2; var cy = y + RowH / 2;
                 bool song = set.Contains((d, h)), other = artistSet.Contains((d, h));
                 if (song) ctx.DrawEllipse(new SolidColorBrush(color), null, new Point(cx, cy), 4 * Scale, 4 * Scale);
-                if (other) ctx.DrawEllipse(null, new Pen(new SolidColorBrush(Color.Parse("#c084fc")), 1.5 * Scale), new Point(cx, cy), (song ? 5.5 : 4) * Scale, (song ? 5.5 : 4) * Scale);
+                if (other) ctx.DrawEllipse(null, new Pen(new SolidColorBrush(Color.Parse("#8A4FB8")), 1.5 * Scale), new Point(cx, cy), (song ? 5.5 : 4) * Scale, (song ? 5.5 : 4) * Scale);
                 if (!song && !other) ctx.DrawEllipse(grid, null, new Point(cx, cy), 1.2 * Scale, 1.2 * Scale);
             }
         }
-        var legend = new FormattedText("● this song (grey past · amber today · blue upcoming)   ○ same artist, other songs", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 9 * Scale, muted);
+        var legend = new FormattedText("● this song (grey past · red today · blue upcoming)   ○ same artist, other songs", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 9 * Scale, muted);
         ctx.DrawText(legend, new Point(0, HeaderH + dates.Count * RowH + 4 * Scale));
     }
 }

@@ -119,12 +119,12 @@ public sealed class WeekGridControl : Control
         InvalidateVisual();
     }
 
-    private static Color ParseColor(string hex) { try { return Color.Parse(hex); } catch { return Color.Parse("#555555"); } }
+    private static Color ParseColor(string hex) => MusicDirector.App.Converters.Ink.Parse(hex, "#555555");
 
     public override void Render(DrawingContext ctx)
     {
         var labelBrush = LabelBrush ?? Brushes.Gray;
-        var emptyBrush = EmptyBrush ?? new SolidColorBrush(Color.Parse("#23262d"));
+        var emptyBrush = EmptyBrush ?? new SolidColorBrush(Color.Parse("#E3DED2"));
         var tf = new Typeface("Segoe UI, Inter, sans-serif");
         var tfBold = new Typeface("Segoe UI, Inter, sans-serif", FontStyle.Normal, FontWeight.Bold);
         double cw = CellW, ch = CellH;

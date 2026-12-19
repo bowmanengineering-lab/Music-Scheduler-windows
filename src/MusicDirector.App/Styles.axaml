@@ -4,50 +4,61 @@
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="MdSurface" Color="#1b1d22" />
-          <SolidColorBrush x:Key="MdSurface2" Color="#23262d" />
-          <SolidColorBrush x:Key="MdSurface3" Color="#2c3039" />
-          <SolidColorBrush x:Key="MdBorder" Color="#3a3f4a" />
-          <SolidColorBrush x:Key="MdText" Color="#e8eaf0" />
-          <SolidColorBrush x:Key="MdTextMuted" Color="#9aa1ad" />
-          <SolidColorBrush x:Key="MdAccent" Color="#4f8ef7" />
-          <SolidColorBrush x:Key="MdAccentLight" Color="#1f4f8ef7" />
-          <SolidColorBrush x:Key="MdDanger" Color="#e05c5c" />
-          <SolidColorBrush x:Key="MdSuccess" Color="#3dbf7d" />
-          <SolidColorBrush x:Key="MdWarning" Color="#e0a43c" />
-          <SolidColorBrush x:Key="MdBackground" Color="#14161a" />
+          <SolidColorBrush x:Key="MdSurface" Color="#F4F1EA" />
+          <SolidColorBrush x:Key="MdSurface2" Color="#ECE7DC" />
+          <SolidColorBrush x:Key="MdSurface3" Color="#E3DED2" />
+          <SolidColorBrush x:Key="MdBorder" Color="#CFC9BC" />
+          <SolidColorBrush x:Key="MdText" Color="#1A1A18" />
+          <SolidColorBrush x:Key="MdTextMuted" Color="#6B675E" />
+          <SolidColorBrush x:Key="MdAccent" Color="#D23A1E" />
+          <SolidColorBrush x:Key="MdAccentLight" Color="#1FD23A1E" />
+          <SolidColorBrush x:Key="MdDanger" Color="#D23A1E" />
+          <SolidColorBrush x:Key="MdSuccess" Color="#2E7D4F" />
+          <SolidColorBrush x:Key="MdWarning" Color="#B5841A" />
+          <SolidColorBrush x:Key="MdBackground" Color="#F4F1EA" />
+          <SolidColorBrush x:Key="MdInk" Color="#1A1A18" />
+          <SolidColorBrush x:Key="MdPaper" Color="#F4F1EA" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="MdSurface" Color="#ffffff" />
-          <SolidColorBrush x:Key="MdSurface2" Color="#f3f4f7" />
-          <SolidColorBrush x:Key="MdSurface3" Color="#e8eaef" />
-          <SolidColorBrush x:Key="MdBorder" Color="#d5d9e0" />
-          <SolidColorBrush x:Key="MdText" Color="#1b1d22" />
-          <SolidColorBrush x:Key="MdTextMuted" Color="#6b7280" />
-          <SolidColorBrush x:Key="MdAccent" Color="#3b7de0" />
-          <SolidColorBrush x:Key="MdAccentLight" Color="#1f3b7de0" />
-          <SolidColorBrush x:Key="MdDanger" Color="#d04545" />
-          <SolidColorBrush x:Key="MdSuccess" Color="#2a9d5c" />
-          <SolidColorBrush x:Key="MdWarning" Color="#c48a1f" />
-          <SolidColorBrush x:Key="MdBackground" Color="#eef0f4" />
+          <SolidColorBrush x:Key="MdSurface" Color="#F4F1EA" />
+          <SolidColorBrush x:Key="MdSurface2" Color="#ECE7DC" />
+          <SolidColorBrush x:Key="MdSurface3" Color="#E3DED2" />
+          <SolidColorBrush x:Key="MdBorder" Color="#CFC9BC" />
+          <SolidColorBrush x:Key="MdText" Color="#1A1A18" />
+          <SolidColorBrush x:Key="MdTextMuted" Color="#6B675E" />
+          <SolidColorBrush x:Key="MdAccent" Color="#D23A1E" />
+          <SolidColorBrush x:Key="MdAccentLight" Color="#1FD23A1E" />
+          <SolidColorBrush x:Key="MdDanger" Color="#D23A1E" />
+          <SolidColorBrush x:Key="MdSuccess" Color="#2E7D4F" />
+          <SolidColorBrush x:Key="MdWarning" Color="#B5841A" />
+          <SolidColorBrush x:Key="MdBackground" Color="#F4F1EA" />
+          <SolidColorBrush x:Key="MdInk" Color="#1A1A18" />
+          <SolidColorBrush x:Key="MdPaper" Color="#F4F1EA" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
   </Styles.Resources>
 
+  <!-- Window: Plex Serif for text, Plex Mono (below) for every number -->
+  <Style Selector="Window">
+    <Setter Property="FontFamily" Value="{StaticResource MdSerif}" />
+    <Setter Property="Foreground" Value="{DynamicResource MdText}" />
+  </Style>
+  <!-- no cards: a hairline above, paper below -->
   <Style Selector="Border.card">
-    <Setter Property="Background" Value="{DynamicResource MdSurface}" />
+    <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="{DynamicResource MdBorder}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="8" />
-    <Setter Property="Padding" Value="16" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Padding" Value="0,14,0,14" />
   </Style>
   <Style Selector="TextBlock.h1">
-    <Setter Property="FontSize" Value="20" />
-    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontFamily" Value="{StaticResource MdSerif}" />
+    <Setter Property="FontSize" Value="30" />
+    <Setter Property="FontWeight" Value="Bold" />
   </Style>
   <Style Selector="TextBlock.h2">
-    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontSize" Value="16" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style Selector="TextBlock.muted">
@@ -55,8 +66,10 @@
     <Setter Property="FontSize" Value="12" />
   </Style>
   <Style Selector="TextBlock.label">
+    <Setter Property="FontFamily" Value="{StaticResource MdMono}" />
     <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
-    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="LetterSpacing" Value="0.8" />
     <Setter Property="Margin" Value="0,0,0,2" />
   </Style>
   <Style Selector="TextBlock.danger">
@@ -72,19 +85,34 @@
     <Setter Property="FontSize" Value="12" />
   </Style>
   <Style Selector="TextBlock.mono, SelectableTextBlock.mono">
-    <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, monospace" />
+    <Setter Property="FontFamily" Value="{StaticResource MdMono}" />
     <Setter Property="FontSize" Value="12" />
   </Style>
+  <Style Selector="Button">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource MdText}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MdBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="FontFamily" Value="{StaticResource MdMono}" />
+  </Style>
+  <Style Selector="Button:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MdSurface3}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MdInk}" />
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource MdText}" />
+  </Style>
   <Style Selector="Button.primary">
-    <Setter Property="Background" Value="{DynamicResource MdAccent}" />
-    <Setter Property="Foreground" Value="White" />
+    <Setter Property="Background" Value="{DynamicResource MdInk}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MdInk}" />
+    <Setter Property="Foreground" Value="{DynamicResource MdPaper}" />
   </Style>
   <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="#3b7de0" />
-    <Setter Property="TextBlock.Foreground" Value="White" />
+    <Setter Property="Background" Value="#3A3A36" />
+    <Setter Property="BorderBrush" Value="#3A3A36" />
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource MdPaper}" />
   </Style>
   <Style Selector="Button.danger">
-    <Setter Property="Background" Value="#2ae05c5c" />
+    <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="{DynamicResource MdDanger}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Foreground" Value="{DynamicResource MdDanger}" />
@@ -102,52 +130,60 @@
   <Style Selector="Button.nav">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
-    <Setter Property="Padding" Value="10,5" />
-    <Setter Property="FontSize" Value="13" />
-    <Setter Property="FontWeight" Value="Medium" />
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="BorderThickness" Value="0,0,0,2" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Padding" Value="8,5,8,4" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="CornerRadius" Value="0" />
   </Style>
   <Style Selector="Button.nav:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource MdSurface3}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MdBorder}" />
     <Setter Property="TextBlock.Foreground" Value="{DynamicResource MdText}" />
   </Style>
   <Style Selector="Button.nav.active">
-    <Setter Property="Background" Value="{DynamicResource MdAccentLight}" />
-    <Setter Property="Foreground" Value="{DynamicResource MdAccent}" />
+    <Setter Property="Foreground" Value="{DynamicResource MdText}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MdInk}" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
+  <Style Selector="Button.nav.active /template/ ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource MdInk}" />
+  </Style>
   <Style Selector="Border.badge">
-    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="CornerRadius" Value="0" />
     <Setter Property="Padding" Value="5,1" />
   </Style>
   <Style Selector="Border.badge > TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource MdMono}" />
     <Setter Property="FontSize" Value="10" />
-    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="White" />
   </Style>
   <Style Selector="Border.banner">
-    <Setter Property="Background" Value="{DynamicResource MdAccentLight}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource MdAccent}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Background" Value="{DynamicResource MdSurface2}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MdInk}" />
+    <Setter Property="BorderThickness" Value="0,0,0,2" />
+    <Setter Property="CornerRadius" Value="0" />
     <Setter Property="Padding" Value="10,8" />
   </Style>
   <Style Selector="Border.banner-error">
-    <Setter Property="Background" Value="#22e05c5c" />
+    <Setter Property="Background" Value="#14D23A1E" />
     <Setter Property="BorderBrush" Value="{DynamicResource MdDanger}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="CornerRadius" Value="0" />
     <Setter Property="Padding" Value="10,8" />
   </Style>
   <Style Selector="Border.banner-success">
-    <Setter Property="Background" Value="#223dbf7d" />
+    <Setter Property="Background" Value="#142E7D4F" />
     <Setter Property="BorderBrush" Value="{DynamicResource MdSuccess}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="CornerRadius" Value="0" />
     <Setter Property="Padding" Value="10,8" />
   </Style>
   <Style Selector="DataGrid">
-    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="FontSize" Value="13" />
     <Setter Property="GridLinesVisibility" Value="Horizontal" />
     <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource MdBorder}" />
     <Setter Property="RowHeight" Value="28" />
@@ -156,13 +192,15 @@
     <Setter Property="IsReadOnly" Value="True" />
   </Style>
   <Style Selector="DataGridColumnHeader">
+    <Setter Property="FontFamily" Value="{StaticResource MdMono}" />
     <Setter Property="FontSize" Value="10" />
-    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontWeight" Value="Normal" />
     <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
     <Setter Property="Background" Value="{DynamicResource MdSurface}" />
     <Setter Property="Padding" Value="8,4" />
   </Style>
   <Style Selector="TextBox">
+    <Setter Property="CornerRadius" Value="0" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="MinHeight" Value="28" />
     <Setter Property="Padding" Value="6,3" />
@@ -171,6 +209,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource MdDanger}" />
   </Style>
   <Style Selector="ComboBox">
+    <Setter Property="CornerRadius" Value="0" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="MinHeight" Value="28" />
     <Setter Property="Padding" Value="6,3" />

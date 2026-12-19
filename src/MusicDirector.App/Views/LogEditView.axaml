@@ -44,7 +44,14 @@
       <Setter Property="Background" Value="{DynamicResource MdSurface2}" />
     </Style>
     <Style Selector="DataGridRow.highlight">
-      <Setter Property="Background" Value="#33e0a43c" />
+      <Setter Property="Background" Value="#26B5841A" />
+    </Style>
+    <Style Selector="DataGridRow.droptarget /template/ Rectangle#BackgroundRectangle">
+      <Setter Property="Fill" Value="{DynamicResource MdSurface3}" />
+    </Style>
+    <Style Selector="DataGridRow.droptarget">
+      <Setter Property="BorderBrush" Value="{DynamicResource MdInk}" />
+      <Setter Property="BorderThickness" Value="0,2,0,0" />
     </Style>
     <Style Selector="DataGridRow.selectedentry">
       <Setter Property="Background" Value="{DynamicResource MdAccentLight}" />
@@ -88,7 +95,7 @@
         <StackPanel Spacing="6">
           <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
-              <Button Background="#33e05c5c" Padding="8,2" IsVisible="{Binding HasUnscheduled}" Command="{Binding ToggleUnscheduledCommand}" ToolTip.Tip="Click to view unscheduled report">
+              <Button Background="#1FD23A1E" Padding="8,2" IsVisible="{Binding HasUnscheduled}" Command="{Binding ToggleUnscheduledCommand}" ToolTip.Tip="Click to view unscheduled report">
                 <TextBlock Classes="danger" FontWeight="Bold" Text="{Binding UnscheduledBadge}" />
               </Button>
               <Button Classes="xs" Content="◀" IsVisible="{Binding HasUnscheduled}" Command="{Binding PrevUnscheduledCommand}" />
@@ -177,7 +184,7 @@
                     <ItemsControl ItemsSource="{Binding FallbackSongs}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:LibSongRow">
-                          <Border Classes="cand" BorderBrush="#e05c5c" DoubleTapped="OnLibraryTapped">
+                          <Border Classes="cand" BorderBrush="#D23A1E" DoubleTapped="OnLibraryTapped">
                             <StackPanel>
                               <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                               <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="{Binding Artist}" Classes="muted" /><TextBlock Text="{Binding Dur}" Classes="mono" /></StackPanel>
@@ -200,7 +207,7 @@
                   <ItemsControl ItemsSource="{Binding LibrarySongs}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:LibSongRow">
-                        <Border Classes="cand" BorderBrush="#3dbf7d" DoubleTapped="OnLibraryTapped">
+                        <Border Classes="cand" BorderBrush="#2E7D4F" DoubleTapped="OnLibraryTapped">
                           <DockPanel>
                             <Border DockPanel.Dock="Right" Classes="badge" Background="{Binding CatColor, Converter={StaticResource HexBrush}}" VerticalAlignment="Center" IsVisible="{Binding $parent[UserControl].DataContext.ShowLibraryCat}"><TextBlock Text="{Binding CatCode}" /></Border>
                             <StackPanel>
@@ -260,8 +267,6 @@
                     <Button Classes="xs" Content="Replace" IsVisible="{Binding ShowReplace}" Command="{Binding $parent[DataGrid].DataContext.PickCommand}" CommandParameter="{Binding}" />
                     <Button Classes="xs danger" Content="✕" ToolTip.Tip="Clear this position" IsVisible="{Binding ShowReplace}" Command="{Binding $parent[DataGrid].DataContext.UnscheduleCommand}" CommandParameter="{Binding}" />
                     <Button Classes="xs" Content="📅" ToolTip.Tip="Schedule map" IsVisible="{Binding HasSong}" Click="OnBubbleClick" />
-                    <Button Classes="xs" Content="▲" ToolTip.Tip="Move up (within the hour)" IsEnabled="{Binding CanMoveUp}" Command="{Binding $parent[DataGrid].DataContext.MoveUpCommand}" CommandParameter="{Binding}" />
-                    <Button Classes="xs" Content="▼" ToolTip.Tip="Move down (within the hour)" IsEnabled="{Binding CanMoveDown}" Command="{Binding $parent[DataGrid].DataContext.MoveDownCommand}" CommandParameter="{Binding}" />
                     <Button Classes="xs" Content="{Binding MixPlaying, Converter={x:Static c:BoolConverters.PlayStop}}" ToolTip.Tip="Preview transition" IsVisible="{Binding HasMixNext}" Command="{Binding $parent[DataGrid].DataContext.MixPreviewCommand}" CommandParameter="{Binding}" />
                   </StackPanel>
                 </DataTemplate></DataGridTemplateColumn.CellTemplate>
@@ -271,7 +276,7 @@
         </Border>
         <!-- Schedule map: large, centred over the log -->
         <Border IsVisible="{Binding ShowBubble}" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="900" Padding="22" CornerRadius="10"
-                Background="#F21B1D22" BorderBrush="{DynamicResource MdAccent}" BorderThickness="1" BoxShadow="0 8 32 0 #80000000">
+                Background="#F7F4EC" BorderBrush="{DynamicResource MdInk}" BorderThickness="1,1,1,3" BoxShadow="0 10 30 0 #40000000">
           <StackPanel Spacing="10">
             <DockPanel>
               <Button DockPanel.Dock="Right" Classes="sm" Content="✕" Command="{Binding HideBubbleCommand}" ToolTip.Tip="Close (Esc)" />

@@ -1,3 +1,5 @@
+using Avalonia.Controls.Primitives;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -19,6 +21,12 @@ public partial class LogEditView : UserControl
             if (_vm is not null) _vm.ScrollTo += OnScrollTo;
         };
         Grid.DoubleTapped += OnGridDoubleTapped;
+        Grid.AddHandler(PointerPressedEvent, OnRowPressedForDrag, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        Grid.AddHandler(PointerMovedEvent, OnRowMovedForDrag, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        DragDrop.SetAllowDrop(Grid, true);
+        Grid.AddHandler(DragDrop.DragOverEvent, OnGridDragOver);
+        Grid.AddHandler(DragDrop.DragLeaveEvent, (_, _) => ClearDropMark());
+        Grid.AddHandler(DragDrop.DropEvent, OnGridDrop);
         Grid.AddHandler(PointerPressedEvent, OnGridRightClick, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Grid.LoadingRow += (_, e) =>
         {
@@ -36,6 +44,67 @@ public partial class LogEditView : UserControl
     }
 
     private void OnScrollTo(EntryRow row) => Grid.ScrollIntoView(row, null);
+
+    // ── drag a row's grip to move it within its hour ──
+    private const string DragFormat = "md-entry-row";
+    private DataGridRow? _dropMark;
+
+    private Point _dragStart; private EntryRow? _dragRow; private bool _dragging;
+
+    /// <summary>Press anywhere on a row (except its buttons) and move a few pixels to drag it.</summary>
+    private void OnRowPressedForDrag(object? sender, PointerPressedEventArgs e)
+    {
+        _dragRow = null;
+        if (!e.GetCurrentPoint(Grid).Properties.IsLeftButtonPressed || e.Source is not Control c) return;
+        if (c.FindAncestorOfType<Button>(true) is not null || c.FindAncestorOfType<ScrollBar>(true) is not null
+            || c.FindAncestorOfType<DataGridColumnHeader>(true) is not null) return;
+        if (c.FindAncestorOfType<DataGridRow>(true)?.DataContext is EntryRow row) { _dragRow = row; _dragStart = e.GetPosition(Grid); }
+    }
+
+    private async void OnRowMovedForDrag(object? sender, PointerEventArgs e)
+    {
+        if (_dragRow is null || _dragging || !e.GetCurrentPoint(Grid).Properties.IsLeftButtonPressed) { if (!e.GetCurrentPoint(Grid).Properties.IsLeftButtonPressed) _dragRow = null; return; }
+        var d = e.GetPosition(Grid) - _dragStart;
+        if (Math.Abs(d.X) < 6 && Math.Abs(d.Y) < 6) return;
+        var row = _dragRow; _dragRow = null; _dragging = true;
+        var data = new DataObject();
+        data.Set(DragFormat, row);
+        try
+        {
+#pragma warning disable CS0618
+            await DragDrop.DoDragDrop(e, data, DragDropEffects.Move);
+#pragma warning restore CS0618
+        }
+        finally { _dragging = false; ClearDropMark(); }
+    }
+
+    private void ClearDropMark() { _dropMark?.Classes.Set("droptarget", false); _dropMark = null; }
+
+    private (EntryRow? Dragged, EntryRow? Target, DataGridRow? TargetRow) DropInfo(DragEventArgs e)
+    {
+        var dragged = e.Data.Get(DragFormat) as EntryRow;
+        var row = (e.Source as Control)?.FindAncestorOfType<DataGridRow>(true);
+        return (dragged, row?.DataContext as EntryRow, row);
+    }
+
+    private void OnGridDragOver(object? sender, DragEventArgs e)
+    {
+        var (dragged, target, targetRow) = DropInfo(e);
+        ClearDropMark();
+        if (dragged is null || target is null || target == dragged || !_vm!.CanDropOn(dragged, target)) { e.DragEffects = DragDropEffects.None; return; }
+        e.DragEffects = DragDropEffects.Move;
+        targetRow!.Classes.Set("droptarget", true); _dropMark = targetRow;
+        e.Handled = true;
+    }
+
+    private async void OnGridDrop(object? sender, DragEventArgs e)
+    {
+        var (dragged, target, _) = DropInfo(e);
+        ClearDropMark();
+        if (dragged is null || target is null || _vm is null || !_vm.CanDropOn(dragged, target)) return;
+        e.Handled = true;
+        await _vm.MoveTo(dragged, target);
+    }
 
     /// <summary>Right-click on a row: Copy, Delete (clear the position), Replace (opens the candidates panel).</summary>
     private void OnGridRightClick(object? sender, PointerPressedEventArgs e)

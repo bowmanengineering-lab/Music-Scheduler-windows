@@ -10,6 +10,10 @@
     <c:HexBrushConverter x:Key="HexBrush" />
   </UserControl.Resources>
   <UserControl.Styles>
+    <Style Selector="Border.posrow.droptarget">
+      <Setter Property="BorderBrush" Value="{DynamicResource MdInk}" />
+      <Setter Property="BorderThickness" Value="0,2,0,0" />
+    </Style>
     <Style Selector="Border.clockitem">
       <Setter Property="Padding" Value="10,8" />
       <Setter Property="CornerRadius" Value="6" />
@@ -117,12 +121,9 @@
                 <ItemsControl ItemsSource="{Binding Positions}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:PositionVm">
-                      <Border Classes="posrow" Background="{Binding TintColor, Converter={StaticResource HexBrush}, ConverterParameter=0.25}" Opacity="1">
+                      <Border Classes="posrow" Background="{Binding TintColor, Converter={StaticResource HexBrush}, ConverterParameter=0.12}" Opacity="1">
                         <Grid ColumnDefinitions="56,104,*,200,64,36">
-                          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-                            <Button Classes="xs" Content="▲" Padding="3,0" Command="{Binding $parent[ItemsControl].DataContext.MovePositionUpCommand}" CommandParameter="{Binding}" />
-                            <Button Classes="xs" Content="▼" Padding="3,0" Command="{Binding $parent[ItemsControl].DataContext.MovePositionDownCommand}" CommandParameter="{Binding}" />
-                          </StackPanel>
+                          
                           <ComboBox Grid.Column="1" ItemsSource="{Binding TypeChoices}" SelectedItem="{Binding Type}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch" />
                           <TextBox Grid.Column="2" Text="{Binding Notes}" Watermark="Note…" IsVisible="{Binding IsNote}" MinHeight="24" FontSize="12" Margin="2" />
                           <ComboBox Grid.Column="2" ItemsSource="{Binding SpotBreakChoices}" SelectedItem="{Binding SpotBreakChoice}" IsVisible="{Binding IsSpotBreak}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch">

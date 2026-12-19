@@ -26,7 +26,7 @@ public sealed class ClockDialControl : Control
         return new Point(c.X + r * Math.Cos(a), c.Y + r * Math.Sin(a));
     }
 
-    private static Color Parse(string hex) { try { return Color.Parse(hex); } catch { return Color.Parse("#aaaaaa"); } }
+    private static Color Parse(string hex) => hex is "#ffffff" or "#FFFFFF" ? Color.Parse("#1A1A18") : MusicDirector.App.Converters.Ink.Parse(hex, "#aaaaaa");
 
     public override void Render(DrawingContext ctx)
     {
@@ -35,10 +35,10 @@ public sealed class ClockDialControl : Control
         var scale = size / 280.0;
         var c = new Point(Bounds.Width / 2, Bounds.Height / 2);
         double R(double r) => r * scale;
-        var surface2 = new SolidColorBrush(Color.Parse("#23262d"));
-        var surface = new SolidColorBrush(Color.Parse("#1b1d22"));
-        var border = new SolidColorBrush(Color.Parse("#3a3f4a"));
-        var muted = new SolidColorBrush(Color.Parse("#9aa1ad"));
+        var surface2 = new SolidColorBrush(Color.Parse("#ECE7DC"));
+        var surface = new SolidColorBrush(Color.Parse("#F4F1EA"));
+        var border = new SolidColorBrush(Color.Parse("#CFC9BC"));
+        var muted = new SolidColorBrush(Color.Parse("#6B675E"));
         var tf = new Typeface("Segoe UI, Inter, sans-serif", FontStyle.Normal, FontWeight.SemiBold);
 
         ctx.DrawEllipse(surface2, new Pen(border, 1), c, R(120), R(120));
@@ -56,7 +56,7 @@ public sealed class ClockDialControl : Control
                 g.ArcTo(Polar(c, R(118), a1), new Size(R(118), R(118)), 0, a1 - a0 > 180, SweepDirection.Clockwise);
                 g.EndFigure(true);
             }
-            var fill = s.IsGap ? new SolidColorBrush(Color.Parse("#2c3039")) : new SolidColorBrush(Parse(s.Color));
+            var fill = s.IsGap ? new SolidColorBrush(Color.Parse("#E3DED2")) : new SolidColorBrush(Parse(s.Color));
             ctx.DrawGeometry(fill, new Pen(surface, 1), geo);
             if (!s.IsGap && a1 - a0 > 8 && s.Label.Length > 0)
             {
@@ -66,7 +66,7 @@ public sealed class ClockDialControl : Control
             }
         }
 
-        ctx.DrawEllipse(null, new Pen(new SolidColorBrush(Color.Parse("#9aa1ad"), 0.4), 1), c, R(120), R(120));
+        ctx.DrawEllipse(null, new Pen(new SolidColorBrush(Color.Parse("#6B675E"), 0.5), 1), c, R(120), R(120));
         for (int m = 0; m < 60; m++)
         {
             bool major = m % 5 == 0;
@@ -79,7 +79,7 @@ public sealed class ClockDialControl : Control
             }
         }
         ctx.DrawEllipse(surface, null, c, R(16), R(16));
-        var hub = new FormattedText(HubText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 8 * scale, new SolidColorBrush(Color.Parse("#e8eaf0")));
+        var hub = new FormattedText(HubText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 8 * scale, new SolidColorBrush(Color.Parse("#1A1A18")));
         ctx.DrawText(hub, new Point(c.X - hub.Width / 2, c.Y - hub.Height / 2));
     }
 }

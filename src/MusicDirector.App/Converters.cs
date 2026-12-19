@@ -5,13 +5,41 @@ using Avalonia.Media;
 namespace MusicDirector.App.Converters;
 
 /// <summary>"#rrggbb" (or "#rrggbbaa") text to a brush; bad values give grey.</summary>
+public static class Ink
+{
+    /// <summary>A category's stored colour as it prints on paper: saturation eased and lightness
+    /// capped so a neon green or pale yellow reads as an ink. Hue is kept, so colours stay recognisable.</summary>
+    public static Color ForPaper(Color c)
+    {
+        double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
+        double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), l = (max + min) / 2, d = max - min;
+        double h = 0, s = 0;
+        if (d > 1e-6)
+        {
+            s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+            h = max == r ? ((g - b) / d + (g < b ? 6 : 0)) : max == g ? ((b - r) / d + 2) : ((r - g) / d + 4);
+            h /= 6;
+        }
+        s = Math.Min(s * 0.62, 0.62);
+        l = Math.Clamp(l * 0.82, 0.22, 0.42);
+        double q = l < 0.5 ? l * (1 + s) : l + s - l * s, pp = 2 * l - q;
+        static double Hue(double p, double q, double t) { if (t < 0) t += 1; if (t > 1) t -= 1; return t < 1.0 / 6 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2.0 / 3 ? p + (q - p) * (2.0 / 3 - t) * 6 : p; }
+        return d <= 1e-6 ? Color.FromArgb(c.A, (byte)(l * 255), (byte)(l * 255), (byte)(l * 255))
+            : Color.FromArgb(c.A, (byte)Math.Round(Hue(pp, q, h + 1.0 / 3) * 255), (byte)Math.Round(Hue(pp, q, h) * 255), (byte)Math.Round(Hue(pp, q, h - 1.0 / 3) * 255));
+    }
+    public static Color Parse(string? hex, string fallback = "#888888")
+    {
+        try { return ForPaper(Color.Parse(string.IsNullOrWhiteSpace(hex) ? fallback : hex!)); } catch { return ForPaper(Color.Parse(fallback)); }
+    }
+}
+
 public sealed class HexBrushConverter : IValueConverter
 {
     public static SolidColorBrush Brush(string? hex, double opacity = 1)
     {
         try
         {
-            var c = Color.Parse(string.IsNullOrWhiteSpace(hex) ? "#888888" : hex!);
+            var c = Ink.Parse(hex);
             if (opacity < 1) c = new Color((byte)(c.A * opacity), c.R, c.G, c.B);
             return new SolidColorBrush(c);
         }

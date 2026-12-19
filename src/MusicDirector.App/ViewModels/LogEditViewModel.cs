@@ -38,7 +38,7 @@ public sealed partial class EntryRow : ObservableObject
     public string Title => HasSong ? Entry.Song!.Title : IsUnscheduled ? "UNSCHEDULED POSITION" : IsTimesync ? "⏱ TIMESYNC — next hour starts at :00"
         : IsSpotBreak ? (View.EventTitle.Length > 0 ? View.EventTitle : View.EventId.Length > 0 ? View.EventId : "Spot Break") + (View.EventStartsAtSeconds is int s ? $"  @ {s / 60:00}:{s % 60:00}" : "")
         : View.Notes.Length > 0 ? View.Notes : Category?.Name ?? "—";
-    public string TitleColor => IsUnscheduled ? "#e05c5c" : IsTimesync ? "#4f8ef7" : IsSpotBreak ? "#e0a43c" : HasSong ? "#e8eaf0" : "#9aa1ad";
+    public string TitleColor => IsUnscheduled ? "#D23A1E" : IsTimesync ? "#6B675E" : IsSpotBreak ? "#B5841A" : HasSong ? "#1A1A18" : "#6B675E";
     public bool TitleItalic => !HasSong && !IsUnscheduled && !IsSpotBreak && View.Notes.Length > 0;
     public string Artist => Entry.Song?.Artist?.Name ?? "";
     public string Dur => HasSong ? Converters.Fmt.Ms(Entry.Song!.DurationMs) : "";
@@ -51,8 +51,8 @@ public sealed partial class EntryRow : ObservableObject
         get
         {
             var list = new List<FlagChip>();
-            if (Entry.IsLocked) list.Add(new("🔒", "#9aa1ad", "Locked"));
-            if (Entry.WasManual) list.Add(new("M", "#4f8ef7", "Manual"));
+            if (Entry.IsLocked) list.Add(new("🔒", "#6B675E", "Locked"));
+            if (Entry.WasManual) list.Add(new("M", "#2D5C9A", "Manual"));
             foreach (var v in Entry.RuleViolations.OfType<JsonObject>())
             {
                 var sev = v["severity"]?.GetValue<string>() ?? "soft";
@@ -93,7 +93,7 @@ public sealed partial class CandidateRow : ObservableObject
     public int HardCount => Candidate.Violations.Count(v => v.IsHard);
     public bool FailsHard => !Candidate.PassesHard;
     public string Warn => FailsHard ? $"⚠{HardCount}" : "";
-    public string BorderColor => Candidate.PassesHard ? "#3dbf7d" : "#e05c5c";
+    public string BorderColor => Candidate.PassesHard ? "#2E7D4F" : "#D23A1E";
     public string ViolationText => string.Join(", ", Candidate.Violations.Select(v => v.Label.Length > 0 ? v.Label : v.RuleName));
 }
 
@@ -408,6 +408,26 @@ public sealed partial class LogEditViewModel : ViewModelBase
         var logId = Log.Log.Id;
         try { await Task.Run(() => _main.State.Schedule.UnscheduleEntry(_main.Tenant, logId, row.Id)); await ReloadLog(); }
         catch (Exception e) { Error = e.Message; }
+    }
+
+    /// <summary>Rows move within their own hour (the rule the arrow buttons had).</summary>
+    public bool CanDropOn(EntryRow row, EntryRow target) => row != target && row.Entry.Hour == target.Entry.Hour;
+
+    /// <summary>Drag and drop: the row takes the target row's place, the rest shift by one.</summary>
+    public async Task MoveTo(EntryRow row, EntryRow target)
+    {
+        if (Log is null || !CanDropOn(row, target)) return;
+        var list = Entries.ToList();
+        var i = list.IndexOf(row); var j = list.IndexOf(target);
+        if (i < 0 || j < 0) return;
+        list.RemoveAt(i); list.Insert(j, row);
+        var ids = list.Select(e => e.Id).ToList();
+        var logId = Log.Log.Id;
+        try { await Task.Run(() => _main.State.Schedule.Reorder(_main.Tenant, logId, ids)); ReorderError = null; }
+        catch (Exception e) { ReorderError = $"⚠ The new order could not be saved ({e.Message}). The log has been reloaded."; }
+        await ReloadLog();
+        var moved = Entries.FirstOrDefault(e => e.Id == row.Id);
+        if (moved is not null) Highlight(moved);
     }
 
     [RelayCommand] private Task MoveUp(EntryRow row) => Move(row, -1);

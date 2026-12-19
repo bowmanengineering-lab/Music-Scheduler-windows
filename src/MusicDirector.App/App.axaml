@@ -1,7 +1,11 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="MusicDirector.App.App"
-             RequestedThemeVariant="Dark">
+             RequestedThemeVariant="Light">
+  <Application.Resources>
+    <FontFamily x:Key="MdSerif">avares://MusicDirector/Assets/Fonts#IBM Plex Serif</FontFamily>
+    <FontFamily x:Key="MdMono">avares://MusicDirector/Assets/Fonts#IBM Plex Mono</FontFamily>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
