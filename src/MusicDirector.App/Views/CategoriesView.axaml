@@ -38,9 +38,9 @@
         <TextBlock Classes="label" Text="Notes (used by AI to guide categorization decisions)" />
         <TextBox Text="{Binding FormNotes}" AcceptsReturn="True" MinHeight="48" TextWrapping="Wrap" Watermark="Describe this category…" />
         <!-- Watch a folder -->
-        <Border Classes="card" Padding="10" IsVisible="{Binding FormIsMusic}">
+        <Border Classes="card" Padding="10">
           <StackPanel Spacing="6">
-            <CheckBox IsChecked="{Binding FormWatchEnabled}" Content="Watch a folder: songs placed in it are imported into this category automatically" FontWeight="SemiBold" />
+            <CheckBox IsChecked="{Binding FormWatchEnabled}" Content="Watch a folder: audio files placed in it are imported into this category automatically" FontWeight="SemiBold" />
             <StackPanel Spacing="6" IsVisible="{Binding FormWatchEnabled}" Margin="24,0,0,0">
               <DockPanel>
                 <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseWatchFolderCommand}" Margin="8,0,0,0" />
@@ -50,10 +50,10 @@
               <CheckBox IsChecked="{Binding FormWatchExisting}" Content="Also import the files that are in the folder now (otherwise only files that arrive from now on)" />
               <TextBlock Classes="label" Text="FOR EACH NEW SONG, FILL WHAT THE FILE DOES NOT ALREADY SAY" Margin="0,4,0,0" />
               <WrapPanel>
-                <CheckBox IsChecked="{Binding FormWatchKey}" Content="Musical key" Margin="0,0,16,0" />
-                <CheckBox IsChecked="{Binding FormWatchBpm}" Content="BPM" Margin="0,0,16,0" />
-                <CheckBox IsChecked="{Binding FormWatchTitles}" Content="Tidy title and artist (AI)" Margin="0,0,16,0" />
-                <CheckBox IsChecked="{Binding FormWatchGender}" Content="Gender (AI)" Margin="0,0,16,0" />
+                <CheckBox IsChecked="{Binding FormWatchKey}" IsVisible="{Binding FormIsMusic}" Content="Musical key" Margin="0,0,16,0" />
+                <CheckBox IsChecked="{Binding FormWatchBpm}" IsVisible="{Binding FormIsMusic}" Content="BPM" Margin="0,0,16,0" />
+                <CheckBox IsChecked="{Binding FormWatchTitles}" IsVisible="{Binding FormIsMusic}" Content="Tidy title and artist (AI)" Margin="0,0,16,0" />
+                <CheckBox IsChecked="{Binding FormWatchGender}" IsVisible="{Binding FormIsMusic}" Content="Gender (AI)" Margin="0,0,16,0" />
                 <CheckBox IsChecked="{Binding FormWatchIntros}" Content="Intro time (also saved to the WAV's CART chunk)" Margin="0,0,16,0" />
                 <CheckBox IsChecked="{Binding FormWatchEom}" Content="EOM (also saved to the CART chunk; level is in Settings)" Margin="0,0,16,0" />
               </WrapPanel>

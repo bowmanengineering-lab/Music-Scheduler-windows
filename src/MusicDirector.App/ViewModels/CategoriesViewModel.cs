@@ -36,7 +36,7 @@ public sealed partial class CategoriesViewModel : ViewModelBase
     [ObservableProperty] private string _formNotes = "";
     [ObservableProperty] private string _position = "";
 
-    // Watch a folder (music categories): new files that appear in it are imported into this category
+    // Watch a folder: new files that appear in it are imported into this category
     [ObservableProperty] private bool _formWatchEnabled;
     [ObservableProperty] private string _formWatchFolder = "";
     [ObservableProperty] private bool _formWatchSubfolders;
@@ -165,13 +165,13 @@ public sealed partial class CategoriesViewModel : ViewModelBase
             IsActive = FormActive, Notes = FormNotes,
         };
         if (cat.Name.Length == 0 || cat.ShortCode.Length == 0) throw new Core.Services.DomainException("Name and code are required.");
-        // watched folder (music categories only)
+        // watched folder
         var cur0 = EditingId is null ? null : _all.FirstOrDefault(x => x.Id == EditingId);
-        cat.WatchFolder = FormIsMusic ? TidyFolder(FormWatchFolder) : "";
-        cat.WatchEnabled = FormIsMusic && FormWatchEnabled && cat.WatchFolder.Length > 0;
+        cat.WatchFolder = TidyFolder(FormWatchFolder);
+        cat.WatchEnabled = FormWatchEnabled && cat.WatchFolder.Length > 0;
         cat.WatchSubfolders = FormWatchSubfolders;
-        cat.WatchOptionsJson = new WatchOptions { Key = FormWatchKey, Bpm = FormWatchBpm, Titles = FormWatchTitles, Gender = FormWatchGender, Intros = FormWatchIntros, IntroModel = _watchIntroModel, Eom = FormWatchEom }.ToJson();
-        if (FormIsMusic && FormWatchEnabled)
+        cat.WatchOptionsJson = new WatchOptions { Key = FormIsMusic && FormWatchKey, Bpm = FormIsMusic && FormWatchBpm, Titles = FormIsMusic && FormWatchTitles, Gender = FormIsMusic && FormWatchGender, Intros = FormWatchIntros, IntroModel = _watchIntroModel, Eom = FormWatchEom }.ToJson();
+        if (FormWatchEnabled)
         {
             if (cat.WatchFolder.Length == 0) throw new Core.Services.DomainException("Choose the folder to watch, or untick Watch this folder.");
             var resolved = Path.IsPathRooted(cat.WatchFolder) ? cat.WatchFolder : Path.Combine(_main.State.Settings.MusicFolder, cat.WatchFolder);

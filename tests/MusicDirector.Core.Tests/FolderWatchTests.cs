@@ -86,6 +86,19 @@ public class FolderWatchTests
     }
 
     [Fact]
+    public async Task ANonMusicCategoryCanWatchAFolderToo()
+    {
+        using var env = new TestEnv();
+        var cat = env.Cat("Imaging", type: "non_music");
+        var folder = Path.Combine(env.Dir, "watch-imaging"); Directory.CreateDirectory(folder);
+        cat.WatchEnabled = true; cat.WatchFolder = folder; cat.WatchOptionsJson = new WatchOptions().ToJson();
+        using (var c = env.Db.Open()) Db.Update(c, cat);
+        Wav(folder, "Station - Sweeper.wav", 2, 0);
+        Assert.Equal(1, (await Service(env).ScanAsync(env.T)).Imported);
+        Assert.Equal(cat.Id, Songs(env).Single().CategoryId);
+    }
+
+    [Fact]
     public async Task FilesThatWereThereBeforeTheWatchStartedAreLeftAlone_WhenAsked()
     {
         using var env = new TestEnv();

@@ -98,6 +98,7 @@ public sealed class FolderWatchService
                     {
                         var row = _import.Scan(f, pattern);
                         row.CategoryId = cat.Id; row.HoldInactive = opts.AnyAnalysis;
+                        if (!cat.IsMusic) row.ParseErrors.RemoveAll(e => e == ImportService.NoArtistNote);   // spots, IDs and sweepers rarely carry an artist
                         if (row.HasError) { Log(t, cat, "problem", f, "Not imported: " + string.Join(" ", row.ParseErrors)); _handled[key] = sig; problems++; continue; }
                         var res = _import.Confirm(t, new[] { row }).Single();
                         if (res.SongId is null)
