@@ -102,6 +102,9 @@ public sealed class FolderWatchManager : IDisposable
 
     public Task ScanNowAsync() => RunScanAsync(forced: true);
 
+    /// <summary>Look again and bring back files whose songs were deleted from the library.</summary>
+    public Task ReimportDeletedAsync() { if (_state.Tenant is { } t) Service().ForgetImported(t); return RunScanAsync(forced: true); }
+
     private async Task RunScanAsync(bool forced)
     {
         if (_disposed || (!forced && (Paused || !_allowed())) || _state.Tenant is not { } t || _state.LicensingDisabled) return;

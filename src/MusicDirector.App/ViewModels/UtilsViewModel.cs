@@ -69,6 +69,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
     }
 
     [RelayCommand] private async Task ScanNow() { await _main.FolderWatch.ScanNowAsync(); OnUi(RefreshWatch); }
+    [RelayCommand] private async Task ReimportDeleted() { await _main.FolderWatch.ReimportDeletedAsync(); OnUi(RefreshWatch); }
     [RelayCommand] private void TogglePauseWatch() { _main.FolderWatch.Paused = !_main.FolderWatch.Paused; RefreshWatch(); }
     [RelayCommand] private void RefreshWatchList() => RefreshWatch();
     public string InstallId => _main.State.Preferences.InstallId ?? "";

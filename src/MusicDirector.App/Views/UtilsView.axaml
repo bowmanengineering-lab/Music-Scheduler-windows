@@ -15,6 +15,7 @@
           <TextBlock Text="{Binding WatchStatus}" TextWrapping="Wrap" />
           <StackPanel Orientation="Horizontal" Spacing="10">
             <Button Content="Look now" Command="{Binding ScanNowCommand}" />
+            <Button Content="Re-import deleted songs" Command="{Binding ReimportDeletedCommand}" ToolTip.Tip="Songs you deleted from the library whose files are still in a watched folder are imported again" />
             <Button Content="{Binding WatchPauseLabel}" Command="{Binding TogglePauseWatchCommand}" />
             <Button Content="Refresh list" Command="{Binding RefreshWatchListCommand}" />
           </StackPanel>

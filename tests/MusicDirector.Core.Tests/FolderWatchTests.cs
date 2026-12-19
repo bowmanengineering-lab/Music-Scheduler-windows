@@ -78,6 +78,11 @@ public class FolderWatchTests
         var again = Service(env);   // a fresh service, as after a restart
         Assert.Equal(0, (await again.ScanAsync(env.T)).Imported);
         Assert.Empty(Songs(env));
+        // the file put in the folder again (a new copy has a new time) is a new arrival
+        var f = Path.Combine(folder, "tagged.mp3"); File.Delete(f); await Task.Delay(1100);
+        File.Copy(Fixture("tagged.mp3"), f); File.SetCreationTimeUtc(f, DateTime.UtcNow);   // (NTFS can give a just-recreated file its old creation time)
+        var rr = await Service(env).ScanAsync(env.T);
+        { using var cx = env.Db.Open(); Assert.True(rr.Imported == 1, string.Join(" | ", Db.Rows(cx, "SELECT kind || ': ' || message FROM watch_events ORDER BY id DESC LIMIT 3").Select(r => r[0]?.ToString()))); }
     }
 
     [Fact]

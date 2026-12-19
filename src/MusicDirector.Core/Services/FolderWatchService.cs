@@ -58,15 +58,16 @@ public sealed class FolderWatchService
         int folders = 0, imported = 0, skipped = 0, problems = 0, analysed = 0;
         try
         {
-            List<Category> cats; HashSet<string> known;
+            List<Category> cats; HashSet<string> known; var seen = new Dictionary<string, (long Size, long Ticks)>();
             using (var c = _db.Open())
             {
                 cats = Db.Query<Category>(c, "SELECT * FROM categories WHERE group_id = @g AND watch_enabled = 1 AND trim(coalesce(watch_folder, '')) != ''", new { g = t.GroupId });
                 known = Db.Rows(c, "SELECT file_path FROM songs WHERE group_id = @g AND file_path != ''", new { g = t.GroupId })
                     .Select(r => AudioPaths.NormalizePathKey(r[0]?.ToString() ?? "")).ToHashSet();
-                // a file this watcher imported once is never imported again, even if its song was deleted from the library since
-                foreach (var r in Db.Rows(c, "SELECT path FROM watch_events WHERE group_id = @g AND kind = 'imported' AND path != ''", new { g = t.GroupId }))
-                    known.Add(AudioPaths.NormalizePathKey(r[0]?.ToString() ?? ""));
+                // what each imported file looked like when it was imported: an untouched file whose song was deleted is not pulled back in,
+                // but the same file put in the folder again (new copy, new time) is
+                foreach (var r in Db.Rows(c, "SELECT path_key, size, ticks FROM watch_seen WHERE group_id = @g", new { g = t.GroupId }))
+                    seen[r[0]?.ToString() ?? ""] = (Convert.ToInt64(r[1]), Convert.ToInt64(r[2]));
             }
             foreach (var cat in cats)
             {
@@ -89,6 +90,7 @@ public sealed class FolderWatchService
                     var activity = Math.Max(fi.CreationTimeUtc.Ticks, fi.LastWriteTimeUtc.Ticks);
                     var sig = (fi.Length, activity);
                     if (_handled.TryGetValue(key, out var h) && h == sig) continue;
+                    if (seen.TryGetValue(key, out var sn) && sn == sig) continue;   // imported before, song since deleted, file untouched
                     if (cat.WatchSince is { } since && activity < DateTime.SpecifyKind(since, DateTimeKind.Utc).Ticks) continue;   // was there before the watch started
                     if (!IsSettled(key, f, sig)) continue;
 
@@ -106,6 +108,7 @@ public sealed class FolderWatchService
                             continue;
                         }
                         known.Add(key); imported++;
+                        using (var cs = _db.Open()) Db.Execute(cs, "INSERT OR REPLACE INTO watch_seen (group_id, path_key, size, ticks) VALUES (@g, @k, @s, @t)", new { g = t.GroupId, k = key, s = sig.Item1, t = sig.Item2 });
                         using (var c = _db.Open())
                         {
                             // "enabled for scheduling" is the category's own switch
@@ -174,6 +177,9 @@ public sealed class FolderWatchService
     }
 
     private void DeletePending(WatchPending p) { using var c = _db.Open(); Db.Execute(c, "DELETE FROM watch_pending WHERE id = @id", new { id = p.Id }); }
+
+    /// <summary>Forget which files were imported before, so files whose songs were deleted from the library are imported again on the next look.</summary>
+    public void ForgetImported(Tenant t) { using var c = _db.Open(); Db.Execute(c, "DELETE FROM watch_seen WHERE group_id = @g", new { g = t.GroupId }); _handled.Clear(); }
 
     /// <summary>Songs waiting for their analysis (for the activity page).</summary>
     public int PendingCount(Tenant t) { using var c = _db.Open(); return (int)Db.ScalarLong(c, "SELECT COUNT(*) FROM watch_pending WHERE group_id = @g", new { g = t.GroupId }); }

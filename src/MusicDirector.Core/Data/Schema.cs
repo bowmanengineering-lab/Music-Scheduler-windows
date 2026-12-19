@@ -60,6 +60,10 @@ public static class Schema
             PRIMARY KEY (id))
         """,
         """
+        CREATE TABLE IF NOT EXISTS watch_seen (
+            group_id TEXT NOT NULL, path_key TEXT NOT NULL, size INTEGER NOT NULL, ticks INTEGER NOT NULL,
+            PRIMARY KEY (group_id, path_key)
+        );
         CREATE TABLE IF NOT EXISTS watch_pending (
             id VARCHAR NOT NULL, group_id VARCHAR, category_id VARCHAR, song_id VARCHAR NOT NULL, added_at DATETIME, tries INTEGER DEFAULT 0,
             PRIMARY KEY (id))
