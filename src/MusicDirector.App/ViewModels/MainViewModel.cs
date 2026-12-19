@@ -136,6 +136,16 @@ public sealed partial class MainViewModel : ObservableObject
     public string? UpdateCheckMessage { get; private set; }
 
     /// <summary>Add to the banner rather than replace what it already says (start-up notes matter).</summary>
+    /// <summary>Show a result in the top banner for a few seconds (it goes away by itself; Dismiss closes it sooner).</summary>
+    public async void ShowTransient(string text, int ms = 7000)
+    {
+        var before = Notice;
+        Notice = string.IsNullOrEmpty(before) ? text : text + "  ·  " + before;   // keep an earlier notice (licence, update) underneath
+        var shown = Notice;
+        try { await Task.Delay(ms); } catch { }
+        if (Notice == shown) Notice = before;                                    // back to what was there
+    }
+
     public void AddNotice(string msg) => Notice = string.IsNullOrEmpty(Notice) ? msg : Notice + " " + msg;
 
     /// <summary>One quiet look at start-up; a newer build becomes a notice pointing at Settings.</summary>

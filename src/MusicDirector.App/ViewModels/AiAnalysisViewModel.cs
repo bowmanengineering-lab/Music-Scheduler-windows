@@ -445,6 +445,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
             if (job != _introJob) return;
             IntroDone = job.Completed; IntroStatus = job.Status;
             if (job.IsRunning) return;
+            _introJob = null;   // the first finished notification handles the job; later ones for it are ignored
             if (job.Status == "done")
             {
                 List<IntroJob.ItemResult> ok; lock (job.Results) ok = job.Results.Where(r => r.Status == "ok" && r.IntroMs is int).ToList();
@@ -452,7 +453,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
                 {
                     try { _main.State.AiApply.ApplyIntros(_main.Tenant, ok.Select(r => new AiApplyService.IntroEntry(r.SongId, r.IntroMs!.Value)).ToList(), false, _main.State.Settings.MusicFolder); }
                     catch (Exception e) { OnUi(() => Notes.Add("Intro error: " + e.Message)); }
-                    OnUi(() => { if (IntrosOnly) { DoneText = $"Applied {ok.Count} intro(s) detected"; Phase = "done"; } });
+                    OnUi(() => { if (IntrosOnly) _ = Finished($"✓ Applied {ok.Count} intro(s) detected"); });
                 });
             }
             else if (IntrosOnly) { Phase = "setup"; Error = job.Error is not null ? "Intro error: " + job.Error : "Intro detection " + job.Status; }
@@ -537,7 +538,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
                 .Where(c => c.CategoryId is not null || c.Bpm is not null || c.Key is not null).ToList();
             int updated = 0;
             if (changes.Count > 0) updated = await Task.Run(() => _main.State.AiApply.Apply(t, changes));
-            if (!OptTitles) { DoneText = $"✓ Applied {ApplyCount} update(s)"; Phase = "done"; return; }
+            if (!OptTitles) { await Finished($"✓ Applied {ApplyCount} update(s)"); return; }
             var songChanges = Rows.Where(r => r.Ticked && r.TitleChanged).Select(r => new AiApplyService.SongChange(r.Song.Id, r.NewTitle)).ToList();
             var artistChanges = Rows.Where(r => r.Ticked && r.ArtistChanged && r.ArtistId.Length > 0).GroupBy(r => r.ArtistId).Select(g => new AiApplyService.ArtistChange(g.Key, g.Last().NewArtist)).ToList();
             if (artistChanges.Count > 0)
@@ -558,7 +559,15 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     {
         var res = await Task.Run(() => _main.State.AiApply.ApplyNormalization(_main.Tenant, songChanges, artistChanges));
         var extra = res.MergedArtists > 0 || res.OrphansRemoved > 0 ? $" ({res.MergedArtists} merged, {res.OrphansRemoved} orphans removed)" : "";
-        DoneText = $"✓ Applied {ApplyCount} update(s){extra}"; Phase = "done";
+        await Finished($"✓ Applied {ApplyCount} update(s){extra}");
+    }
+
+    /// <summary>Applied: go back to the Songs list and report there, so nothing has to be closed by hand.</summary>
+    private async Task Finished(string text)
+    {
+        DoneText = text; Phase = "done";
+        _main.ShowTransient(text);                                   // first, so the result is shown even if the page change fails
+        if (_main.Page == "ai") { try { await _main.Navigate("library"); } catch (Exception e) { _main.AddNotice("Could not open the Songs list: " + e.Message); } }   // only when still on this page
     }
 
     [RelayCommand] private void CancelMerge() { Collision = false; }
