@@ -58,8 +58,9 @@ public partial class App : Application
             desktop.MainWindow = new MainWindow { DataContext = vm };
             ActualThemeVariantChanged += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(vm.RefreshTheme);
             vm.StartLicensing();
+            vm.FolderWatch.Start();
             _ = vm.CheckForUpdatesQuietly();
-            desktop.Exit += (_, _) => state.Dispose();
+            desktop.Exit += (_, _) => { vm.FolderWatch.Dispose(); state.Dispose(); };
         }
         base.OnFrameworkInitializationCompleted();
     }

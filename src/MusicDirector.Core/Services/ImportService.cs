@@ -47,6 +47,8 @@ public sealed class ImportService
         public List<string> SoundCodes { get; set; } = new();
         public string Notes { get; set; } = "";
         public bool Selected { get; set; } = true;
+        /// <summary>Import as inactive even with a category (a watched folder keeps the song out of the scheduler until its analysis is done).</summary>
+        public bool HoldInactive { get; set; }
         public bool HasError => ParseErrors.Count > 0;
         // MP3 only: which fields the ID3 tags supplied (those are never overwritten by the file name)
         public bool IsMp3 { get; set; }
@@ -190,7 +192,7 @@ public sealed class ImportService
         {
             try
             {
-                using var tx = c.BeginTransaction();
+                using var tx = c.BeginTransaction(deferred: false);   // the "already in the library" check and the insert are one step, even with two copies of the program watching the same folder
                 var res = ImportOne(c, tx, t, r);
                 tx.Commit();
                 results.Add(res);
@@ -283,7 +285,7 @@ public sealed class ImportService
             CategoryId = string.IsNullOrEmpty(r.CategoryId) ? LibraryService.GetOrCreateUncategorized(c, t.GroupId, tx) : r.CategoryId,
             CutId = cutId, AutomationCategory = r.AutomationCategory ?? "", FilePath = filePath, Album = r.Album ?? "",
             DurationMs = r.DurationMs, IntroDurationMs = r.IntroMs > 0 ? r.IntroMs : null, SeguePointMs = r.SegueMs,
-            ReleaseYear = r.ReleaseYear, Genre = r.Genre ?? "", Notes = r.Notes ?? "", IsActive = !string.IsNullOrEmpty(r.CategoryId),
+            ReleaseYear = r.ReleaseYear, Genre = r.Genre ?? "", Notes = r.Notes ?? "", IsActive = !string.IsNullOrEmpty(r.CategoryId) && !r.HoldInactive,
             Bpm = r.Bpm, Tempo = r.Tempo, Energy = r.Energy, Mood = r.Mood, Gender = r.Gender ?? "", Decade = r.Decade ?? "", SoundCodes = r.SoundCodes ?? new(),
         };
         Db.Insert(c, song, tx);

@@ -74,6 +74,15 @@ public sealed class Category : Entity
     [Col("is_active")] public bool IsActive { get; set; } = true;
     [Col("notes")] public string Notes { get; set; } = "";
 
+    // Watched folder: new audio files that appear in it are imported into this category (see FolderWatchService)
+    [Col("watch_folder")] public string WatchFolder { get; set; } = "";
+    [Col("watch_enabled")] public bool WatchEnabled { get; set; }
+    [Col("watch_subfolders")] public bool WatchSubfolders { get; set; }
+    /// <summary>JSON of <see cref="WatchOptions"/>.</summary>
+    [Col("watch_options")] public string WatchOptionsJson { get; set; } = "";
+    /// <summary>Only files created or changed at or after this moment are imported; null imports everything in the folder.</summary>
+    [Col("watch_since")] public DateTime? WatchSince { get; set; }
+
     public bool IsMusic => CategoryTypeValue != CategoryType.NonMusic;
     public bool IsUncategorized => ShortCode == "??";
 }

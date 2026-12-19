@@ -55,6 +55,16 @@ public static class Schema
             PRIMARY KEY (id), UNIQUE (name), UNIQUE (short_code))
         """,
         """
+        CREATE TABLE IF NOT EXISTS watch_events (
+            id VARCHAR NOT NULL, group_id VARCHAR, category_id VARCHAR, at DATETIME, kind VARCHAR, path VARCHAR, message VARCHAR,
+            PRIMARY KEY (id))
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS watch_pending (
+            id VARCHAR NOT NULL, group_id VARCHAR, category_id VARCHAR, song_id VARCHAR NOT NULL, added_at DATETIME, tries INTEGER DEFAULT 0,
+            PRIMARY KEY (id))
+        """,
+        """
         CREATE TABLE IF NOT EXISTS users (
             id VARCHAR NOT NULL, username VARCHAR NOT NULL, display_name VARCHAR, hashed_password VARCHAR,
             role VARCHAR NOT NULL, is_active BOOLEAN, scope_type VARCHAR, scope_id VARCHAR,
@@ -155,6 +165,11 @@ public static class Schema
         ("clock_positions", "event_id", "VARCHAR DEFAULT NULL"),
         ("schedule_entries", "event_id", "VARCHAR DEFAULT NULL"),
         ("songs", "bpm", "INTEGER DEFAULT 0"),
+        ("categories", "watch_folder", "VARCHAR DEFAULT ''"),
+        ("categories", "watch_enabled", "BOOLEAN DEFAULT 0"),
+        ("categories", "watch_subfolders", "BOOLEAN DEFAULT 0"),
+        ("categories", "watch_options", "VARCHAR DEFAULT ''"),
+        ("categories", "watch_since", "DATETIME"),
         ("songs", "secondary_artist_ids", "JSON DEFAULT '[]'"),
         ("songs", "key", "VARCHAR DEFAULT ''"),
         ("songs", "keywords", "JSON DEFAULT '[]'"),

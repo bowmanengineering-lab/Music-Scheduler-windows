@@ -11,6 +11,37 @@
 
       <Border Classes="card">
         <StackPanel Spacing="8">
+          <TextBlock Classes="h2" Text="Watched folders" />
+          <TextBlock Text="{Binding WatchStatus}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Content="Look now" Command="{Binding ScanNowCommand}" />
+            <Button Content="{Binding WatchPauseLabel}" Command="{Binding TogglePauseWatchCommand}" />
+            <Button Content="Refresh list" Command="{Binding RefreshWatchListCommand}" />
+          </StackPanel>
+          <TextBlock Classes="label" Text="RECENT ACTIVITY" Margin="0,8,0,0" />
+          <TextBlock Classes="muted" Text="Nothing yet." IsVisible="{Binding !HasWatchEvents}" />
+          <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding WatchEvents}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:WatchEventRow">
+                  <Border BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,0,0,1" Padding="4,4">
+                    <Grid ColumnDefinitions="110,20,90,130,*">
+                      <TextBlock Grid.Column="0" Text="{Binding When}" Classes="muted" />
+                      <TextBlock Grid.Column="1" Text="{Binding Mark}" FontWeight="Bold" />
+                      <TextBlock Grid.Column="2" Text="{Binding Kind}" />
+                      <TextBlock Grid.Column="3" Text="{Binding Category}" Classes="muted" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                      <TextBlock Grid.Column="4" Text="{Binding Text}" TextWrapping="Wrap" ToolTip.Tip="{Binding File}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Cloud backup" />
           <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" />
           <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !Available}">

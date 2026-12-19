@@ -15,6 +15,19 @@ public sealed class BackupRow
     public string Label => Info.Label ?? "";
 }
 
+/// <summary>One line of the watched-folder activity list.</summary>
+public sealed class WatchEventRow
+{
+    public MusicDirector.Core.Models.WatchEvent Event { get; }
+    public string Category { get; }
+    public WatchEventRow(MusicDirector.Core.Models.WatchEvent e, string category) { Event = e; Category = category; }
+    public string When => DateTime.SpecifyKind(Event.At, DateTimeKind.Utc).ToLocalTime().ToString("ddd d MMM, HH:mm");
+    public string Mark => Event.Kind switch { "imported" => "+", "analysed" => "✓", "problem" => "!", "folder-missing" => "?", _ => "–" };
+    public string Kind => Event.Kind switch { "imported" => "added", "analysed" => "analysed", "skipped" => "skipped", "folder-missing" => "folder missing", _ => "problem" };
+    public string Text => Event.Message;
+    public string File => string.IsNullOrEmpty(Event.Path) ? "" : System.IO.Path.GetFileName(Event.Path);
+}
+
 /// <summary>Utils: things that look after the installation itself. Today: cloud backup and restore.</summary>
 public sealed partial class UtilsViewModel : ViewModelBase
 {
@@ -30,6 +43,34 @@ public sealed partial class UtilsViewModel : ViewModelBase
     [ObservableProperty] private string _workingText = "";
 
     public bool HasBackups => Backups.Count > 0;
+
+    // ── watched folders ──
+    public ObservableCollection<WatchEventRow> WatchEvents { get; } = new();
+    [ObservableProperty] private string _watchStatus = "";
+    public bool WatchPaused => _main.FolderWatch.Paused;
+    public string WatchPauseLabel => _main.FolderWatch.Paused ? "Resume watching" : "Pause watching";
+    public bool HasWatchEvents => WatchEvents.Count > 0;
+
+    private void RefreshWatch()
+    {
+        var w = _main.FolderWatch;
+        var cats = new Dictionary<string, string>();
+        try { foreach (var c in _main.State.Library.ListCategories(_main.Tenant)) cats[c.Id] = c.Name; } catch { }
+        WatchEvents.Clear();
+        foreach (var e in w.Events(150)) WatchEvents.Add(new WatchEventRow(e, e.CategoryId is not null && cats.TryGetValue(e.CategoryId, out var n) ? n : ""));
+        var pending = w.PendingAnalyses;
+        WatchStatus = _main.State.LicensingDisabled ? "Watched folders are off in this run."
+            : w.WatchedFolders == 0 ? "No category watches a folder. Open Categories, edit a music category and tick \"Watch a folder\"."
+            : (w.Paused ? "Paused. " : $"Watching {w.WatchedFolders} folder{(w.WatchedFolders == 1 ? "" : "s")}. ")
+              + (w.Scanning ? "Looking now… " : w.LastScanAt is { } at ? $"Last look {at:HH:mm:ss}" + (w.LastSummary is { } sm ? $" (added {sm.Imported}, analysed {sm.Analysed}, problems {sm.Problems})" : "") + ". " : "Not looked yet. ")
+              + (pending > 0 ? $"{pending} song{(pending == 1 ? " is" : "s are")} waiting for analysis and kept out of the scheduler until done. " : "")
+              + (w.LastError is { } er ? "Error: " + er : "");
+        OnPropertyChanged(nameof(WatchPaused)); OnPropertyChanged(nameof(WatchPauseLabel)); OnPropertyChanged(nameof(HasWatchEvents));
+    }
+
+    [RelayCommand] private async Task ScanNow() { await _main.FolderWatch.ScanNowAsync(); OnUi(RefreshWatch); }
+    [RelayCommand] private void TogglePauseWatch() { _main.FolderWatch.Paused = !_main.FolderWatch.Paused; RefreshWatch(); }
+    [RelayCommand] private void RefreshWatchList() => RefreshWatch();
     public string InstallId => _main.State.Preferences.InstallId ?? "";
 
     public bool AutoBackup
@@ -42,6 +83,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
     {
         _main = main;
         Cloud.Changed += OnCloudChanged;
+        _main.FolderWatch.Changed += () => OnUi(RefreshWatch);
         Backups.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasBackups));
     }
 
@@ -63,7 +105,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
 
     public override async Task OnActivatedAsync()
     {
-        RefreshTexts();
+        RefreshTexts(); RefreshWatch();
         await RefreshListAsync();
     }
 

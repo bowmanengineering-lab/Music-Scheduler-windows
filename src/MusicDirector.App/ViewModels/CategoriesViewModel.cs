@@ -36,6 +36,43 @@ public sealed partial class CategoriesViewModel : ViewModelBase
     [ObservableProperty] private string _formNotes = "";
     [ObservableProperty] private string _position = "";
 
+    // Watch a folder (music categories): new files that appear in it are imported into this category
+    [ObservableProperty] private bool _formWatchEnabled;
+    [ObservableProperty] private string _formWatchFolder = "";
+    [ObservableProperty] private bool _formWatchSubfolders;
+    [ObservableProperty] private bool _formWatchExisting;   // also import what is in the folder now (off: only files that arrive from now on)
+    [ObservableProperty] private bool _formWatchKey;
+    [ObservableProperty] private bool _formWatchBpm;
+    [ObservableProperty] private bool _formWatchTitles;
+    [ObservableProperty] private bool _formWatchGender;
+    [ObservableProperty] private bool _formWatchIntros;
+    [ObservableProperty] private bool _formWatchEom;
+    private string _watchIntroModel = "base";
+
+    [RelayCommand]
+    private async Task BrowseWatchFolder()
+    {
+        var p = await Dialogs.PickFolderAsync("Select the folder this category watches", string.IsNullOrWhiteSpace(FormWatchFolder) ? _main.State.Settings.MusicFolder : FormWatchFolder);
+        if (p is not null) FormWatchFolder = p;
+    }
+
+    /// <summary>A folder path without a trailing separator (but a drive or share root keeps its own).</summary>
+    private static string TidyFolder(string f)
+    {
+        f = (f ?? "").Trim();
+        var root = f.Length > 0 && Path.IsPathRooted(f) ? Path.GetPathRoot(f) ?? "" : "";
+        while (f.Length > root.Length && (f.EndsWith('\\') || f.EndsWith('/'))) f = f[..^1];
+        return f;
+    }
+
+    private void LoadWatch(Category? c)
+    {
+        var o = WatchOptions.Parse(c?.WatchOptionsJson);
+        FormWatchEnabled = c?.WatchEnabled ?? false; FormWatchFolder = c?.WatchFolder ?? ""; FormWatchSubfolders = c?.WatchSubfolders ?? false;
+        FormWatchExisting = c is { WatchEnabled: true, WatchSince: null };
+        FormWatchKey = o.Key; FormWatchBpm = o.Bpm; FormWatchTitles = o.Titles; FormWatchGender = o.Gender; FormWatchIntros = o.Intros; FormWatchEom = o.Eom; _watchIntroModel = o.IntroModel;
+    }
+
     public bool FormIsMusic => FormType == CategoryType.Music;
     public string FormTitle => (EditingId is null ? "New " : "Edit ") + (FormIsMusic ? "Music" : "Non-Music") + " Category";
     public string SaveLabel => EditingId is null ? "Create" : "Save";
@@ -106,7 +143,7 @@ public sealed partial class CategoriesViewModel : ViewModelBase
     private void OpenNew(string type)
     {
         EditingId = null; FormType = type; FormName = ""; FormCode = ""; FormColor = type == CategoryType.Music ? "#4f8ef7" : "#7b5ea7";
-        FormOrder = 0; FormRest = 240; FormNonMusicType = "spot"; FormActive = true; FormNotes = ""; Error = null; ShowForm = true;
+        FormOrder = 0; FormRest = 240; FormNonMusicType = "spot"; FormActive = true; FormNotes = ""; Error = null; LoadWatch(null); ShowForm = true;
     }
 
     [RelayCommand]
@@ -115,7 +152,7 @@ public sealed partial class CategoriesViewModel : ViewModelBase
         var c = row.Category;
         EditingId = c.Id; FormType = c.CategoryTypeValue; FormName = c.Name; FormCode = c.ShortCode; FormColor = c.Color;
         FormOrder = c.SchedulingOrder; FormRest = c.RestPeriodMinutes; FormNonMusicType = c.NonMusicType.Length > 0 ? c.NonMusicType : "spot";
-        FormActive = c.IsActive; FormNotes = c.Notes; Error = null; ShowForm = true;
+        FormActive = c.IsActive; FormNotes = c.Notes; Error = null; LoadWatch(c); ShowForm = true;
         UpdatePosition();
     }
 
@@ -128,8 +165,27 @@ public sealed partial class CategoriesViewModel : ViewModelBase
             IsActive = FormActive, Notes = FormNotes,
         };
         if (cat.Name.Length == 0 || cat.ShortCode.Length == 0) throw new Core.Services.DomainException("Name and code are required.");
+        // watched folder (music categories only)
+        var cur0 = EditingId is null ? null : _all.FirstOrDefault(x => x.Id == EditingId);
+        cat.WatchFolder = FormIsMusic ? TidyFolder(FormWatchFolder) : "";
+        cat.WatchEnabled = FormIsMusic && FormWatchEnabled && cat.WatchFolder.Length > 0;
+        cat.WatchSubfolders = FormWatchSubfolders;
+        cat.WatchOptionsJson = new WatchOptions { Key = FormWatchKey, Bpm = FormWatchBpm, Titles = FormWatchTitles, Gender = FormWatchGender, Intros = FormWatchIntros, IntroModel = _watchIntroModel, Eom = FormWatchEom }.ToJson();
+        if (FormIsMusic && FormWatchEnabled)
+        {
+            if (cat.WatchFolder.Length == 0) throw new Core.Services.DomainException("Choose the folder to watch, or untick Watch this folder.");
+            var resolved = Path.IsPathRooted(cat.WatchFolder) ? cat.WatchFolder : Path.Combine(_main.State.Settings.MusicFolder, cat.WatchFolder);
+            if (!Directory.Exists(resolved)) throw new Core.Services.DomainException($"The folder {resolved} does not exist (or cannot be reached right now).");
+            var clash = _all.FirstOrDefault(x => x.Id != EditingId && x.WatchEnabled && string.Equals(TidyFolder(x.WatchFolder), cat.WatchFolder, StringComparison.OrdinalIgnoreCase));
+            if (clash is not null) throw new Core.Services.DomainException($"That folder is already watched by the category \"{clash.Name}\". A folder belongs to one category.");
+            // files already in the folder are imported only when asked; otherwise only what arrives from the moment the watch starts
+            var newlyWatched = cur0 is null || !cur0.WatchEnabled || !string.Equals(cur0.WatchFolder, cat.WatchFolder, StringComparison.OrdinalIgnoreCase);
+            cat.WatchSince = FormWatchExisting ? null : (newlyWatched ? DateTime.UtcNow : cur0!.WatchSince ?? DateTime.UtcNow);
+        }
+        else cat.WatchSince = cur0?.WatchSince;
         if (EditingId is null) _main.State.Library.CreateCategory(_main.Tenant, cat);
         else { var cur = _all.First(x => x.Id == EditingId); cat.Priority = cur.Priority; _main.State.Library.UpdateCategory(_main.Tenant, cat); }
+        _main.FolderWatch.Refresh();   // watch the new folder, look at it now
         return true;
     }
 

@@ -37,6 +37,30 @@
         </WrapPanel>
         <TextBlock Classes="label" Text="Notes (used by AI to guide categorization decisions)" />
         <TextBox Text="{Binding FormNotes}" AcceptsReturn="True" MinHeight="48" TextWrapping="Wrap" Watermark="Describe this category…" />
+        <!-- Watch a folder -->
+        <Border Classes="card" Padding="10" IsVisible="{Binding FormIsMusic}">
+          <StackPanel Spacing="6">
+            <CheckBox IsChecked="{Binding FormWatchEnabled}" Content="Watch a folder: songs placed in it are imported into this category automatically" FontWeight="SemiBold" />
+            <StackPanel Spacing="6" IsVisible="{Binding FormWatchEnabled}" Margin="24,0,0,0">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseWatchFolderCommand}" Margin="8,0,0,0" />
+                <TextBox Text="{Binding FormWatchFolder}" Watermark="Folder to watch" FontFamily="Consolas" />
+              </DockPanel>
+              <CheckBox IsChecked="{Binding FormWatchSubfolders}" Content="Include its subfolders" />
+              <CheckBox IsChecked="{Binding FormWatchExisting}" Content="Also import the files that are in the folder now (otherwise only files that arrive from now on)" />
+              <TextBlock Classes="label" Text="FOR EACH NEW SONG, FILL WHAT THE FILE DOES NOT ALREADY SAY" Margin="0,4,0,0" />
+              <WrapPanel>
+                <CheckBox IsChecked="{Binding FormWatchKey}" Content="Musical key" Margin="0,0,16,0" />
+                <CheckBox IsChecked="{Binding FormWatchBpm}" Content="BPM" Margin="0,0,16,0" />
+                <CheckBox IsChecked="{Binding FormWatchTitles}" Content="Tidy title and artist (AI)" Margin="0,0,16,0" />
+                <CheckBox IsChecked="{Binding FormWatchGender}" Content="Gender (AI)" Margin="0,0,16,0" />
+                <CheckBox IsChecked="{Binding FormWatchIntros}" Content="Intro time (also saved to the WAV's CART chunk)" Margin="0,0,16,0" />
+                <CheckBox IsChecked="{Binding FormWatchEom}" Content="EOM (also saved to the CART chunk; level is in Settings)" Margin="0,0,16,0" />
+              </WrapPanel>
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="A new song goes into the library straight away with the data in its chunks or tags. When any box above is ticked it stays out of the scheduler until those steps are done, then it is scheduled like the rest of the category (if the category is Active). Nothing is deleted or changed in files that are already songs." />
+            </StackPanel>
+          </StackPanel>
+        </Border>
         <DockPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsEditing}">
             <Button Content="◀ Prev" Command="{Binding PrevCommand}" IsEnabled="{Binding CanPrev}" />

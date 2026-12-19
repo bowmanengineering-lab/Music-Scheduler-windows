@@ -23,15 +23,21 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Cloud backup of this install (a licensed feature).</summary>
     public CloudBackupManager CloudBackups { get; }
 
+    /// <summary>Categories that watch a folder: new files are imported while the program is open.</summary>
+    public FolderWatchManager FolderWatch { get; }
+
     public MainViewModel(AppState state)
     {
         State = state;
         CloudBackups = new CloudBackupManager(state, () => CachedAuthorization);
+        FolderWatch = new FolderWatchManager(state, () => !LicenseGate);
+        FolderWatch.Imported += n => OnUiPost(() => ShowTransient($"Folder watch: {n} new song{(n == 1 ? "" : "s")} added to the library."));
         RefreshStations();
         if (state.StartupNotes.Count > 0) Notice = string.Join(" ", state.StartupNotes);
         state.TenantChanged += () =>
         {
             RefreshStations();
+            FolderWatch.Refresh();
             if (Current is not null) _ = Current.OnActivatedAsync();
         };
         _ = Navigate("schedule");

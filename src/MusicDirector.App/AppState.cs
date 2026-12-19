@@ -41,6 +41,8 @@ public sealed class AppState : IDisposable
         public long? CloudBackupMaxBytes { get; set; }
         public bool CloudBackupAuto { get; set; } = true;
         public DateTime? LastCloudBackupUtc { get; set; }
+        /// <summary>Watched folders are looked at while the program is open unless this is on.</summary>
+        public bool FolderWatchPaused { get; set; }
     }
 
     /// <summary>Smoke/probe runs never phone home.</summary>

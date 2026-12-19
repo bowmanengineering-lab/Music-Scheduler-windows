@@ -204,6 +204,60 @@ public static class Smoke
                     Save(window, Path.Combine(outDir, "utils-on.png"));
                     uvm.Backups.Clear(); uvm.Available = false;
                 }
+                if (vm.Current is CategoriesViewModel wcv)
+                {
+                    // a category that watches a folder: the form saves the settings, a scan imports a new file (EOM filled from the audio),
+                    // and saving the form again keeps the settings. Everything it makes is removed again.
+                    var wdir = Path.Combine(Path.GetTempPath(), "md-smoke-watch-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(wdir);
+                    string? wcatId = null; var wnote = new List<string>();
+                    try
+                    {
+                        wcv.NewMusicCommand.Execute(null);
+                        wcv.FormName = "Watch Smoke"; wcv.FormCode = "WSM"; wcv.FormWatchEnabled = true; wcv.FormWatchFolder = wdir; wcv.FormWatchEom = true; wcv.FormWatchExisting = false;
+                        await wcv.SaveCommand.ExecuteAsync(null);
+                        var wt = state.Tenant!;
+                        var wcat = state.Library.ListCategories(wt).FirstOrDefault(c => c.ShortCode == "WSM");
+                        wcatId = wcat?.Id;
+                        if (wcat is null || !wcat.WatchEnabled || wcat.WatchFolder != wdir || !Core.Models.WatchOptions.Parse(wcat.WatchOptionsJson).Eom || wcat.WatchSince is null) wnote.Add("the form did not save the watch settings");
+                        else
+                        {
+                            // a file arrives after the watch started
+                            await Task.Delay(1100);
+                            using (var ww = new NAudio.Wave.WaveFileWriter(Path.Combine(wdir, "Smoke Artist - Smoke Tone.wav"), new NAudio.Wave.WaveFormat(44100, 16, 1)))
+                            { for (int i = 0; i < 3 * 44100; i++) ww.WriteSample((float)(0.7 * Math.Sin(2 * Math.PI * 440 * i / 44100.0))); for (int i = 0; i < 2 * 44100; i++) ww.WriteSample(0f); }
+                            var wsvc = new Core.Services.FolderWatchService(state.Db, state.Import, state.Settings, new Core.Services.WatchAnalyzer(state.Db, state.Settings, state.AiApply, null, () => -11)) { StableAfter = TimeSpan.Zero };
+                            var wr = await wsvc.ScanAsync(wt, Core.Scanner.FilenamePattern.ArtistTitle);
+                            var wsong = state.Library.ListSongs(wt).FirstOrDefault(s => s.CategoryId == wcat.Id);
+                            if (wr.Imported != 1 || wr.Analysed != 1 || wsong is null) wnote.Add($"scan imported {wr.Imported}, analysed {wr.Analysed}");
+                            else if (!wsong.IsActive || wsong.SeguePointMs < 2800 || wsong.SeguePointMs > 3300 || wsong.Title != "Smoke Tone") wnote.Add($"song not as expected (active={wsong.IsActive}, eom={wsong.SeguePointMs}, title={wsong.Title})");
+                            // the form again: nothing is lost
+                            await wcv.OnActivatedAsync();
+                            var row = wcv.MusicCats.FirstOrDefault(r => r.Category.Id == wcat.Id);
+                            if (row is null) wnote.Add("category row not found");
+                            else
+                            {
+                                wcv.EditCommand.Execute(row); await wcv.SaveCommand.ExecuteAsync(null);
+                                var again = state.Library.ListCategories(wt).First(c => c.Id == wcat.Id);
+                                if (!again.WatchEnabled || again.WatchFolder != wdir || again.WatchSince != wcat.WatchSince || !Core.Models.WatchOptions.Parse(again.WatchOptionsJson).Eom) wnote.Add("saving the form again changed the watch settings");
+                            }
+                        }
+                    }
+                    catch (Exception we) { wnote.Add("exception: " + we.Message); }
+                    finally
+                    {
+                        try
+                        {
+                            using var wc = state.Db.Open();
+                            if (wcatId is not null) { Core.Data.Db.Execute(wc, "DELETE FROM watch_pending WHERE category_id = @c", new { c = wcatId }); Core.Data.Db.Execute(wc, "DELETE FROM watch_events WHERE category_id = @c", new { c = wcatId }); Core.Data.Db.Execute(wc, "DELETE FROM songs WHERE category_id = @c", new { c = wcatId }); Core.Data.Db.Execute(wc, "DELETE FROM categories WHERE id = @c", new { c = wcatId }); }
+                            Core.Data.Db.Execute(wc, "DELETE FROM artists WHERE name = 'Smoke Artist'");
+                        }
+                        catch { }
+                        try { Directory.Delete(wdir, true); } catch { }
+                    }
+                    report.AppendLine($"    folder watch: {(wnote.Count == 0 ? "ok" : "FAILED")}{(wnote.Count == 0 ? "" : " (" + string.Join("; ", wnote) + ")")}");
+                    if (wnote.Count > 0) failures++;
+                    await wcv.OnActivatedAsync();
+                }
                 if (vm.Current is CategoriesViewModel catVm) { catVm.NewMusicCommand.Execute(null); await Task.Delay(200); }
                 if (vm.Current is LogEditViewModel lvm && lvm.Entries.FirstOrDefault(e => e.HasSong) is { } firstEntry)
                 {

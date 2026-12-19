@@ -128,6 +128,17 @@ any two songs by one artist. Edit Fields can set or clear the list for many song
 if a name contains a comma). The list is stored in `songs.secondary_artist_ids`, a column the desktop app adds to the
 database; the web app does not know it yet and ignores it.
 
+## Watched folders
+
+A music category can watch a folder (Categories, edit a category, tick **Watch a folder**). Audio files that appear in it are imported into that category on their own, using the same reading of the file's CART chunk, tags and file name as the Import page.
+
+- Choose the folder, whether its subfolders count, and whether files already in it are imported too (otherwise only files that arrive after you save).
+- For each new song the program fills only what the file does not already say, using the same analyses as the AI Tools: key, BPM, tidy title and artist, gender, intro time and EOM. Intro and EOM are also written to the WAV's CART chunk. Existing values are never replaced.
+- A song waiting for those analyses is in the library but inactive, so the scheduler cannot pick it before it is ready. When the analyses finish it becomes active if its category is.
+- The folder is looked at while the program is open: when files appear, once a minute (network drives do not always announce changes), and shortly after start. A file that is still being copied is left until it stops changing and is not locked.
+- Utils has a **Watched folders** card: status, Look now, Pause/Resume, and the recent activity (added, analysed, skipped, problems, folder missing).
+- Nothing is deleted. Removing files, and moving a song's file when its category changes, are not done yet.
+
 ## Cloud backup (Utils)
 
 Cloud backup is a licensed feature: StreaminDemon switches it on for an installation on the licensing server's
