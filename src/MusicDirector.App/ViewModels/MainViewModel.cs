@@ -20,9 +20,13 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly Dictionary<string, ViewModelBase> _pages = new();
     private bool _switching;
 
+    /// <summary>Cloud backup of this install (a licensed feature).</summary>
+    public CloudBackupManager CloudBackups { get; }
+
     public MainViewModel(AppState state)
     {
         State = state;
+        CloudBackups = new CloudBackupManager(state, () => CachedAuthorization);
         RefreshStations();
         if (state.StartupNotes.Count > 0) Notice = string.Join(" ", state.StartupNotes);
         state.TenantChanged += () =>
@@ -68,12 +72,13 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsImport => Page == "import";
     public bool IsAi => Page == "ai";
     public bool IsIntros => Page == "intros";
+    public bool IsUtils => Page == "utils";
     public bool IsSettings => Page == "settings";
     public bool IsAdmin => Page == "admin";
 
     partial void OnPageChanged(string value)
     {
-        foreach (var p in new[] { nameof(IsSchedule), nameof(IsLog), nameof(IsGrid), nameof(IsLibrary), nameof(IsClocks), nameof(IsEvents), nameof(IsRules), nameof(IsCategories), nameof(IsArtists), nameof(IsImport), nameof(IsAi), nameof(IsIntros), nameof(IsSettings), nameof(IsAdmin) })
+        foreach (var p in new[] { nameof(IsSchedule), nameof(IsLog), nameof(IsGrid), nameof(IsLibrary), nameof(IsClocks), nameof(IsEvents), nameof(IsRules), nameof(IsCategories), nameof(IsArtists), nameof(IsImport), nameof(IsAi), nameof(IsIntros), nameof(IsUtils), nameof(IsSettings), nameof(IsAdmin) })
             OnPropertyChanged(p);
     }
 
@@ -194,6 +199,21 @@ public sealed partial class MainViewModel : ObservableObject
         _ = LicenseLoop(_licenseCts.Token);
     }
 
+    /// <summary>After a licence check that confirmed the feature: the once-a-day cloud backup, in the background. A failure is shown once as a notice.</summary>
+    private async Task RunAutoBackup()
+    {
+        try
+        {
+            if (await CloudBackups.MaybeAutoBackUpAsync() is { } problem && (problem != _lastBackupNotice || DateTime.UtcNow - _lastBackupNoticeAt > TimeSpan.FromHours(24)))
+            { _lastBackupNotice = problem; _lastBackupNoticeAt = DateTime.UtcNow; OnUiPost(() => AddNotice(problem)); }   // the same problem is told once a day, not at every check
+        }
+        catch { /* never let a backup problem reach the licence check */ }
+    }
+
+    private string? _lastBackupNotice; private DateTime _lastBackupNoticeAt;
+
+    private static void OnUiPost(Action a) { if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) a(); else Avalonia.Threading.Dispatcher.UIThread.Post(a); }
+
     private async Task LicenseLoop(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -217,14 +237,19 @@ public sealed partial class MainViewModel : ObservableObject
         {
             string? stations = null;
             try { stations = string.Join(", ", State.Stations.ListStations().Select(s => s.Station.Name)); } catch { }
-            var r = await LicenseClient.CheckInAsync(State.EnsureInstallId(), stations, ct);
+            var r = await LicenseClient.CheckInAsync(State.EnsureInstallId(), stations, ct, State.EnsureBackupSecret());   // null when it could not be saved: then no hash is sent
             var prefs = State.Preferences;
             if (r.Status != LicenseStatus.Unreachable) _licenseMisses = 0;
             switch (r.Status)
             {
                 case LicenseStatus.Authorized:
-                    prefs.LicenseStatus = "authorized"; prefs.LicenseCheckedAt = DateTime.UtcNow; State.SavePrefs();
+                    prefs.LicenseStatus = "authorized"; prefs.LicenseCheckedAt = DateTime.UtcNow;
+                    // licensed extras the server switched on (or off) for this install; the backup token arrives once, so it is kept
+                    prefs.CloudBackupEnabled = r.CloudBackup; prefs.CloudBackupState = r.BackupState; prefs.CloudBackupMaxBytes = r.BackupMaxBytes;
+                    State.SavePrefs();
+                    CloudBackups.NotifyChanged();   // an open Utils page follows the licence (feature switched on or off)
                     LicenseGate = false; LicenseTitle = "Authorized"; LicenseDetail = r.Message;
+                    _ = RunAutoBackup();
                     break;
                 case LicenseStatus.Pending when r.IsNew && CachedAuthorization:
                     // the server has never seen this install id although we hold a recent authorization (its
@@ -270,6 +295,7 @@ public sealed partial class MainViewModel : ObservableObject
         "import" => new ImportViewModel(this),
         "ai" => new AiAnalysisViewModel(this, parameter as AiAnalysisViewModel.Scope),
         "intros" => new DetectIntrosViewModel(this),
+        "utils" => new UtilsViewModel(this),
         "settings" => new SettingsViewModel(this),
         "admin" => new AdminViewModel(this),
         _ => new ScheduleViewModel(this),

@@ -31,10 +31,34 @@ public sealed class AppState : IDisposable
         public string? InstallMachineId { get; set; }   // the machine the id was made on
         public string? LicenseStatus { get; set; }
         public DateTime? LicenseCheckedAt { get; set; }
+        // Cloud backup (a licensed feature): whether the licensing server switched it on for this install, the secret token it issued
+        // for it, the user's own on/off for the daily automatic backup, and when the last one went up
+        public bool CloudBackupEnabled { get; set; }
+        /// <summary>This install's own backup secret. The licensing server only ever sees its SHA-256; every backup call presents the secret itself.</summary>
+        public string? CloudBackupSecret { get; set; }
+        /// <summary>What the server said about the secret at the last check: ok, none, or mismatch (it holds a different one: an admin must reset it).</summary>
+        public string? CloudBackupState { get; set; }
+        public long? CloudBackupMaxBytes { get; set; }
+        public bool CloudBackupAuto { get; set; } = true;
+        public DateTime? LastCloudBackupUtc { get; set; }
     }
 
     /// <summary>Smoke/probe runs never phone home.</summary>
     public bool LicensingDisabled => _noPrefs;
+
+    /// <summary>The backup secret is made once, here, and kept in prefs; the licensing server is only ever told its hash.</summary>
+    public string? EnsureBackupSecret()
+    {
+        if (string.IsNullOrWhiteSpace(Preferences.CloudBackupSecret))
+        {
+            // another copy of the program may have made one a moment ago: use that rather than a second
+            try { if (File.Exists(PrefsPath) && JsonSerializer.Deserialize<Prefs>(File.ReadAllText(PrefsPath))?.CloudBackupSecret is { Length: > 0 } onDisk) { Preferences.CloudBackupSecret = onDisk; return onDisk; } } catch { }
+            Preferences.CloudBackupSecret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+            // the secret is only usable if it survives a restart: when it cannot be saved it is not used (and no hash is sent) rather than lost after the server has seen it
+            if (!TrySavePrefs()) { Preferences.CloudBackupSecret = null; return null; }
+        }
+        return Preferences.CloudBackupSecret;
+    }
 
     /// <summary>The install id is made once and kept in prefs; it is what the licensing server knows us by.</summary>
     public string EnsureInstallId()
@@ -81,6 +105,7 @@ public sealed class AppState : IDisposable
         try { if (File.Exists(PrefsPath)) prefs = JsonSerializer.Deserialize<Prefs>(File.ReadAllText(PrefsPath)) ?? new(); } catch { }
         var state = new AppState(prefs);
         var wanted = prefs.DatabasePath ?? Path.Combine(DataDir, "musicdirector.db");
+        var restoreNote = MusicDirector.Core.CloudBackup.PendingRestore.TryApply(wanted);   // a backup restored last time takes effect now, before anything opens the file
         try { state.OpenDatabase(wanted); }
         catch (Exception e) when (!string.Equals(wanted, Path.Combine(DataDir, "musicdirector.db"), StringComparison.OrdinalIgnoreCase))
         {
@@ -88,6 +113,7 @@ public sealed class AppState : IDisposable
             state.OpenDatabase(Path.Combine(DataDir, "musicdirector.db"));
             state.StartupNotes.Insert(0, $"Could not open {wanted} ({e.Message}); opened the default database instead. Choose another file in Settings.");
         }
+        if (restoreNote is not null) state.StartupNotes.Insert(0, restoreNote);
         return state;
     }
 
@@ -101,17 +127,21 @@ public sealed class AppState : IDisposable
 
     private bool _noPrefs;
 
-    public void SavePrefs()
+    public void SavePrefs() => TrySavePrefs();
+
+    /// <summary>Save the preferences; false when they could not be written (the caller may depend on the save having happened).</summary>
+    public bool TrySavePrefs()
     {
-        if (_noPrefs) return;
+        if (_noPrefs) return true;
         try
         {
             // write-then-rename so a crash mid-write cannot leave a truncated file (it holds the install id)
             var tmp = PrefsPath + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(Preferences, new JsonSerializerOptions { WriteIndented = true }));
             File.Move(tmp, PrefsPath, overwrite: true);
+            return true;
         }
-        catch { }
+        catch { return false; }
     }
 
     /// <summary>Open (and migrate) a database. Nothing is swapped in until it has opened

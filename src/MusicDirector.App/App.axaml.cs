@@ -18,6 +18,7 @@ public partial class App : Application
             if (args.Length >= 3 && args[0] == "--probe-audio") { Smoke.ProbeAudio(args[1], args[2]); return; }
             if (args.Length >= 4 && args[0] == "--find-paths") { Smoke.FindPaths(args[1], args[2], args[3]); return; }
             if (args.Length >= 2 && args[0] == "--update-check") { Smoke.UpdateCheck(args[1]); return; }
+            if (args.Length >= 3 && args[0] == "--cloud-backup-check") { Smoke.CloudBackupCheck(args[1], args[2], args.Length >= 4 ? args[3] : null); return; }
             if (args.Length >= 2 && args[0] == "--license-check") { Smoke.LicenseCheck(args[1], args.Length >= 3 ? args[2] : null); return; }
             if (args.Length >= 3 && args[0] == "--smoke")
             {
@@ -28,6 +29,17 @@ public partial class App : Application
                 _ = Smoke.RunAsync(win, args[1], args[2]);
                 base.OnFrameworkInitializationCompleted();
                 return;
+            }
+            // a restart started by a restore: wait for the previous copy of the program to finish closing (it may still hold the database file)
+            if (args.Length >= 3 && args[0] == "--wait-pid" && int.TryParse(args[1], out var parentPid) && long.TryParse(args[2], out var parentStartTicks))
+            {
+                // (this holds the start-up for up to 30 s, on purpose: nothing may open the database until the old copy has let go of it)
+                try
+                {
+                    using var parent = System.Diagnostics.Process.GetProcessById(parentPid);
+                    if (parent.StartTime.ToUniversalTime().Ticks == parentStartTicks) parent.WaitForExit(30000);   // the same process, not a later one that was given the same id
+                }
+                catch { }
             }
             AppState state;
             try { state = AppState.Load(); }

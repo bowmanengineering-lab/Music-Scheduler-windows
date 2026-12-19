@@ -96,7 +96,7 @@ public static class Smoke
         {
             ("schedule", "schedule", null), ("log", "log", firstLog is null ? null : new LogEditViewModel.OpenRequest(firstLog.Id)),
             ("grid", "grid", null), ("library", "library", null), ("clocks", "clocks", null), ("events", "events", null), ("rules", "rules", null),
-            ("categories", "categories", null), ("artists", "artists", null), ("import", "import", null), ("ai", "ai", null), ("intros", "intros", null),
+            ("categories", "categories", null), ("artists", "artists", null), ("import", "import", null), ("ai", "ai", null), ("intros", "intros", null), ("utils", "utils", null),
             ("settings", "settings", null), ("admin", "admin", null),
         };
         foreach (var (name, page, param) in pages)
@@ -191,6 +191,18 @@ public static class Smoke
                         report.AppendLine($"    player: started={started} hasTrack={AudioPlayer.Instance.HasTrack} paused={AudioPlayer.Instance.IsPaused} err={AudioPlayer.Instance.Error}");
                         if (!started || !AudioPlayer.Instance.HasTrack) failures++;
                     }
+                }
+                if (vm.Current is UtilsViewModel uvm)
+                {
+                    // the page as it looks once the licence has switched the feature on (sample rows, nothing is sent anywhere)
+                    uvm.Available = true; uvm.StatusText = "Cloud backup is on for this installation. A copy of the database is kept on the licensing server.";
+                    uvm.LastBackupText = "Last backup: Fri 19 Dec 2026, 02:15"; uvm.KeepText = "The newest 30 backups are kept; older ones are removed by the server.";
+                    foreach (var (d, mb, lab) in new[] { (0, 11.8, "1.0.41 · Classic Rock"), (1, 11.7, "1.0.41 · Classic Rock"), (2, 11.7, "1.0.40 · Classic Rock, Radio Yacht") })
+                        uvm.Backups.Add(new BackupRow(new Core.CloudBackup.CloudBackupInfo(d + 1, DateTime.UtcNow.AddDays(-d).AddHours(-3), (long)(mb * 1048576), "x", lab)));
+                    await Task.Delay(300);
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    Save(window, Path.Combine(outDir, "utils-on.png"));
+                    uvm.Backups.Clear(); uvm.Available = false;
                 }
                 if (vm.Current is CategoriesViewModel catVm) { catVm.NewMusicCommand.Execute(null); await Task.Delay(200); }
                 if (vm.Current is LogEditViewModel lvm && lvm.Entries.FirstOrDefault(e => e.HasSong) is { } firstEntry)
@@ -661,6 +673,56 @@ public static class Smoke
         var r = Task.Run(() => LicenseClient.CheckInAsync(installId, "Smoke Station")).GetAwaiter().GetResult();   // off the UI thread: no sync-context deadlock
         File.WriteAllText(outFile, $"server={LicenseClient.BaseUrl}\ninstallId={installId}\nmachineId={LicenseClient.MachineId()}\nversion={LicenseClient.AppVersion()}\nstatus={r.Status}\nmessage={r.Message}\n");
         Environment.Exit(r.Status == LicenseStatus.Unreachable ? 3 : 0);
+    }
+
+    /// <summary>`--cloud-backup-check OUTFILE DBPATH [INSTALLID]`: the whole cloud backup round trip against a TEST licensing server
+    /// (MD_LICENSE_URL): check in, take the feature flag and the one-time token from the reply, back up a copy of DBPATH, list it, download it,
+    /// verify it, stage and apply it as a restore on a scratch copy. The install must already be authorized with Cloud backup switched on
+    /// on that server. Exit 0 when every step held.</summary>
+    public static void CloudBackupCheck(string outFile, string dbPath, string? installId)
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MD_LICENSE_URL")))
+        { File.WriteAllText(outFile, "refused: set MD_LICENSE_URL to a test server" + Environment.NewLine); Environment.Exit(2); }
+        var sb = new StringBuilder(); int fails = 0;
+        void Check(string name, bool ok, string detail = "") { sb.AppendLine($"{(ok ? "ok   " : "FAIL ")} {name}{(ok || detail.Length == 0 ? "" : " — " + detail)}"); if (!ok) fails++; }
+        try
+        {
+            installId ??= Guid.NewGuid().ToString("N");
+            var secret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();   // this probe install's own backup secret
+            var r = Task.Run(() => LicenseClient.CheckInAsync(installId, "Probe Station", default, secret)).GetAwaiter().GetResult();
+            Check("check-in answered authorized", r.Status == LicenseStatus.Authorized, r.Status + " " + r.Message);
+            Check("reply says cloud backup is on", r.CloudBackup);
+            Check("the server holds this install's secret (state ok, nothing secret came back)", r.BackupState == "ok", r.BackupState ?? "null");
+            Check("reply names the size limit", r.BackupMaxBytes is > 0);
+            var work = Path.Combine(Path.GetTempPath(), "md-cloudcheck-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(work);
+            var client = new Core.CloudBackup.CloudBackupClient(new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMinutes(5) }, LicenseClient.BaseUrl, LicenseClient.Product, installId, secret);
+            var src = AppState.LoadFrom(dbPath);
+            var zip = Core.CloudBackup.BackupPackage.CreateZip(dbPath, work, LicenseClient.AppVersion(), src.Stations.ListStations().Select(s => s.Station.Name));
+            Check("zip made from the database", File.Exists(zip), $"{new FileInfo(zip).Length / 1024} KB");
+            var up = Task.Run(() => client.UploadAsync(zip, "probe " + LicenseClient.AppVersion())).GetAwaiter().GetResult();
+            Check("uploaded and the server stored the same bytes", up.Id > 0 && up.SizeBytes == new FileInfo(zip).Length);
+            var (list, keep) = Task.Run(() => client.ListAsync()).GetAwaiter().GetResult();
+            Check("listed, newest first", list.Count > 0 && list[0].Id == up.Id, $"{list.Count} backups, keep {keep}");
+            var back = Path.Combine(work, "down.zip");
+            Task.Run(() => client.DownloadAsync(up, back)).GetAwaiter().GetResult();
+            Check("downloaded and the checksum matched", File.Exists(back));
+            var db2 = Path.Combine(work, "restored.db");
+            Core.CloudBackup.BackupPackage.ExtractDatabase(back, db2);
+            var live = Path.Combine(work, "live", "musicdirector.db"); Directory.CreateDirectory(Path.GetDirectoryName(live)!);
+            File.WriteAllBytes(live, new byte[8192]);   // a stand-in for the database in use
+            Core.CloudBackup.PendingRestore.Stage(live, db2);
+            var msg = Core.CloudBackup.PendingRestore.TryApply(live);
+            Check("staged restore swapped in, the replaced file kept", msg is not null && msg.Contains("now in use") && Directory.GetFiles(Path.GetDirectoryName(live)!, "*.before-restore-*").Length == 1, msg ?? "null");
+            var restored = AppState.LoadFrom(live);
+            var songsBefore = src.Library.ListSongs(src.Tenant!).Count; var songsAfter = restored.Library.ListSongs(restored.Tenant!).Count;
+            Check("the restored database opens with the same songs", songsBefore == songsAfter && songsAfter > 0, $"{songsBefore} vs {songsAfter}");
+            Task.Run(() => client.DeleteAsync(up.Id)).GetAwaiter().GetResult();
+            try { Directory.Delete(work, true); } catch { }
+        }
+        catch (Exception e) { Check("no exception", false, e.GetType().Name + ": " + e.Message); }
+        sb.AppendLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
+        File.WriteAllText(outFile, sb.ToString());
+        Environment.Exit(fails == 0 ? 0 : 1);
     }
 
     /// <summary>`--probe-audio DBPATH OUTFILE`: try to open every song file in the latest log the way

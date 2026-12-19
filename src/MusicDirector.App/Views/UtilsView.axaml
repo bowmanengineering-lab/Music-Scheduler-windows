@@ -1,0 +1,51 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             x:Class="MusicDirector.App.Views.UtilsView"
+             x:DataType="vm:UtilsViewModel">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="12" MaxWidth="900" HorizontalAlignment="Left">
+      <TextBlock Classes="h1" Text="Utils" />
+      <Border Classes="banner-success" IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Notice}" /></Border>
+      <Border Classes="banner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="danger" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h2" Text="Cloud backup" />
+          <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !Available}">
+            <Run Text="Install id: " /><Run Text="{Binding InstallId}" FontFamily="Consolas" />
+          </TextBlock>
+
+          <StackPanel Spacing="8" IsVisible="{Binding Available}">
+            <TextBlock Classes="muted" Text="{Binding LastBackupText}" />
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Button Classes="primary" Content="Back up now" Command="{Binding BackUpNowCommand}" IsEnabled="{Binding !Working}" />
+              <Button Content="Refresh list" Command="{Binding RefreshCommand}" IsEnabled="{Binding !Working}" />
+              <TextBlock Text="{Binding WorkingText}" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding Working}" />
+            </StackPanel>
+            <CheckBox Content="Back up automatically, once a day" IsChecked="{Binding AutoBackup}" />
+            <TextBlock Classes="label" Text="BACKUPS IN THE CLOUD" Margin="0,8,0,0" />
+            <TextBlock Classes="muted" Text="{Binding KeepText}" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" Text="No backups yet." IsVisible="{Binding !HasBackups}" />
+            <ItemsControl ItemsSource="{Binding Backups}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:BackupRow">
+                  <Border BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,0,0,1" Padding="4,6">
+                    <Grid ColumnDefinitions="220,90,*,Auto,Auto">
+                      <TextBlock Grid.Column="0" Text="{Binding When}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding Size}" Classes="muted" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Text="{Binding Label}" Classes="muted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" />
+                      <Button Grid.Column="3" Classes="sm" Content="Restore…" Command="{Binding $parent[UserControl].DataContext.RestoreCommand}" CommandParameter="{Binding}" IsEnabled="{Binding !$parent[UserControl].DataContext.Working}" Margin="0,0,6,0" />
+                      <Button Grid.Column="4" Classes="sm danger" Content="Delete" Command="{Binding $parent[UserControl].DataContext.DeleteBackupCommand}" CommandParameter="{Binding}" IsEnabled="{Binding !$parent[UserControl].DataContext.Working}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

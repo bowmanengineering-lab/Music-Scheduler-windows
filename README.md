@@ -128,6 +128,22 @@ any two songs by one artist. Edit Fields can set or clear the list for many song
 if a name contains a comma). The list is stored in `songs.secondary_artist_ids`, a column the desktop app adds to the
 database; the web app does not know it yet and ignores it.
 
+## Cloud backup (Utils)
+
+Cloud backup is a licensed feature: StreaminDemon switches it on for an installation on the licensing server's
+Installs page ("Cloud backup": turn on). The next licence check (at start-up, then every few hours) tells the program, and the
+server hands it a secret backup token once; only the program holds it (in its preferences), and every backup call must present it.
+
+**Utils** (top menu) then shows the cloud backups: **Back up now**, an "automatic, once a day" tick (on by default, runs after a
+licence check when the last backup is a day old), the list of backups with their date, size and the version and stations they came
+from, **Restore…** and **Delete**. A backup is a zip with a consistent copy of the database (made with SQLite's own VACUUM INTO, so it is
+sound while the program is in use); the server keeps the newest 30 per installation.
+
+Restoring downloads the backup, checks its checksum and that it is a sound Music Director database, and stages it. Music Director then
+restarts, and the staged database is swapped in before anything opens the file; the database it replaces is kept in the same folder as
+`musicdirector.db.before-restore-<time>`. A restore that cannot be applied is discarded and the current database stays. The audio files
+are not part of a backup, and the AI key inside a restored database only decrypts on the computer it was saved on.
+
 ## Re-importing files already in the library
 
 A file whose path is already a song is not imported twice. Its row shows an IN LIBRARY badge and an "Update N songs

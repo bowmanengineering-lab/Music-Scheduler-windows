@@ -1,0 +1,142 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MusicDirector.Core.CloudBackup;
+
+namespace MusicDirector.App.ViewModels;
+
+/// <summary>One line of the backup list.</summary>
+public sealed class BackupRow
+{
+    public CloudBackupInfo Info { get; }
+    public BackupRow(CloudBackupInfo info) => Info = info;
+    public string When => Info.CreatedAt.ToLocalTime().ToString("ddd d MMM yyyy, HH:mm");
+    public string Size => Info.SizeBytes >= 1_048_576 ? $"{Info.SizeBytes / 1_048_576.0:0.0} MB" : $"{Math.Max(1, Info.SizeBytes / 1024)} KB";
+    public string Label => Info.Label ?? "";
+}
+
+/// <summary>Utils: things that look after the installation itself. Today: cloud backup and restore.</summary>
+public sealed partial class UtilsViewModel : ViewModelBase
+{
+    private readonly MainViewModel _main;
+    private CloudBackupManager Cloud => _main.CloudBackups;
+
+    public ObservableCollection<BackupRow> Backups { get; } = new();
+    [ObservableProperty] private bool _available;
+    [ObservableProperty] private string _statusText = "";
+    [ObservableProperty] private string _lastBackupText = "";
+    [ObservableProperty] private string _keepText = "";
+    [ObservableProperty] private bool _working;
+    [ObservableProperty] private string _workingText = "";
+
+    public bool HasBackups => Backups.Count > 0;
+    public string InstallId => _main.State.Preferences.InstallId ?? "";
+
+    public bool AutoBackup
+    {
+        get => Cloud.Auto;
+        set { if (Cloud.Auto != value) { Cloud.Auto = value; OnPropertyChanged(); } }
+    }
+
+    public UtilsViewModel(MainViewModel main)
+    {
+        _main = main;
+        Cloud.Changed += OnCloudChanged;
+        Backups.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasBackups));
+    }
+
+    private bool _restarting;   // once a restore is on its way the page stays as it is: no buttons come back to life before the program closes
+
+    private void OnCloudChanged() => OnUi(() => { if (_restarting) return; Working = Cloud.Running; if (Cloud.Running && WorkingText.Length == 0) WorkingText = "Working…"; if (!Cloud.Running) WorkingText = ""; RefreshTexts(); });
+
+    private void RefreshTexts()
+    {
+        Available = Cloud.Available;
+        LastBackupText = Cloud.LastBackupUtc is { } t ? $"Last backup: {t.ToLocalTime():ddd d MMM yyyy, HH:mm}" : "No backup has been made from this computer yet.";
+        if (Cloud.LastError is { } err) Error = err;
+        OnPropertyChanged(nameof(AutoBackup)); OnPropertyChanged(nameof(HasBackups));
+        StatusText = _main.State.LicensingDisabled ? "Licensing is off in this run, so cloud backup is not available."
+            : Cloud.Mismatch ? "The licensing server holds a different backup secret for this installation (the program's settings were lost or copied from another computer). Ask for the backup secret to be reset for the install id below; the next licence check registers it again."
+            : Available ? "Cloud backup is on for this installation. A copy of the database is kept on the licensing server."
+            : "Cloud backup is a licensed feature and is not switched on for this installation. Ask StreaminDemon to turn it on for the install id below; it appears here after the next licence check (at start-up or within a few hours).";
+    }
+
+    public override async Task OnActivatedAsync()
+    {
+        RefreshTexts();
+        await RefreshListAsync();
+    }
+
+    [RelayCommand]
+    private Task Refresh() => RefreshListAsync();
+
+    private async Task RefreshListAsync()
+    {
+        Backups.Clear(); KeepText = "";
+        OnPropertyChanged(nameof(HasBackups));
+        if (!Cloud.Available) return;
+        await RunAsync(async () =>
+        {
+            try
+            {
+                var (list, keep) = await Cloud.ListAsync();
+                foreach (var b in list) Backups.Add(new BackupRow(b));
+                KeepText = $"The newest {keep} backups are kept; older ones are removed by the server.";
+                OnPropertyChanged(nameof(HasBackups));
+            }
+            catch (CloudBackupException e) { Error = e.Message; }
+        });
+    }
+
+    [RelayCommand]
+    private async Task BackUpNow()
+    {
+        if (!Cloud.Available || Cloud.Running) return;
+        Error = null; WorkingText = "Backing up…"; Working = true;
+        try
+        {
+            var info = await Cloud.BackUpNowAsync();
+            Flash($"Backed up ({new BackupRow(info).Size}).", 4000);
+        }
+        catch (CloudBackupException e) { Error = e.Message; }
+        finally { Working = false; WorkingText = ""; RefreshTexts(); }
+        await RefreshListAsync();
+    }
+
+    [RelayCommand]
+    private async Task Restore(BackupRow row)
+    {
+        if (!Cloud.Available || Cloud.Running) return;
+        if (_main.State.ActiveBpmJob?.IsRunning == true || _main.State.ActiveIntroJob?.IsRunning == true)
+        { await Dialogs.AlertAsync("A background job (BPM or intro detection) is still running. Let it finish, or cancel it, before restoring a backup."); return; }
+        if (!await Dialogs.ConfirmAsync(
+                $"Restore the backup from {row.When}?\n\nMusic Director will close and start again to finish the restore. The database now in use is not deleted: it is kept next to the restored one, in a file named musicdirector.db.before-restore-… in the same folder.\n\nAnything you change after that backup, or before the restart, is not in the restored data.",
+                "Restore backup", "Restore and restart")) return;
+        Error = null; WorkingText = "Downloading the backup…"; Working = true;
+        try { await Cloud.StageRestoreAsync(row.Info); }
+        catch (Exception e)
+        {
+            Error = e is CloudBackupException ? e.Message : "The backup could not be prepared: " + e.Message;
+            try { PendingRestore.Unstage(_main.State.Db.Path); } catch { }
+            Working = false; WorkingText = ""; return;
+        }
+        _restarting = true; WorkingText = "Restarting…";
+        if (!AppRestart.Now())
+        {
+            // nothing was started: forget the staged restore, so it cannot be applied by surprise at some later start
+            _restarting = false; PendingRestore.Unstage(_main.State.Db.Path);
+            Error = "Music Director could not restart itself, so nothing was restored. Close and start it yourself, then try the restore again.";
+            Working = false; WorkingText = "";
+        }
+    }
+
+    [RelayCommand]
+    private async Task DeleteBackup(BackupRow row)
+    {
+        if (!Cloud.Available) return;
+        if (!await Dialogs.ConfirmAsync($"Delete the backup from {row.When}? This cannot be undone.", "Delete backup", "Delete")) return;
+        try { await Cloud.DeleteAsync(row.Info); }
+        catch (CloudBackupException e) { Error = e.Message; return; }
+        await RefreshListAsync();
+    }
+}
