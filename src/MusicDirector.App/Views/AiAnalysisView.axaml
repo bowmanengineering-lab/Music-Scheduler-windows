@@ -46,6 +46,7 @@
             <ComboBox ItemsSource="{Binding TargetChoices}" SelectedItem="{Binding MoveTarget}" Width="220"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
           </StackPanel>
           <CheckBox Content="Suggest musical key (analysed from the audio file)" IsChecked="{Binding OptKey}" />
+          <CheckBox Content="Set gender: Male, Female or Group (the AI looks at the artist; paid)" IsChecked="{Binding OptGender}" />
           <CheckBox Content="Detect BPM" IsChecked="{Binding OptBpm}" />
           <StackPanel Orientation="Horizontal" Spacing="12" Margin="24,0,0,0" IsVisible="{Binding OptBpm}">
             <RadioButton Content="built-in analyzer" IsChecked="{Binding BpmBuiltIn}" GroupName="bpm" />
@@ -206,6 +207,8 @@
             </DataGridTemplateColumn>
             <DataGridTextColumn Header="BPM" Binding="{Binding BpmText}" Width="56" IsReadOnly="True" IsVisible="{Binding ShowBpmCol}" />
             <DataGridTextColumn Header="Key" Binding="{Binding KeyText}" Width="56" FontFamily="Consolas" IsReadOnly="True" IsVisible="{Binding ShowKeyCol}" />
+            <DataGridTextColumn Header="Gender now" Binding="{Binding GenderNow}" Width="90" IsReadOnly="True" IsVisible="{Binding ShowGenderCol}" />
+            <DataGridTextColumn Header="Gender" Binding="{Binding GenderText}" Width="80" IsReadOnly="True" IsVisible="{Binding ShowGenderCol}" />
             <DataGridTemplateColumn Header="Fixed title" Width="2*" IsVisible="{Binding OptTitles}">
               <DataGridTemplateColumn.CellTemplate><DataTemplate>
                 <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowTitleFix}" Margin="4,0">

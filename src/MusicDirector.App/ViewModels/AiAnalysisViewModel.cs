@@ -38,6 +38,7 @@ public sealed partial class ReviewRow : ObservableObject
     [ObservableProperty] private CategoryChoice? _override;
     [ObservableProperty] private int? _bpm;
     [ObservableProperty] private string? _key;
+    [ObservableProperty] private string? _gender;   // the AI's suggestion: male | female | group
     [ObservableProperty] private string _newTitle = "";
     [ObservableProperty] private string _newArtist = "";
     public string Confidence { get; set; } = "";
@@ -54,6 +55,8 @@ public sealed partial class ReviewRow : ObservableObject
     public string Artist => Song.Artist?.Name ?? "";
     public string BpmText => Bpm is int b && b > 0 ? b.ToString() : "—";
     public string KeyText => Key is { Length: > 0 } ? Key : "—";
+    public string GenderText => Gender is { Length: > 0 } g ? char.ToUpperInvariant(g[0]) + g[1..] : "—";
+    public string GenderNow => string.IsNullOrEmpty(Song.Gender) ? "—" : char.ToUpperInvariant(Song.Gender[0]) + Song.Gender[1..];
     public string TitleOld => TitleChanged ? Song.Title : "";
     public string ArtistOld => ArtistChanged ? Artist : "";
     public string ConfColor => Confidence switch { "high" => "#3dbf7d", "medium" => "#e0a43c", "low" => "#e05c5c", "user" => "#4f8ef7", _ => "#7f8c8d" };
@@ -61,6 +64,7 @@ public sealed partial class ReviewRow : ObservableObject
     partial void OnOverrideChanged(CategoryChoice? oldValue, CategoryChoice? newValue) { if (newValue is null && oldValue is not null) Override = oldValue; }
     partial void OnBpmChanged(int? value) => OnPropertyChanged(nameof(BpmText));
     partial void OnKeyChanged(string? value) => OnPropertyChanged(nameof(KeyText));
+    partial void OnGenderChanged(string? value) => OnPropertyChanged(nameof(GenderText));
     public bool ShowTitleFix => TitleChanged; public bool ShowArtistFix => ArtistChanged;
     public void NotifyFixes() { foreach (var p in new[] { nameof(ShowTitleFix), nameof(ShowArtistFix), nameof(TitleOld), nameof(ArtistOld) }) OnPropertyChanged(p); }
 }
@@ -100,9 +104,10 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     [ObservableProperty] private bool _optTitles;
     [ObservableProperty] private bool _optIntros;
     [ObservableProperty] private bool _optEom;
+    [ObservableProperty] private bool _optGender;
     /// <summary>Off: only songs missing the value are analysed. On: every selected song is, and what it already has is replaced.</summary>
     [ObservableProperty] private bool _optRedo;
-    public bool ShowRedo => OptBpm || OptIntros || OptEom;
+    public bool ShowRedo => OptBpm || OptIntros || OptEom || OptGender;
     public ObservableCollection<BgResultRow> BgResults { get; } = new();
     public bool HasBgResults => BgResults.Count > 0;
     private readonly List<BgResultRow> _bgRows = new();
@@ -165,9 +170,13 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     public bool IntroBase { get => IntroModel == "base"; set { if (value) IntroModel = "base"; } }
     public bool IntroSmall { get => IntroModel == "small"; set { if (value) IntroModel = "small"; } }
     public bool IsSetup => Phase == "setup"; public bool IsLoading => Phase == "loading"; public bool IsReview => Phase == "review"; public bool IsDone => Phase == "done";
-    public bool AnyOption => OptCategory || OptKey || OptBpm || OptTitles || OptIntros || OptEom;
+    public bool AnyOption => OptCategory || OptKey || OptBpm || OptTitles || OptGender || OptIntros || OptEom;
     public bool ScopeEmpty => ScopeSongs.Count == 0;
-    public bool ShowPaidNotice => !ScopeEmpty && (OptCategory || OptTitles);
+    /// <summary>Songs the gender pass sends: those with no gender yet, or every song when re-analysing; an instrumental is never sent.</summary>
+    private List<Song> GenderCandidates(IEnumerable<Song> songs) => songs
+        .Where(x => !string.Equals(x.Gender, "instrumental", StringComparison.OrdinalIgnoreCase) && (OptRedo || string.IsNullOrWhiteSpace(x.Gender))).ToList();
+
+    public bool ShowPaidNotice => !ScopeEmpty && (OptCategory || OptTitles || OptGender);
     public string PaidNotice => $"Will send {ScopeSongs.Count} songs ({ScopeLabel}) to the AI service — paid API calls. You will be asked to confirm.";
     public bool CanAnalyze => !ScopeEmpty && AnyOption;
     public string AnalyzeLabel => $"Analyze {ScopeSongs.Count} songs →";
@@ -180,9 +189,9 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     public double LoadPct => LoadTotal == 0 ? 0 : LoadDone * 100.0 / LoadTotal;
     public string LoadText => $"AI analysis: {LoadDone} of {LoadTotal} songs";
     /// <summary>Only intro and/or EOM detection is ticked: nothing to review, the page waits for the jobs and returns to the Songs list.</summary>
-    public bool BackgroundOnly => (OptIntros || OptEom) && !OptCategory && !OptKey && !OptBpm && !OptTitles;
+    public bool BackgroundOnly => (OptIntros || OptEom) && !OptCategory && !OptKey && !OptBpm && !OptTitles && !OptGender;
     /// <summary>The AI analysis bar belongs to the category, key and title steps only; every other step has its own bar, shown while it runs.</summary>
-    public bool ShowAiBar => OptCategory || OptKey || OptTitles;
+    public bool ShowAiBar => OptCategory || OptKey || OptTitles || OptGender;
     public string EomLevelText => $"Marks the last point louder than {Core.Scanner.EomDetector.ClampLevel(_main.State.Preferences.EomThresholdDb):0.#} dB and saves it to the library and to the file's CART chunk, only for songs that have no EOM yet. Change the level in Settings.";
     public bool ShowEomBar => EomTotal > 0 && EomStatus.Length > 0;
     public bool EomRunning => EomStatus == "running";
@@ -205,14 +214,15 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     public bool CanApply => ApplyCount > 0 && !Applying && !BpmRunning;
     public bool CanCreateCat => NewCatName.Trim().Length > 0 && NewCatCode.Trim().Length > 0;
     public string NewCatToggleLabel => ShowNewCat ? "✕ Cancel" : "+ New Category";
-    public bool ShowBpmCol => OptCategory || OptBpm; public bool ShowKeyCol => OptCategory || OptKey;
+    public bool ShowBpmCol => OptCategory || OptBpm; public bool ShowKeyCol => OptCategory || OptKey; public bool ShowGenderCol => OptGender;
     public bool HasNotes => Notes.Count > 0;
 
-    private bool HasChange(ReviewRow r) => (OptCategory && r.Override?.Id is not null) || (OptKey && !string.IsNullOrEmpty(r.Key)) || (OptBpm && r.Bpm > 0) || (OptTitles && (r.TitleChanged || r.ArtistChanged));
+    private bool HasChange(ReviewRow r) => (OptCategory && r.Override?.Id is not null) || (OptKey && !string.IsNullOrEmpty(r.Key)) || (OptBpm && r.Bpm > 0) || (OptGender && !string.IsNullOrEmpty(r.Gender) && !string.Equals(r.Gender, r.Song.Gender, StringComparison.OrdinalIgnoreCase)) || (OptTitles && (r.TitleChanged || r.ArtistChanged));
 
     partial void OnScopeKindChanged(string value) { RefreshScope(); RebuildHints(); }
     partial void OnOptCategoryChanged(bool value) { RefreshScope(); RebuildHints(); RefreshTargets(); }
     partial void OnOptKeyChanged(bool value) => RefreshScope();
+    partial void OnOptGenderChanged(bool value) => RefreshScope();
     partial void OnOptBpmChanged(bool value) => RefreshScope();
     partial void OnOptTitlesChanged(bool value) => RefreshScope();
     partial void OnOptIntrosChanged(bool value) => RefreshScope();
@@ -240,7 +250,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     partial void OnNewCatNameChanged(string value) => OnPropertyChanged(nameof(CanCreateCat));
     partial void OnNewCatCodeChanged(string value) => OnPropertyChanged(nameof(CanCreateCat));
 
-    private void RefreshScope() { foreach (var p in new[] { nameof(ScopeSongs), nameof(ScopeEmpty), nameof(ShowPaidNotice), nameof(PaidNotice), nameof(CanAnalyze), nameof(AnalyzeLabel), nameof(ShowHints), nameof(AnyOption), nameof(ScopeIsAll), nameof(ScopeIsFiltered), nameof(ScopeIsSelUncat), nameof(ScopeIsSelAll), nameof(BackgroundOnly), nameof(ShowAiBar), nameof(ShowRedo) }) OnPropertyChanged(p); }
+    private void RefreshScope() { foreach (var p in new[] { nameof(ScopeSongs), nameof(ScopeEmpty), nameof(ShowPaidNotice), nameof(PaidNotice), nameof(CanAnalyze), nameof(AnalyzeLabel), nameof(ShowHints), nameof(AnyOption), nameof(ScopeIsAll), nameof(ScopeIsFiltered), nameof(ScopeIsSelUncat), nameof(ScopeIsSelAll), nameof(BackgroundOnly), nameof(ShowAiBar), nameof(ShowRedo), nameof(ShowGenderCol) }) OnPropertyChanged(p); }
     private void RowsChanged() { foreach (var p in new[] { nameof(StatsText), nameof(TabAll), nameof(TabHigh), nameof(TabMedium), nameof(TabLow), nameof(TabNone), nameof(ApplyCount), nameof(ApplyLabel), nameof(CanApply) }) OnPropertyChanged(p); }
 
     public override Task OnActivatedAsync() => RunAsync(() =>
@@ -321,10 +331,16 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     {
         if (!CanAnalyze) return;
         var scope = ScopeSongs;
-        if (OptCategory || OptTitles)
+        var genderNeed = OptGender ? GenderCandidates(scope) : new List<Song>();
+        if (OptGender && !OptCategory && !OptTitles && genderNeed.Count == 0 && !OptKey && !OptBpm && !OptIntros && !OptEom)
+        {
+            Error = $"All {scope.Count} selected songs already have a gender (or are instrumentals), so nothing was sent. Tick \"Re-analyse all songs\" to check them again.";
+            return;
+        }
+        if (OptCategory || OptTitles || (OptGender && genderNeed.Count > 0))
         {
             if (!AnthropicConfigured) { Error = "Anthropic API key not configured. Add it in Settings → AI Assistant, or set the ANTHROPIC_API_KEY environment variable."; return; }
-            if (!await Dialogs.ConfirmAsync($"Send {scope.Count} songs ({ScopeLabel}) to the AI service for analysis?\n\nThis makes paid API calls.", "AI analysis", "Send")) return;
+            if (!await Dialogs.ConfirmAsync($"Send {((OptCategory || OptTitles) ? scope.Count : genderNeed.Count)} songs ({ScopeLabel}) to the AI service for analysis?\n\nThis makes paid API calls.", "AI analysis", "Send")) return;
         }
         Error = null; PartialError = null; ApplyError = null; Notes.Clear(); OnPropertyChanged(nameof(HasNotes));
         Rows.Clear(); Visible.Clear();
@@ -333,7 +349,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
         _bgRows.Clear(); BgResults.Clear(); OnPropertyChanged(nameof(HasBgResults));
         _cts = new CancellationTokenSource(); var ct = _cts.Token;
         Phase = "loading";
-        int passes = (OptCategory ? 1 : 0) + (OptTitles ? 1 : 0) + (OptKey ? 1 : 0);
+        int passes = (OptCategory ? 1 : 0) + (OptTitles ? 1 : 0) + (OptKey ? 1 : 0) + (OptGender ? 1 : 0);
         LoadTotal = scope.Count * Math.Max(1, passes); LoadDone = 0;
         var rows = scope.ToDictionary(s => s.Id, s => new ReviewRow(s) { Confidence = "high" });
         var hints = HintRows.Where(h => h.HasTarget).ToDictionary(h => h.Song.Id, h => h.Target!.ShortCode);
@@ -402,6 +418,42 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
                     return ValueTask.CompletedTask;
                 });
             }
+            if (OptGender)
+            {
+                LoadingMessage = "Setting gender…";
+                // without Re-analyse only songs with no gender yet are sent, so nothing is paid for twice
+                var need = GenderCandidates(analyzed);
+                var sentIds = new HashSet<string>();
+                LoadDone += analyzed.Count - need.Count;
+                var claude = new ClaudeService(_main.State.Settings.AnthropicApiKey());
+                var batches = need.Chunk(ClaudeService.BatchSize).ToList();
+                for (int b = 0; b < batches.Count; b++)
+                {
+                    try
+                    {
+                        var outcome = await claude.SuggestGenderAsync(batches[b].ToList(), null, ct);
+                        foreach (var g in outcome.Suggestions)
+                        {
+                            if (!rows.TryGetValue(g.SongId, out var r)) continue;
+                            r.Gender = g.Gender;
+                            // like the key pass: when categories are suggested too, the user ticks rows in the review
+                            if (!OptCategory && !r.Anomaly && !string.Equals(r.Song.Gender, g.Gender, StringComparison.OrdinalIgnoreCase)) r.Ticked = true;
+                        }
+                        if (outcome.MissingIds.Count > 0) Notes.Add($"Gender batch {b + 1}: {outcome.MissingIds.Count} song(s) got no usable AI answer.");
+                        foreach (var sg in batches[b]) sentIds.Add(sg.Id);
+                        LoadDone += batches[b].Length;
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception e)
+                    {
+                        if (!OptCategory && !OptTitles && !OptKey && b == 0) { Error = e.Message.Length > 0 ? e.Message : "Gender analysis failed"; Phase = "setup"; return; }
+                        PartialError = (PartialError is null ? "" : PartialError + " ") + $"Gender batch {b + 1} of {batches.Count} failed: {e.Message}. Genders are shown for the completed batches only.";
+                        break;
+                    }
+                }
+                if (need.Count < analyzed.Count) Notes.Add($"Gender: {analyzed.Count - need.Count} songs already have a gender (or are instrumentals) and were skipped. Tick \"Re-analyse all songs\" to check them again.");
+                if (analyzed.Count(x => sentIds.Contains(x.Id) && rows[x.Id].Gender is null) is var unk and > 0) Notes.Add($"Gender: {unk} song(s) were left as they are because the AI could not tell (unknown artist, or an instrumental).");
+            }
             if (OptTitles)
             {
                 LoadingMessage = "Fixing titles & artist names…";
@@ -426,7 +478,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
                     catch (OperationCanceledException) { throw; }
                     catch (Exception e)
                     {
-                        if (!OptCategory && b == 0) { Error = e.Message.Length > 0 ? e.Message : "Title analysis failed"; Phase = "setup"; return; }
+                        if (!OptCategory && !OptGender && b == 0) { Error = e.Message.Length > 0 ? e.Message : "Title analysis failed"; Phase = "setup"; return; }
                         PartialError = (PartialError is null ? "" : PartialError + " ") + $"Title/artist batch {b + 1} of {batches.Count} failed: {e.Message}. Title suggestions are shown for the completed batches only.";
                         break;
                     }
@@ -669,8 +721,9 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
         {
             var t = _main.Tenant;
             var changes = Rows.Where(r => r.Ticked).Select(r => new AiApplyService.Change(r.Song.Id,
-                OptCategory && r.Override?.Id is not null ? r.Override.Id : null, OptBpm && r.Bpm > 0 ? r.Bpm : null, ShowKeyCol && !string.IsNullOrEmpty(r.Key) ? r.Key : null))
-                .Where(c => c.CategoryId is not null || c.Bpm is not null || c.Key is not null).ToList();
+                OptCategory && r.Override?.Id is not null ? r.Override.Id : null, OptBpm && r.Bpm > 0 ? r.Bpm : null, ShowKeyCol && !string.IsNullOrEmpty(r.Key) ? r.Key : null,
+                OptGender && !string.IsNullOrEmpty(r.Gender) ? r.Gender : null))
+                .Where(c => c.CategoryId is not null || c.Bpm is not null || c.Key is not null || c.Gender is not null).ToList();
             int updated = 0;
             if (changes.Count > 0) updated = await Task.Run(() => _main.State.AiApply.Apply(t, changes));
             if (!OptTitles) { await Finished($"✓ Applied {ApplyCount} update(s)"); return; }

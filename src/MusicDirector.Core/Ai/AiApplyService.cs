@@ -17,7 +17,7 @@ public sealed class AiApplyService
 
     public AiApplyService(Db db) => _db = db;
 
-    public sealed record Change(string SongId, string? CategoryId, int? Bpm, string? Key);
+    public sealed record Change(string SongId, string? CategoryId, int? Bpm, string? Key, string? Gender = null);
 
     /// <summary>Everything is validated first; one bad change rejects the whole request.</summary>
     public int Apply(Tenant t, IReadOnlyList<Change> changes)
@@ -32,6 +32,7 @@ public sealed class AiApplyService
             if (ch.CategoryId is not null && !musicCats.Contains(ch.CategoryId)) throw new DomainException($"Category '{ch.CategoryId}' does not exist or is not a music category.");
             if (ch.Bpm is int b && b != 0 && (b < BpmMin || b > BpmMax)) throw new DomainException($"BPM {b} is out of range ({BpmMin}-{BpmMax}).");
             if (!string.IsNullOrEmpty(ch.Key) && !LibraryService.ValidKeys.Contains(ch.Key)) throw new DomainException($"Unknown musical key '{ch.Key}'.");
+            if (!string.IsNullOrEmpty(ch.Gender) && ch.Gender is not ("male" or "female" or "group")) throw new DomainException($"Gender must be male, female or group (got '{ch.Gender}').");
         }
         using var tx = c.BeginTransaction();
         int updated = 0;
@@ -42,6 +43,7 @@ public sealed class AiApplyService
             if (ch.CategoryId is not null) song.CategoryId = ch.CategoryId;
             if (ch.Bpm is int bpm && bpm > 0) { song.Bpm = bpm; song.Tempo = BpmDetector.TempoLabel(bpm); }
             if (!string.IsNullOrEmpty(ch.Key)) song.Key = ch.Key;
+            if (!string.IsNullOrEmpty(ch.Gender)) song.Gender = ch.Gender;
             song.UpdatedAt = DateTime.UtcNow;
             Db.Update(c, song, tx);
             updated++;
