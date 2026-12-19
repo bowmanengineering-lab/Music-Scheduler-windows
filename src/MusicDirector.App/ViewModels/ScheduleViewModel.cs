@@ -80,6 +80,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
 
     private CancellationTokenSource? _cts;
     private int _catVersion;
+    private bool _catsLoading;   // the category list is being reloaded: Unschedule waits, so it never acts on a stale list
 
     public string StationName => _main.State.Tenant?.StationName ?? "";
     public bool HasLogs => Logs.Count > 0;
@@ -92,7 +93,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
     public string CategoryToggleLabel => Categories.All(c => c.IsSelected) ? "All Categories" : $"{Categories.Count(c => c.IsSelected)} of {Categories.Count} categories";
     public string CategoryChevron => CategoriesExpanded ? "▲" : "▼";
     public string UnscheduleLabel => Unscheduling ? "Clearing…" : SelectedLogCount > 1 ? $"Unschedule ({SelectedLogCount} days)" : "Unschedule";
-    public bool CanUnschedule => AnySelected && !Unscheduling && Categories.Any(c => c.IsSelected);
+    public bool CanUnschedule => AnySelected && !Unscheduling && !_catsLoading && Categories.Any(c => c.IsSelected);
     public bool HasResults => Results.Count > 0 || DayErrors.Count > 0 || Summary.Length > 0;
 
     partial void OnStartDateChanged(DateTimeOffset? value) { if (EndDate is null || EndDate < value) EndDate = value; Recalc(); }
@@ -146,6 +147,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         var version = ++_catVersion;
         var t = _main.State.Tenant;
         if (t is null) return;
+        _catsLoading = true; OnPropertyChanged(nameof(CanUnschedule));
         _ = Task.Run(() =>
         {
             List<Category> cats; string msg = "";
@@ -158,6 +160,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
             OnUi(() =>
             {
                 if (version != _catVersion) return;
+                _catsLoading = false;
                 Categories.Clear();
                 foreach (var c in cats)
                 {
@@ -203,12 +206,13 @@ public sealed partial class ScheduleViewModel : ViewModelBase
     [RelayCommand]
     private async Task UnscheduleLog(LogRow r)
     {
-        if (!await Dialogs.ConfirmAsync($"Unschedule all music in the log for {r.Date}? The positions stay; the songs' play history is recomputed.", "Unschedule log", "Unschedule")) return;
+        if (!await Dialogs.ConfirmAsync($"Unschedule the log for {r.Date}? It is removed completely, as if it had never been scheduled, and the songs' play history is recomputed.", "Unschedule log", "Unschedule")) return;
         var t = _main.State.Tenant; if (t is null) return;
         try
         {
-            await Task.Run(() => _main.State.Schedule.UnscheduleRange(t, r.Log.ScheduleDate.ToDateTime(new TimeOnly(0, 0, 0)), r.Log.ScheduleDate.ToDateTime(new TimeOnly(23, 59, 59))));
-            FillLogs(await Task.Run(() => _main.State.Schedule.ListLogs(t)));
+            await Task.Run(() => _main.State.Schedule.UnscheduleRange(t, r.Log.ScheduleDate.ToDateTime(new TimeOnly(0, 0, 0)), r.Log.ScheduleDate.ToDateTime(new TimeOnly(23, 59, 59)), null, wholeDay: true));
+            var fresh = await Task.Run(() => _main.State.Schedule.ListLogs(t));
+            FillLogs(fresh); PruneResults(fresh);
             UnscheduleOk = true; UnscheduleMessage = $"Unscheduled {r.Date}";
         }
         catch (Exception e) { UnscheduleOk = false; UnscheduleMessage = e.Message; }
@@ -223,7 +227,8 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         try
         {
             await Task.Run(() => _main.State.Schedule.DeleteLog(t, r.Log.Id));
-            FillLogs(await Task.Run(() => _main.State.Schedule.ListLogs(t)));
+            var fresh = await Task.Run(() => _main.State.Schedule.ListLogs(t));
+            FillLogs(fresh); PruneResults(fresh);
             UnscheduleOk = true; UnscheduleMessage = $"Deleted {r.Date}";
         }
         catch (Exception e) { UnscheduleOk = false; UnscheduleMessage = e.Message; }
@@ -233,7 +238,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
     private async Task Generate()
     {
         if (!CanGenerate || StartDate is null || EndDate is null) return;
-        Error = null; Results.Clear(); ExportFailures.Clear(); DayErrors.Clear(); Summary = ""; UnscheduledReport.Clear(); ShowUnscheduled = false;
+        Error = null; Results.Clear(); ExportFailures.Clear(); DayErrors.Clear(); Summary = ""; _skippedDays = _errorDays = 0; UnscheduledReport.Clear(); ShowUnscheduled = false;
         OnPropertyChanged(nameof(HasResults));
         var req = new ScheduleService.GenerateRequest
         {
@@ -266,7 +271,27 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         ShowUnscheduled = groups.Count > 0;
         var logs = await Task.Run(() => _main.State.Schedule.ListLogs(t));
         FillLogs(logs);
+        var alive = logs.Select(l => l.Id).ToHashSet();   // a day unscheduled while this ran must not come back in the report
+        foreach (var g in UnscheduledReport.Where(x => !alive.Contains(x.LogId)).ToList()) UnscheduledReport.Remove(g);
+        if (UnscheduledReport.Count == 0) ShowUnscheduled = false;
     }
+
+    /// <summary>A log that no longer exists must not stay in the "created" list or the unscheduled-positions report.</summary>
+    private void PruneResults(List<ScheduleLog> logs)
+    {
+        var alive = logs.Select(l => l.Id).ToHashSet();
+        foreach (var row in Results.Where(x => x.Result.LogId is not null && !alive.Contains(x.Result.LogId)).ToList()) Results.Remove(row);
+        foreach (var g in UnscheduledReport.Where(x => !alive.Contains(x.LogId)).ToList()) UnscheduledReport.Remove(g);
+        if (UnscheduledReport.Count == 0) ShowUnscheduled = false;
+        var parts = new List<string>();
+        if (Results.Count > 0) parts.Add($"✓ {Results.Count} created");
+        if (_skippedDays > 0) parts.Add($"{_skippedDays} skipped");
+        if (_errorDays > 0) parts.Add($"{_errorDays} errors");
+        Summary = string.Join("   ", parts);
+        OnPropertyChanged(nameof(HasResults));
+    }
+
+    private int _skippedDays, _errorDays;
 
     private void AddResult(ScheduleService.DayResult r, List<ScheduleService.DayResult> all)
     {
@@ -276,6 +301,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         if (r.Status == "error") DayErrors.Add($"{r.Date:yyyy-MM-dd}: {r.Error}");
         int c = all.Count(x => x.Status == "created"), s = all.Count(x => x.Status == "skipped"), e = all.Count(x => x.Status == "error");
         var parts = new List<string>();
+        _skippedDays = s; _errorDays = e;
         if (c > 0) parts.Add($"✓ {c} created"); if (s > 0) parts.Add($"{s} skipped"); if (e > 0) parts.Add($"{e} errors");
         Summary = string.Join("   ", parts);
         OnPropertyChanged(nameof(HasResults));
@@ -292,13 +318,14 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         if (t is null) return;
         var logs = Logs.Where(l => l.IsSelected).Select(l => l.Log).ToList();
         var cats = Categories.Where(c => c.IsSelected).Select(c => c.Category.Id).ToList();
+        bool wholeDay = Categories.All(c => c.IsSelected);   // every category ticked = the whole day: the log goes away completely
         Unscheduling = true; UnscheduleMessage = null;
         var failures = new List<string>();
         await Task.Run(() =>
         {
             foreach (var l in logs)
             {
-                try { _main.State.Schedule.UnscheduleRange(t, l.ScheduleDate.ToDateTime(new TimeOnly(0, 0, 0)), l.ScheduleDate.ToDateTime(new TimeOnly(23, 59, 59)), cats); }
+                try { _main.State.Schedule.UnscheduleRange(t, l.ScheduleDate.ToDateTime(new TimeOnly(0, 0, 0)), l.ScheduleDate.ToDateTime(new TimeOnly(23, 59, 59)), cats, wholeDay: wholeDay); }
                 catch (Exception e) { failures.Add($"{l.ScheduleDate:yyyy-MM-dd}: {e.Message}"); }
             }
         });
@@ -306,6 +333,6 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         if (failures.Count > 0) { UnscheduleOk = false; UnscheduleMessage = $"{failures.Count} of {logs.Count} failed — {string.Join("; ", failures)}"; }
         else { UnscheduleOk = true; UnscheduleMessage = "Done"; _ = Task.Delay(3000).ContinueWith(_ => OnUi(() => { if (UnscheduleMessage == "Done") UnscheduleMessage = null; })); }
         foreach (var l in Logs) l.IsSelected = false;
-        try { var fresh = await Task.Run(() => _main.State.Schedule.ListLogs(t)); FillLogs(fresh); } catch { }
+        try { var fresh = await Task.Run(() => _main.State.Schedule.ListLogs(t)); FillLogs(fresh); PruneResults(fresh); } catch (Exception e) { UnscheduleOk = false; UnscheduleMessage = "Unscheduled, but the log list could not be refreshed: " + e.Message; }
     }
 }

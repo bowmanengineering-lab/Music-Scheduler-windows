@@ -168,6 +168,8 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     public string LoadText => $"AI analysis: {LoadDone} of {LoadTotal} songs";
     /// <summary>Only intro and/or EOM detection is ticked: nothing to review, the page waits for the jobs and returns to the Songs list.</summary>
     public bool BackgroundOnly => (OptIntros || OptEom) && !OptCategory && !OptKey && !OptBpm && !OptTitles;
+    /// <summary>The AI analysis bar belongs to the category, key and title steps only; every other step has its own bar, shown while it runs.</summary>
+    public bool ShowAiBar => OptCategory || OptKey || OptTitles;
     public string EomLevelText => $"Marks the last point louder than {Core.Scanner.EomDetector.ClampLevel(_main.State.Preferences.EomThresholdDb):0.#} dB and saves it to the library and to the file's CART chunk, only for songs that have no EOM yet. Change the level in Settings.";
     public bool ShowEomBar => EomTotal > 0 && EomStatus.Length > 0;
     public bool EomRunning => EomStatus == "running";
@@ -225,7 +227,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     partial void OnNewCatNameChanged(string value) => OnPropertyChanged(nameof(CanCreateCat));
     partial void OnNewCatCodeChanged(string value) => OnPropertyChanged(nameof(CanCreateCat));
 
-    private void RefreshScope() { foreach (var p in new[] { nameof(ScopeSongs), nameof(ScopeEmpty), nameof(ShowPaidNotice), nameof(PaidNotice), nameof(CanAnalyze), nameof(AnalyzeLabel), nameof(ShowHints), nameof(AnyOption), nameof(ScopeIsAll), nameof(ScopeIsFiltered), nameof(ScopeIsSelUncat), nameof(ScopeIsSelAll) }) OnPropertyChanged(p); }
+    private void RefreshScope() { foreach (var p in new[] { nameof(ScopeSongs), nameof(ScopeEmpty), nameof(ShowPaidNotice), nameof(PaidNotice), nameof(CanAnalyze), nameof(AnalyzeLabel), nameof(ShowHints), nameof(AnyOption), nameof(ScopeIsAll), nameof(ScopeIsFiltered), nameof(ScopeIsSelUncat), nameof(ScopeIsSelAll), nameof(BackgroundOnly), nameof(ShowAiBar) }) OnPropertyChanged(p); }
     private void RowsChanged() { foreach (var p in new[] { nameof(StatsText), nameof(TabAll), nameof(TabHigh), nameof(TabMedium), nameof(TabLow), nameof(TabNone), nameof(ApplyCount), nameof(ApplyLabel), nameof(CanApply) }) OnPropertyChanged(p); }
 
     public override Task OnActivatedAsync() => RunAsync(() =>

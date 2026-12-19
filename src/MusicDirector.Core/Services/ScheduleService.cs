@@ -343,8 +343,10 @@ public sealed class ScheduleService
 
     public sealed record ClearedSong(string Title, string Artist, string Time, string Date);
 
-    /// <summary>Clear music across a datetime range for the station; logs left with no songs are deleted.</summary>
-    public (int Cleared, List<ClearedSong> Songs) UnscheduleRange(Tenant t, DateTime start, DateTime end, IEnumerable<string>? categoryIds = null)
+    /// <summary>Clear music across a datetime range for the station; logs left with no songs are deleted.
+    /// With wholeDay (and a range that covers each day completely) the logs are removed outright, spots and notes included,
+    /// and the history of every song in them is recomputed: as if the day had never been generated.</summary>
+    public (int Cleared, List<ClearedSong> Songs) UnscheduleRange(Tenant t, DateTime start, DateTime end, IEnumerable<string>? categoryIds = null, bool wholeDay = false)
     {
         if (end < start) throw new DomainException("End must be on or after start");
         using var c = _db.Open();
@@ -364,16 +366,20 @@ public sealed class ScheduleService
             e.SongId = null; e.WasManual = false; e.RotationScore = null; e.RuleViolations = new JsonArray();
             Db.Update(c, e, tx);
         }
+        bool covers = wholeDay && start.TimeOfDay == TimeSpan.Zero && end.TimeOfDay >= new TimeSpan(23, 59, 0);
+        var historySongs = songIds.ToList();
         foreach (var log in logs)
         {
-            var remaining = Db.ScalarLong(c, "SELECT COUNT(*) FROM schedule_entries WHERE log_id = @l AND song_id IS NOT NULL", new { l = log.Id }, tx);
+            if (covers)
+                historySongs.AddRange(Db.Rows(c, "SELECT DISTINCT song_id FROM schedule_entries WHERE log_id = @l AND song_id IS NOT NULL", new { l = log.Id }, tx).Select(r => r[0]!.ToString()!));
+            var remaining = covers ? 0 : Db.ScalarLong(c, "SELECT COUNT(*) FROM schedule_entries WHERE log_id = @l AND song_id IS NOT NULL", new { l = log.Id }, tx);
             if (remaining == 0)
             {
                 Db.Execute(c, "DELETE FROM schedule_entries WHERE log_id = @l", new { l = log.Id }, tx);
                 Db.Execute(c, "DELETE FROM schedule_logs WHERE id = @l", new { l = log.Id }, tx);
             }
         }
-        Engine.RecomputeSongHistory(c, songIds, tx: tx);
+        Engine.RecomputeSongHistory(c, historySongs.Distinct().ToList(), tx: tx);
         tx.Commit();
         return (entries.Count, cleared);
     }

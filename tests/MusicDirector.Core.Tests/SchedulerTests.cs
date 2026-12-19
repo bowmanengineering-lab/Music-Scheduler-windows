@@ -392,6 +392,36 @@ public class SchedulerTests
     }
 
     [Fact]
+    public void Unschedule_whole_day_removes_the_log_and_its_history()
+    {
+        using var env = new TestEnv();
+        var a = env.Cat("AAA", 0, 60); var spots = env.Cat("SPT", type: "non_music");
+        for (int i = 0; i < 6; i++) env.Song(a, env.Artist($"a{i}"));
+        for (int i = 0; i < 3; i++) env.Song(spots, env.Artist($"sp{i}"));
+        var clk = env.Clock(new[] { ("music", (Category?)a, 0), ("spot", spots, 600), ("music", a, 1800) });
+        var (log, _) = env.Gen(clk);
+        var sched = new ScheduleService(env.Db, new SettingsService(env.Db));
+        var played = env.Entries(log!.Id).Where(e => e.SongId is not null).Select(e => e.SongId!).Distinct().ToList();
+        Assert.NotEmpty(played);
+
+        // a partial range still leaves the log (spots and all) in place
+        sched.UnscheduleRange(env.T, new DateTime(2026, 12, 14, 10, 15, 0), new DateTime(2026, 12, 14, 12, 0, 0), null, wholeDay: true);
+        Assert.NotEmpty(env.Entries(log.Id));
+
+        // the whole day: the log, its spots and notes, and every song's history are gone
+        sched.UnscheduleRange(env.T, new DateTime(2026, 12, 14, 0, 0, 0), new DateTime(2026, 12, 14, 23, 59, 59), null, wholeDay: true);
+        Assert.Empty(env.Entries(log.Id));
+        Assert.Empty(sched.ListLogs(env.T));
+        using var c = env.Db.Open();
+        foreach (var id in played)
+        {
+            var song = Db.Query<Song>(c, "SELECT * FROM songs WHERE id = @i", new { i = id }).Single();
+            Assert.Equal(0, song.PlayCountTotal);
+            Assert.Null(song.LastScheduledAt);
+        }
+    }
+
+    [Fact]
     public void Reorder_keeps_times()
     {
         using var env = new TestEnv();
