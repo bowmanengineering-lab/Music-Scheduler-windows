@@ -209,9 +209,11 @@ public sealed class AiApplyService
     /// <summary>Save a detected EOM (segue point) for a song that has none: to the library and, for a WAV, to the SEG timer of its CART
     /// chunk. An EOM that already exists is NEVER replaced: not the library's, not one already in the file (that one is adopted into an
     /// empty library field instead). The library value is kept even if the file cannot be written; the Note says why.</summary>
-    public static EomStoreResult StoreEom(SqliteConnection c, Song row, int eomMs, bool writeCart, string musicFolder)
+    /// <param name="replace">Only when the user asked to re-analyse songs that already have an EOM: the detected value then replaces the
+    /// library's and the file's. Without it nothing that exists is ever replaced.</param>
+    public static EomStoreResult StoreEom(SqliteConnection c, Song row, int eomMs, bool writeCart, string musicFolder, bool replace = false)
     {
-        if (row.SeguePointMs > 0) return new("kept");
+        if (!replace && row.SeguePointMs > 0) return new("kept");
         if (eomMs <= 0 || (row.DurationMs > 0 && eomMs > row.DurationMs)) return new("refused", "EOM is outside the song length");
         string? path = null; string? cartNote = null;
         if (writeCart && AudioFormats.IsWav(row.FilePath))   // an MP3 has no CART chunk: library only
@@ -224,7 +226,7 @@ public sealed class AiApplyService
                 {
                     var parsed = RiffParser.ParseFile(path);
                     int inFile = parsed.Cart is { } cart && parsed.Fmt is { } fmt ? (cart.SegueMs(fmt.SampleRate) ?? 0) : 0;
-                    if (inFile > 0)
+                    if (inFile > 0 && !replace)
                     {
                         // the file already carries an EOM: keep it, and show it in the library if the library has none
                         if (row.DurationMs <= 0 || inFile <= row.DurationMs)
@@ -236,17 +238,21 @@ public sealed class AiApplyService
             }
         }
         // look again right before touching anything: an EOM saved by someone else since the song was read is kept
-        if (Db.Scalar(c, "SELECT 1 FROM songs WHERE id = @id AND segue_point_ms > 0", new { id = row.Id }) is not null) return new("kept");
+        if (!replace && Db.Scalar(c, "SELECT 1 FROM songs WHERE id = @id AND segue_point_ms > 0", new { id = row.Id }) is not null) return new("kept");
         // 1. the file, only into an empty slot: a value that is already in the chunk is never replaced
         string? fileNote = cartNote;
         if (path is not null)
         {
-            var (ok, detail) = RiffParser.WriteCartSegueMs(path, eomMs, onlyIfEmpty: true);
+            var (ok, detail) = RiffParser.WriteCartSegueMs(path, eomMs, onlyIfEmpty: !replace);
             if (!ok && detail == RiffParser.TimerAlreadySet) return new("kept");   // the file's own EOM stays; the library is left as it is
+            // replacing: the library must not move away from the file. A chunk that cannot be updated leaves both as they were.
+            if (!ok && replace && !detail.Contains("no CART chunk")) return new("refused", "the file's CART chunk could not be updated, so the old EOM was left in place: " + detail);
             fileNote = ok ? null : detail;
         }
         // 2. the library, only into an empty field, even if the song was edited by someone else after it was read
-        int changed = Db.Execute(c, "UPDATE songs SET segue_point_ms = @e WHERE id = @id AND (segue_point_ms IS NULL OR segue_point_ms <= 0)", new { e = eomMs, id = row.Id });
+        int changed = replace
+            ? Db.Execute(c, "UPDATE songs SET segue_point_ms = @e WHERE id = @id", new { e = eomMs, id = row.Id })
+            : Db.Execute(c, "UPDATE songs SET segue_point_ms = @e WHERE id = @id AND (segue_point_ms IS NULL OR segue_point_ms <= 0)", new { e = eomMs, id = row.Id });
         if (changed == 0) return new("kept");
         return new("saved", fileNote);
     }

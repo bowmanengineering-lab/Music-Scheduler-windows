@@ -64,8 +64,13 @@
           </StackPanel>
           <CheckBox Content="Detect EOM (end of message) from the audio level" IsChecked="{Binding OptEom}" />
           <StackPanel Margin="24,0,0,0" Spacing="4" IsVisible="{Binding OptEom}">
-            <TextBlock Classes="muted" Text="Songs that already have an EOM are never changed." />
+            <TextBlock Classes="muted" Text="Songs that already have an EOM are left alone unless you tick Re-analyse below." />
             <TextBlock Classes="muted" Text="{Binding EomLevelText}" TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left" />
+          </StackPanel>
+          <StackPanel Spacing="2" Margin="0,6,0,0" IsVisible="{Binding ShowRedo}">
+            <CheckBox Content="Re-analyse all songs, not only those with missing data" IsChecked="{Binding OptRedo}" />
+            <TextBlock Classes="muted" Margin="24,0,0,0" TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left"
+                       Text="Off: only songs that have no BPM, intro or EOM yet are analysed. On: every selected song is analysed again and the new BPM, intro or EOM replaces the old one, in the library and in the WAV's CART chunk." />
           </StackPanel>
         </StackPanel>
         <!-- hints -->
@@ -259,10 +264,23 @@
     </StackPanel>
 
     <!-- DONE -->
-    <Border Classes="banner-success" IsVisible="{Binding IsDone}" MaxWidth="700" HorizontalAlignment="Left">
+    <Border Classes="banner-success" IsVisible="{Binding IsDone}" MaxWidth="900" HorizontalAlignment="Left">
       <StackPanel Spacing="8">
-        <TextBlock Classes="success" FontSize="15" FontWeight="SemiBold" Text="{Binding DoneText}" />
-        <Button Content="Close" Command="{Binding CloseCommand}" HorizontalAlignment="Left" />
+        <TextBlock Classes="success" FontSize="15" FontWeight="SemiBold" Text="{Binding DoneText}" TextWrapping="Wrap" />
+        <TextBlock Classes="muted" Text="Everything below was saved automatically; there is nothing to apply." IsVisible="{Binding HasBgResults}" />
+        <ListBox ItemsSource="{Binding BgResults}" MaxHeight="420" IsVisible="{Binding HasBgResults}" Background="Transparent" SelectionMode="Single">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Grid ColumnDefinitions="22,2.2*,1.6*,4*" Margin="0,1">
+                <TextBlock Grid.Column="0" Text="{Binding Mark}" FontWeight="Bold" />
+                <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                <TextBlock Grid.Column="2" Text="{Binding Artist}" Classes="muted" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                <TextBlock Grid.Column="3" Text="{Binding Detail}" Classes="muted" TextWrapping="Wrap" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Button Classes="primary" Content="Back to Songs" Command="{Binding CloseCommand}" HorizontalAlignment="Left" />
       </StackPanel>
     </Border>
   </StackPanel>

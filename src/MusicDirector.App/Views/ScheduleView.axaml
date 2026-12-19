@@ -76,7 +76,7 @@
                   <ItemsControl ItemsSource="{Binding Results}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:DayResultRow">
-                        <Border BorderBrush="{DynamicResource MdBorder}" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,6">
+                        <Border Background="Transparent" BorderBrush="{DynamicResource MdBorder}" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,6" DoubleTapped="OnResultRowDoubleTapped" ToolTip.Tip="Double-click to edit">
                           <StackPanel>
                             <DockPanel>
                               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">

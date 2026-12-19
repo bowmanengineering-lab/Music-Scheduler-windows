@@ -126,6 +126,14 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:PositionVm">
                       <Border Classes="posrow" Background="{Binding TintColor, Converter={StaticResource HexBrush}, ConverterParameter=0.12}" Opacity="1">
+                        <Border.ContextMenu>
+                          <ContextMenu>
+                            <MenuItem Header="Insert new line" Command="{Binding $parent[ItemsControl].DataContext.InsertPositionAboveCommand}" CommandParameter="{Binding}" />
+                            <MenuItem Header="Duplicate" Command="{Binding $parent[ItemsControl].DataContext.DuplicatePositionCommand}" CommandParameter="{Binding}" />
+                            <Separator />
+                            <MenuItem Header="Delete" Command="{Binding $parent[ItemsControl].DataContext.RemovePositionCommand}" CommandParameter="{Binding}" />
+                          </ContextMenu>
+                        </Border.ContextMenu>
                         <Grid ColumnDefinitions="56,104,*,200,64,36">
                           
                           <ComboBox Grid.Column="1" ItemsSource="{Binding TypeChoices}" SelectedItem="{Binding Type}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch" />

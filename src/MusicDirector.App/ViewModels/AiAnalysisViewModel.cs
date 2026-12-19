@@ -9,6 +9,12 @@ using MusicDirector.Core.Services;
 
 namespace MusicDirector.App.ViewModels;
 
+/// <summary>One line of the result list shown after an intro / EOM run: what happened to one song.</summary>
+public sealed record BgResultRow(string Title, string Artist, string Kind, string Detail)
+{
+    public string Mark => Kind == "saved" ? "✓" : Kind == "kept" ? "=" : "–";
+}
+
 public sealed partial class HintRow : ObservableObject
 {
     public Song Song { get; }
@@ -94,6 +100,13 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     [ObservableProperty] private bool _optTitles;
     [ObservableProperty] private bool _optIntros;
     [ObservableProperty] private bool _optEom;
+    /// <summary>Off: only songs missing the value are analysed. On: every selected song is, and what it already has is replaced.</summary>
+    [ObservableProperty] private bool _optRedo;
+    public bool ShowRedo => OptBpm || OptIntros || OptEom;
+    public ObservableCollection<BgResultRow> BgResults { get; } = new();
+    public bool HasBgResults => BgResults.Count > 0;
+    private readonly List<BgResultRow> _bgRows = new();
+    private static string Mmss(int ms) => $"{ms / 60000}:{ms / 1000 % 60:00}.{ms % 1000 / 100}";
     [ObservableProperty] private string _eomStatus = "";
     [ObservableProperty] private int _eomDone;
     [ObservableProperty] private int _eomTotal;
@@ -227,7 +240,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     partial void OnNewCatNameChanged(string value) => OnPropertyChanged(nameof(CanCreateCat));
     partial void OnNewCatCodeChanged(string value) => OnPropertyChanged(nameof(CanCreateCat));
 
-    private void RefreshScope() { foreach (var p in new[] { nameof(ScopeSongs), nameof(ScopeEmpty), nameof(ShowPaidNotice), nameof(PaidNotice), nameof(CanAnalyze), nameof(AnalyzeLabel), nameof(ShowHints), nameof(AnyOption), nameof(ScopeIsAll), nameof(ScopeIsFiltered), nameof(ScopeIsSelUncat), nameof(ScopeIsSelAll), nameof(BackgroundOnly), nameof(ShowAiBar) }) OnPropertyChanged(p); }
+    private void RefreshScope() { foreach (var p in new[] { nameof(ScopeSongs), nameof(ScopeEmpty), nameof(ShowPaidNotice), nameof(PaidNotice), nameof(CanAnalyze), nameof(AnalyzeLabel), nameof(ShowHints), nameof(AnyOption), nameof(ScopeIsAll), nameof(ScopeIsFiltered), nameof(ScopeIsSelUncat), nameof(ScopeIsSelAll), nameof(BackgroundOnly), nameof(ShowAiBar), nameof(ShowRedo) }) OnPropertyChanged(p); }
     private void RowsChanged() { foreach (var p in new[] { nameof(StatsText), nameof(TabAll), nameof(TabHigh), nameof(TabMedium), nameof(TabLow), nameof(TabNone), nameof(ApplyCount), nameof(ApplyLabel), nameof(CanApply) }) OnPropertyChanged(p); }
 
     public override Task OnActivatedAsync() => RunAsync(() =>
@@ -317,6 +330,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
         Rows.Clear(); Visible.Clear();
         var gen = ++_runGen; _introJob?.Cancel(); _eomJob?.Cancel(); _introJob = null; _eomJob = null; _bgPending = 0;   // nothing from an earlier run may linger
         EomStatus = ""; EomTotal = 0; EomDone = 0; IntroStatus = ""; IntroTotal = 0; IntroDone = 0;
+        _bgRows.Clear(); BgResults.Clear(); OnPropertyChanged(nameof(HasBgResults));
         _cts = new CancellationTokenSource(); var ct = _cts.Token;
         Phase = "loading";
         int passes = (OptCategory ? 1 : 0) + (OptTitles ? 1 : 0) + (OptKey ? 1 : 0);
@@ -438,7 +452,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     private void StartBpm(List<Song> scope)
     {
         var folder = _main.State.Settings.MusicFolder;
-        var work = scope.Where(s => s.Bpm <= 0 && s.FilePath.Length > 0).Select(s => (s.Id, AudioPaths.ResolveAudioFile(s.FilePath, folder) ?? s.FilePath)).ToList();
+        var work = scope.Where(s => (OptRedo || s.Bpm <= 0) && s.FilePath.Length > 0).Select(s => (s.Id, AudioPaths.ResolveAudioFile(s.FilePath, folder) ?? s.FilePath)).ToList();
         if (work.Count == 0) { BpmError = "No songs without BPM found — all selected songs already have a BPM value."; return; }
         var exe = AbyssmediaLocator.Find(_main.State.Settings.Get().AbyssmediaBpmPath) ?? "";
         if (BpmAbyssmedia && exe.Length == 0) { BpmError = "Abyssmedia BPM Counter was not found. Install it, or point Settings → Abyssmedia BPM Executable at consolebpm.exe."; return; }
@@ -461,8 +475,12 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
 
     private void StartIntros(List<Song> scope)
     {
-        var work = scope.Where(s => s.FilePath.Length > 0).Select(s => (s.Id, s.Title, s.FilePath)).ToList();
-        if (work.Count == 0) { Notes.Add("Intro detection: no songs with file paths."); return; }
+        var withFile = scope.Where(s => s.FilePath.Length > 0).ToList();
+        var work = withFile.Where(s => OptRedo || s.IntroDurationMs is null or <= 0).Select(s => (s.Id, s.Title, s.FilePath)).ToList();
+        var byId = scope.GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First());
+        if (withFile.Count == 0) { Notes.Add("Intro detection: no songs with file paths."); return; }
+        if (work.Count == 0) { Notes.Add($"Intro detection: all {withFile.Count} selected songs already have an intro. Tick \"Re-analyse all songs\" to detect them again."); return; }
+        if (work.Count < withFile.Count) Notes.Add($"Intro detection: {withFile.Count - work.Count} songs already have an intro and were skipped.");
         if (IntroJob.Busy) { Notes.Add("Intro error: The intro detector is busy. Try again in a few minutes."); return; }
         // Detected intros are saved to the library and written into each WAV's CART chunk straight away, with no prompt.
         var job = new IntroJob(_main.State.Intros, work, IntroModel, writeCart: true, _main.State.Settings.MusicFolder);
@@ -489,6 +507,16 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
                         if (applied is null) _bgFailure = "intro save failed: " + string.Join(" ", Notes.Where(n => n.StartsWith("Intro error")));
                         _introSummary = $"{saved} intro{(saved == 1 ? "" : "s")} saved" + (applied is { CartWrites: > 0 } ? $", {applied.CartWrites} written to CART" : "")
                             + (applied is { Errors.Count: > 0 } ? $" ({applied.Errors.Count} not fully saved: {applied.Errors[0]})" : "");
+                        List<IntroJob.ItemResult> all; lock (job.Results) all = job.Results.ToList();
+                        foreach (var r in all)
+                        {
+                            byId.TryGetValue(r.SongId, out var sg);
+                            // the save failed as a whole (applied is null) or this song had a detected intro: only a whole failure is certain per song
+                            var kind = r.Status == "ok" && r.IntroMs is int ? (applied is null ? "refused" : "saved") : "silent";
+                            var detail = kind == "saved" ? $"Intro {Mmss(r.IntroMs!.Value)} · saved to the library" + (sg is not null && AudioFormats.IsWav(sg.FilePath) ? " and the CART chunk" : "")
+                                : kind == "refused" ? "not saved: the save failed" : (r.Reason.Length > 0 ? r.Reason : "no intro found");
+                            _bgRows.Add(new BgResultRow(sg?.Title ?? r.Title, sg?.Artist?.Name ?? "", kind, detail));
+                        }
                         if (!BackgroundOnly) { Notes.Add(_introSummary + "."); OnPropertyChanged(nameof(HasNotes)); }
                         _bgPending--; TryFinishBackground();
                     });
@@ -503,12 +531,13 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     {
         var folder = _main.State.Settings.MusicFolder;
         var withFile = scope.Where(s => s.FilePath.Length > 0).ToList();
-        var work = withFile.Where(s => s.SeguePointMs <= 0).Select(s => (s.Id, AudioPaths.ResolveAudioFile(s.FilePath, folder) ?? s.FilePath))
+        var work = withFile.Where(s => OptRedo || s.SeguePointMs <= 0).Select(s => (s.Id, AudioPaths.ResolveAudioFile(s.FilePath, folder) ?? s.FilePath))
             .GroupBy(w => w.Item2.Replace('/', (char)92).ToLowerInvariant()).Select(g => g.First()).ToList();   // songs that share one file are done once, not in parallel
         if (withFile.Count == 0) { Notes.Add("EOM detection: no songs with file paths."); return; }
-        if (work.Count == 0) { Notes.Add($"EOM detection: all {withFile.Count} selected songs already have an EOM, so none were changed."); return; }
+        if (work.Count == 0) { Notes.Add($"EOM detection: all {withFile.Count} selected songs already have an EOM, so none were changed. Tick \"Re-analyse all songs\" to detect them again."); return; }
         if (work.Count < withFile.Count) Notes.Add($"EOM detection: {withFile.Count - work.Count} songs already have an EOM and are left as they are.");
-        var job = new EomJob(_main.State.Db, _main.Tenant, work, _main.State.Preferences.EomThresholdDb, folder);
+        var songsById = scope.GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First());
+        var job = new EomJob(_main.State.Db, _main.Tenant, work, _main.State.Preferences.EomThresholdDb, folder, OptRedo);
         _eomJob = job; _bgPending++;
         EomTotal = job.Total; EomDone = 0; EomStatus = "running";
         job.Changed += () => OnUi(() =>
@@ -527,6 +556,18 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
                     + (missed > 0 ? $"; {missed} had no audio louder than {job.LevelDb:0} dB or could not be read" : "")
                     + (notes.Count > 0 ? $"; {notes.Count} CART not written (library only), e.g. {notes[0]}" : "");
                 _eomSummary = text;
+                foreach (var (id, o) in job.Outcomes)
+                {
+                    songsById.TryGetValue(id, out var sg);
+                    var detail = o.Kind switch
+                    {
+                        "saved" => $"EOM {Mmss(o.Ms ?? 0)}" + (o.PreviousMs > 0 ? $" (was {Mmss(o.PreviousMs)})" : "") + (o.Note is null ? " · saved to the library" + (sg is not null && AudioFormats.IsWav(sg.FilePath) ? " and the CART chunk" : "") : $" · saved to the library; CART not written: {o.Note}"),
+                        "kept" => "already had an EOM, left alone",
+                        "refused" => "not saved: " + (o.Note ?? "the save failed"),
+                        _ => $"no audio louder than {job.LevelDb:0} dB, or the file could not be read",
+                    };
+                    _bgRows.Add(new BgResultRow(sg?.Title ?? id, sg?.Artist?.Name ?? "", o.Kind, detail));
+                }
                 if (!BackgroundOnly) Notes.Add(text + ".");
                 OnPropertyChanged(nameof(HasNotes));
             }
@@ -541,7 +582,16 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     {
         if (!BackgroundOnly || Phase != "loading" || _bgPending > 0) return;
         var parts = new[] { _introSummary, _eomSummary }.Where(x => !string.IsNullOrEmpty(x)).ToList();
-        if (parts.Count > 0) { _ = Finished("✓ " + string.Join(" · ", parts) + (_bgFailure is null ? "" : " · " + _bgFailure)); return; }
+        if (parts.Count > 0)
+        {
+            // stay on this page: the result list is how the user sees that the values were really saved
+            foreach (var r in _bgRows.OrderBy(r => r.Kind == "saved" ? 0 : 1).ThenBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase)) BgResults.Add(r);
+            OnPropertyChanged(nameof(HasBgResults));
+            DoneText = "✓ " + string.Join(" · ", parts) + (_bgFailure is null ? "" : " · " + _bgFailure)
+                + (Notes.Count > 0 ? "\n" + string.Join(" ", Notes) : "");   // e.g. how many songs were skipped because they already had a value
+            Phase = "done";
+            return;
+        }
         Phase = "setup"; Error = _bgFailure ?? string.Join(" ", Notes);
     }
 

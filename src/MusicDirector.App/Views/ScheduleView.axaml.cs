@@ -28,6 +28,14 @@ public partial class ScheduleView : UserControl
         if (sender is Control c && c.DataContext is LogRow row && Vm is not null) { e.Handled = true; Vm.OpenLogCommand.Execute(row.Log.Id); }
     }
 
+    /// <summary>Double-click a day in the "created" list: the same as its Edit button (not when the click was on one of its buttons).</summary>
+    private void OnResultRowDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is not Control c || c.DataContext is not DayResultRow row || row.Result.LogId is null || Vm is null) return;
+        if (e.Source is Control src && src.FindAncestorOfType<Button>(true) is not null) return;
+        e.Handled = true; Vm.OpenLogCommand.Execute(row.Result.LogId);
+    }
+
     /// <summary>Right-click a log: Open, Print/Send, Unschedule, Delete.</summary>
     private void OnLogPressed(object? sender, PointerPressedEventArgs e)
     {

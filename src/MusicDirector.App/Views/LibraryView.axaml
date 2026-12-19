@@ -35,7 +35,8 @@
       <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
   
       <!-- Bulk bar -->
-      <Border Classes="card" Padding="10,6" IsVisible="{Binding ShowBulkBar}">
+      <!-- always shown, so the list never jumps when the first song is selected; the buttons wake up with a selection -->
+      <Border Classes="card" Padding="10,6">
         <WrapPanel VerticalAlignment="Center">
           <TextBlock Text="{Binding SelectedCount, StringFormat='{}{0} selected'}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
           <TextBlock Classes="warning" Text="{Binding HiddenSelected, StringFormat='({0} hidden by filter)'}" IsVisible="{Binding HiddenSelected}" VerticalAlignment="Center" Margin="0,0,8,0"
@@ -44,13 +45,13 @@
           <Button Classes="sm" Content="Make Active" Command="{Binding MakeActiveCommand}" IsEnabled="{Binding HasSelection}" Margin="0,0,6,0" />
           <Button Classes="sm" Content="Make Inactive" Command="{Binding MakeInactiveCommand}" IsEnabled="{Binding HasSelection}" Margin="0,0,6,0" />
           <Button Classes="sm" Content="Edit Fields…" Command="{Binding EditFieldsCommand}" IsEnabled="{Binding HasSelection}" Margin="0,0,6,0" />
-          <ComboBox ItemsSource="{Binding AssignChoices}" SelectedItem="{Binding AssignChoice}" Width="200" MinHeight="26" Margin="0,0,6,0">
+          <ComboBox ItemsSource="{Binding AssignChoices}" SelectedItem="{Binding AssignChoice}" IsEnabled="{Binding HasSelection}" Width="200" MinHeight="26" Margin="0,0,6,0">
             <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
           </ComboBox>
           <Button Classes="sm primary" Content="Assign" Command="{Binding AssignCommand}" IsEnabled="{Binding CanAssign}" Margin="0,0,6,0" />
           <Button Classes="sm danger" Content="Delete" Command="{Binding DeleteSelectedCommand}" IsEnabled="{Binding HasSelection}" Margin="0,0,6,0" />
           <Button Classes="sm" Content="↩ Undo" Command="{Binding UndoSelectionCommand}" IsEnabled="{Binding CanUndo}" ToolTip.Tip="Undo selection change" Margin="0,0,6,0" />
-          <Button Classes="sm" Content="✕" Command="{Binding ClearSelectionCommand}" />
+          <Button Classes="sm" Content="✕" Command="{Binding ClearSelectionCommand}" IsEnabled="{Binding HasSelection}" />
         </WrapPanel>
       </Border>
   

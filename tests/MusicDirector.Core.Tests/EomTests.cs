@@ -139,6 +139,22 @@ public class EomTests
         Assert.Equal(0, SegueOf(f3, 0));                                  // file 3 was never written
     }
 
+    [Fact]
+    public void StoreEom_WhenAskedToReanalyse_ReplacesTheLibraryAndTheFilesValue()
+    {
+        using var env = new TestEnv();
+        var cat = env.Cat("Cat", 1, 120); var art = env.Artist("A");
+        var f = EmptyCartCopy(env.Dir); RiffParser.WriteCartSegueMs(f, 1111);
+        var song = env.Song(cat, art, "again", s => { s.FilePath = f; s.SeguePointMs = 3000; s.DurationMs = 5000; });
+        using var c = env.Db.Open();
+        var r = MusicDirector.Core.Ai.AiApplyService.StoreEom(c, song, 2500, true, "", replace: true);
+        Assert.True(r.Saved);
+        Assert.Equal(2500, env.GetSong(song.Id).SeguePointMs);
+        Assert.InRange(SegueOf(f, 0), 2497, 2503);
+        // out-of-range values are still refused when replacing
+        Assert.Equal("refused", MusicDirector.Core.Ai.AiApplyService.StoreEom(c, env.GetSong(song.Id), 9000, true, "", replace: true).Outcome);
+    }
+
     private static int SegueOf(string path, int fallback)
     {
         var p = RiffParser.ParseFile(path);

@@ -547,6 +547,24 @@ public sealed partial class ClocksViewModel : ViewModelBase
     }
 
     [RelayCommand] private void RemovePosition(PositionVm p) { Positions.Remove(p); PositionsChanged(); }
+
+    /// <summary>Right-click → Duplicate: an exact copy of the line goes right below it.</summary>
+    [RelayCommand]
+    private void DuplicatePosition(PositionVm p)
+    {
+        var i = Positions.IndexOf(p); if (i < 0) return;
+        var data = p.ToPosition(i); data.Id = "";   // a new line, not another claim on the same stored row
+        var copy = new PositionVm(this, data);
+        Positions.Insert(i + 1, copy); ResolveEvent(copy); PositionsChanged();
+    }
+
+    /// <summary>Right-click → Insert new line: an empty music line takes this line's place and pushes it (and everything below) down.</summary>
+    [RelayCommand]
+    private void InsertPositionAbove(PositionVm p)
+    {
+        var i = Positions.IndexOf(p); if (i < 0) return;
+        Positions.Insert(i, new PositionVm(this, "music", null)); PositionsChanged();
+    }
     /// <summary>Drag and drop: the position takes the target's place.</summary>
     public void MovePositionTo(PositionVm from, PositionVm to)
     {

@@ -91,6 +91,11 @@ public sealed class EomJob
     /// <summary>Why a song's CART chunk was not written (its library value was still saved), one line per song.</summary>
     public ConcurrentBag<string> CartNotes { get; } = new();
     public int CartWritten => _cartWritten;
+    /// <summary>What happened to each song: kind is saved, kept, refused or silent (nothing louder than the level, or unreadable).</summary>
+    public sealed record Outcome(string Kind, int? Ms, int PreviousMs, string? Note);
+    public ConcurrentDictionary<string, Outcome> Outcomes { get; } = new();
+    /// <summary>Re-analyse songs that already have an EOM and replace it (the user ticked the option).</summary>
+    public bool Replace { get; }
     /// <summary>Songs that turned out to have an EOM already (set by someone meanwhile, or in the file): left exactly as they were.</summary>
     public int Kept => _kept;
     /// <summary>Songs whose detected EOM fell outside the library's song length, or that could not be saved.</summary>
@@ -105,9 +110,9 @@ public sealed class EomJob
     private readonly Tenant _tenant;
     private readonly List<(string SongId, string Path)> _work;
 
-    public EomJob(Db db, Tenant tenant, List<(string SongId, string Path)> work, double levelDb, string musicFolder = "")
+    public EomJob(Db db, Tenant tenant, List<(string SongId, string Path)> work, double levelDb, string musicFolder = "", bool replace = false)
     {
-        _db = db; _tenant = tenant; _work = work; LevelDb = EomDetector.ClampLevel(levelDb); _musicFolder = musicFolder;
+        _db = db; _tenant = tenant; _work = work; LevelDb = EomDetector.ClampLevel(levelDb); _musicFolder = musicFolder; Replace = replace;
         Total = work.Count;
     }
 
@@ -131,16 +136,20 @@ public sealed class EomJob
                         else
                         {
                             // library first, then the file's CART chunk, with no questions asked; a file that cannot be written is only noted
-                            var res = AiApplyService.StoreEom(c, row, e, true, _musicFolder);
-                            if (res.Kept) { eom = null; Interlocked.Increment(ref _kept); }
-                            else if (!res.Saved) { eom = null; Interlocked.Increment(ref _refused); }
-                            else if (res.Note is null) { if (AudioFormats.IsWav(row.FilePath)) Interlocked.Increment(ref _cartWritten); }
-                            else CartNotes.Add($"{(row.Title.Length > 0 ? row.Title : row.Id)}: {res.Note}");
+                            var res = AiApplyService.StoreEom(c, row, e, true, _musicFolder, Replace);
+                            if (res.Kept) { eom = null; Interlocked.Increment(ref _kept); Outcomes[item.SongId] = new("kept", null, row.SeguePointMs, null); }
+                            else if (!res.Saved) { eom = null; Interlocked.Increment(ref _refused); Outcomes[item.SongId] = new("refused", e, row.SeguePointMs, res.Note); }
+                            else
+                            {
+                                Outcomes[item.SongId] = new("saved", e, row.SeguePointMs, res.Note);
+                                if (res.Note is null) { if (AudioFormats.IsWav(row.FilePath)) Interlocked.Increment(ref _cartWritten); }
+                                else CartNotes.Add($"{(row.Title.Length > 0 ? row.Title : row.Id)}: {res.Note}");
+                            }
                         }
                     }
-                    catch { eom = null; Interlocked.Increment(ref _refused); }
+                    catch (Exception ex) { eom = null; Interlocked.Increment(ref _refused); Outcomes[item.SongId] = new("refused", e, 0, ex.Message); }
                 }
-                else eom = null;
+                else { eom = null; Outcomes[item.SongId] = new("silent", null, 0, null); }
                 Results[item.SongId] = eom;
                 Interlocked.Increment(ref _completed);
                 Changed?.Invoke();
