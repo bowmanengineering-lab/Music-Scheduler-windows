@@ -31,6 +31,31 @@ public sealed class ClaudeService
         _client = new AnthropicClient { ApiKey = _apiKey, Timeout = TimeSpan.FromSeconds(60), MaxRetries = 2 };
     }
 
+    public enum KeyCheck { Valid, Rejected, Unknown }
+
+    /// <summary>Ask Anthropic whether a key is accepted, with a free request (the model list; no tokens are used).
+    /// Rejected = Anthropic refused the key; Unknown = the check could not be completed (offline, timeout, service trouble).</summary>
+    public static async Task<(KeyCheck Result, string Message)> CheckKeyAsync(string apiKey, CancellationToken ct = default)
+    {
+        apiKey = (apiKey ?? "").Trim();
+        if (apiKey.Length == 0) return (KeyCheck.Rejected, "No key entered.");
+        try
+        {
+            var client = new AnthropicClient { ApiKey = apiKey, Timeout = TimeSpan.FromSeconds(15), MaxRetries = 0 };
+            await client.Models.List(new Anthropic.Models.Models.ModelListParams { Limit = 1 }, ct);
+            return (KeyCheck.Valid, "The key is valid.");
+        }
+        catch (AnthropicApiException e)
+        {
+            var code = (int)e.StatusCode;
+            if (code == 401) return (KeyCheck.Rejected, "Anthropic rejected this key (invalid or revoked).");
+            // 403 and the rest can be an organisation or billing restriction on a good key: the user decides
+            return (KeyCheck.Unknown, $"Anthropic answered with an error ({code}), so the key could not be checked.");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (KeyCheck.Unknown, "Anthropic did not answer in time, so the key could not be checked."); }
+        catch (Exception) { return (KeyCheck.Unknown, "Could not reach Anthropic, or the reply was not understood, so the key could not be checked."); }   // fixed text: an exception message can echo the key
+    }
+
     public sealed record CategorySuggestion(string SongId, string Title, string Artist, string SuggestedCode, string? SuggestedCategoryId,
         string SuggestedCategoryName, string Confidence, string Reason);
 

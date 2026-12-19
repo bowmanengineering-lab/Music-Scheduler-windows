@@ -24,7 +24,7 @@
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
   <StackPanel Spacing="12" MaxWidth="900" HorizontalAlignment="Left">
     <DockPanel>
-      <Button DockPanel.Dock="Right" Classes="primary" Content="Save Settings" Command="{Binding SaveCommand}" IsEnabled="{Binding !Busy}" />
+      <Button DockPanel.Dock="Right" Classes="primary" Content="{Binding SaveLabel}" Command="{Binding SaveCommand}" IsEnabled="{Binding CanSave}" />
       <TextBlock Classes="h1" Text="Settings" VerticalAlignment="Center" />
     </DockPanel>
     <Border Classes="banner-success" IsVisible="{Binding Notice, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Text="{Binding Notice}" Classes="success" /></Border>
@@ -116,7 +116,7 @@
           <Button Classes="sm" Content="Show/Hide" Command="{Binding ToggleShowKeyCommand}" />
           <Button Classes="sm" Content="Cancel" Command="{Binding CancelChangeCommand}" />
         </StackPanel>
-        <TextBlock Classes="muted" Text="Enter the new key and click Save Settings." IsVisible="{Binding ApiKeyChangeMode}" />
+        <TextBlock Classes="muted" Text="Enter the new key and click Save Settings. The key is checked with Anthropic before it is saved." IsVisible="{Binding ApiKeyChangeMode}" />
       </StackPanel>
     </Border>
 

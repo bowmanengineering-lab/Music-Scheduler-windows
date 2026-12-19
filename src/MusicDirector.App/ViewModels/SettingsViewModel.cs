@@ -22,7 +22,11 @@ public sealed record DelimiterChoice(string Value, string Label);
 public sealed partial class SettingsViewModel : ViewModelBase
 {
     private readonly MainViewModel _main;
-    public SettingsViewModel(MainViewModel main) => _main = main;
+    public SettingsViewModel(MainViewModel main)
+    {
+        _main = main;
+        PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Busy)) OnPropertyChanged(nameof(CanSave)); };
+    }
 
     public List<FormatChoice> Formats { get; } = ExportEngines.FormatTypes.Values.Select(f => new FormatChoice(f.Key, f.Label)).ToList();
     public List<AvailableField> AvailableFields { get; } = ExportEngines.CustomFields.Select(kv => new AvailableField(kv.Key, kv.Value)).ToList();
@@ -197,14 +201,36 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     private async Task Save()
     {
+        if (CheckingKey) return;
+        _keyVerified = false;
         if (_main.State.Settings.Secrets.WarnedBadKey && ((ApiKeyChangeMode && NewApiKey.Length > 0) || (MailgunKeyChangeMode && NewMailgunKey.Length > 0)))
         {
             var ok = await Dialogs.ConfirmAsync("The keys already stored in this database were encrypted with a different .secret_key file (probably the web server's). Saving a new key here encrypts it with this computer's key file, and the web version will not be able to read it unless it gets a copy of this file.\n\nIf you share this database with the web version, click Cancel and use \"Use key file…\" to copy the server's .secret_key first.", "Key file mismatch", "Save anyway");
             if (!ok) return;
             _main.State.Settings.Secrets.ClearWarning();
         }
-        await SaveCore();
+        // a new Anthropic key is tested before it is stored
+        if (ApiKeyChangeMode && NewApiKey.Trim().Length > 0)
+        {
+            NewApiKey = NewApiKey.Trim();
+            Error = null; CheckingKey = true;
+            (Core.Ai.ClaudeService.KeyCheck Result, string Message) check;
+            try { check = await Core.Ai.ClaudeService.CheckKeyAsync(NewApiKey); }
+            finally { CheckingKey = false; }
+            if (check.Result == Core.Ai.ClaudeService.KeyCheck.Rejected) { Error = check.Message + " Nothing was saved."; return; }
+            if (check.Result == Core.Ai.ClaudeService.KeyCheck.Unknown
+                && !await Dialogs.ConfirmAsync(check.Message + "\n\nSave the key anyway?", "Anthropic API key", "Save anyway")) return;
+            _keyVerified = check.Result == Core.Ai.ClaudeService.KeyCheck.Valid;
+        }
+        try { await SaveCore(); }
+        finally { _keyVerified = false; }
     }
+
+    [ObservableProperty] private bool _checkingKey;
+    private bool _keyVerified;
+    public bool CanSave => !Busy && !CheckingKey;
+    public string SaveLabel => CheckingKey ? "Checking the API key…" : "Save Settings";
+    partial void OnCheckingKeyChanged(bool value) { OnPropertyChanged(nameof(SaveLabel)); OnPropertyChanged(nameof(CanSave)); }
 
     [RelayCommand]
     private async Task UseKeyFile()
@@ -236,7 +262,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
         };
         _main.State.Settings.Save(u);
         Load();
-        OnUi(() => Flash("Settings saved successfully.", 4000));
+        var verified = _keyVerified; _keyVerified = false;
+        OnUi(() => Flash(verified ? "Settings saved. The API key was checked with Anthropic and works." : "Settings saved successfully.", 4000));
     });
 
     [RelayCommand] private void StartChange() { ApiKeyChangeMode = true; ShowNewKey = false; NewApiKey = ""; }
