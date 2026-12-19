@@ -313,7 +313,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
 
     private void RefreshRuleCategories(bool selectFirst)
     {
-        var used = Positions.Where(p => p.Type == "music" && p.CategoryId is not null).Select(p => p.CategoryId!).Distinct().ToList();
+        var used = Positions.Where(p => p.IsCategoryType && p.CategoryId is not null).Select(p => p.CategoryId!).Distinct().ToList();
         var keep = RuleCategory?.Category.Id;
         RuleCategories.Clear();
         foreach (var id in used) { var cat = CategoryById(id); if (cat is not null) RuleCategories.Add(new RuleCategoryChoice(cat, _pendingRules.ContainsKey(id) && _pendingRules[id].Count > 0)); }

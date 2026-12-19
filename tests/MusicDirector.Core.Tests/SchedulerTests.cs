@@ -12,6 +12,24 @@ public class SchedulerTests
     private static readonly DateOnly Day = TestEnv.Day;
 
     [Fact]
+    public void A_non_music_category_follows_the_rules_its_clock_sets_for_it_and_is_left_alone_without_them()
+    {
+        using var env = new TestEnv();
+        var liners = env.Cat("LIN", 0, 60, type: "non_music");
+        env.Song(liners, env.Artist("Voice"), "only liner");
+        int FilledOf(ScheduleLog log) { using var cn = env.Db.Open(); return Db.Query<ScheduleEntry>(cn, "SELECT * FROM schedule_entries WHERE log_id = @l", new { l = log.Id }).Count(e => e.ClockPositionType == "liner" && e.SongId is not null); }
+
+        var free = env.Gen(env.Clock(new[] { ("liner", (Category?)liners, 0) }, name: "free"), Day).Log!;
+        Assert.Equal(24, FilledOf(free));
+
+        var rule = new JsonObject { ["id"] = "title_sep", ["type"] = "title_sep", ["label"] = "Title Separation", ["enabled"] = true, ["is_hard"] = true, ["minutes"] = 180 };
+        var rules = new JsonObject { [liners.Id] = new JsonArray(rule) };
+        var ruled = env.Gen(env.Clock(new[] { ("liner", (Category?)liners, 0) }, name: "ruled", categoryRules: rules), Day.AddDays(1)).Log!;
+        var n = FilledOf(ruled);
+        Assert.InRange(n, 7, 9);   // one play every three hours
+    }
+
+    [Fact]
     public void Order0_category_enforces_daypart()
     {
         using var env = new TestEnv();

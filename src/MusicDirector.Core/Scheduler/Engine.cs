@@ -214,6 +214,8 @@ public static class Engine
         public Dictionary<int, HashSet<(string, int)>> SameHourByDate { get; }
         public Dictionary<string, DateTime> StationLast { get; }
         public History Hist { get; set; }
+        /// <summary>Plays of non-music audio (liners, news, promos), kept apart from the music history: only the category's own clock rules use it.</summary>
+        public History NmHist { get; set; }
         /// <summary>Artist cards' "protected with" links, two-way (see History.ArtistLinkMap).</summary>
         public Dictionary<string, HashSet<string>> ArtistLinks { get; } = new();
         public List<ScheduleEntry> LogEntries { get; } = new();
@@ -241,6 +243,7 @@ public static class Engine
             StationLast = StationLastPlays(c, station.StationId);
             foreach (var kv in LoadArtistLinks(c, station.GroupId)) ArtistLinks[kv.Key] = kv.Value;
             Hist = new History(StationLast, ArtistLinks);
+            NmHist = new History(StationLast, ArtistLinks);
 
             var adjIds = Db.Rows(c, "SELECT id FROM schedule_logs WHERE station_id = @s AND schedule_date IN (@a, @b)",
                 new { s = station.StationId, a = Db.FormatDate(scheduleDate.AddDays(-1)), b = Db.FormatDate(scheduleDate.AddDays(1)) }).Select(r => r[0]!.ToString()!).ToList();
@@ -251,7 +254,9 @@ public static class Engine
                 : new List<ScheduleEntry>();
             var placed = LogEntries.Concat(adjEntries)
                 .Where(e => e.SongId is not null && e.ScheduledTime is not null && e.Id != excludeEntryId && IsMusicEntry(e, Cats)).ToList();
-            var missing = placed.Select(e => e.SongId!).Where(id => !SongById.ContainsKey(id)).Distinct().ToList();
+            var placedNm = LogEntries.Concat(adjEntries)
+                .Where(e => e.SongId is not null && e.ScheduledTime is not null && e.Id != excludeEntryId && !IsMusicEntry(e, Cats)).ToList();
+            var missing = placed.Concat(placedNm).Select(e => e.SongId!).Where(id => !SongById.ContainsKey(id)).Distinct().ToList();
             var extra = new Dictionary<string, Song>();
             if (missing.Count > 0)
             {
@@ -265,6 +270,11 @@ public static class Engine
             {
                 var song = SongById.GetValueOrDefault(e.SongId!) ?? extra.GetValueOrDefault(e.SongId!);
                 if (song is not null) Hist.Add(e.ScheduledTime!.Value, e.Position, song, e.CategoryId);
+            }
+            foreach (var e in placedNm)
+            {
+                var song = SongById.GetValueOrDefault(e.SongId!) ?? extra.GetValueOrDefault(e.SongId!);
+                if (song is not null) NmHist.Add(e.ScheduledTime!.Value, e.Position, song, e.CategoryId);
             }
 
             var cpIds = LogEntries.Where(e => e.ClockPositionId is not null).Select(e => e.ClockPositionId!).Distinct().ToList();
@@ -295,6 +305,13 @@ public static class Engine
             var cp = e.ClockPositionId is not null ? CpById.GetValueOrDefault(e.ClockPositionId) : null;
             var clock = cp is not null ? Clock(cp.ClockId) : null;
             return (cp, clock ?? Clock(DefaultClockId));
+        }
+
+        /// <summary>The rules a clock sets for one non-music category (its own Rules tab entry), or null when it sets none: station and clock-wide rules describe the music flow and do not apply to liners, news and promos.</summary>
+        public List<Rule>? NonMusicRulesFor(Clock? clock, string catId)
+        {
+            if (clock?.CategoryRules is { } cr && cr[catId] is JsonArray { Count: > 0 } arr) return Rule.ListFromJson(arr);   // exactly what the user set: no hidden separation defaults, which would blank slots of a small category
+            return null;
         }
 
         public List<Rule> RulesFor(Clock? clock, string catId)
@@ -514,6 +531,7 @@ public static class Engine
         var nmLastAt = new Dictionary<string, DateTime>();
         var targets = new List<Target>();
         var rows = new List<(Slot Slot, Target? Target, Song? NonMusic)>();
+        var nmViolations = new Dictionary<Slot, List<Violation>>();
         foreach (var slot in newSlots)
         {
             var pos = slot.Position;
@@ -535,7 +553,18 @@ public static class Engine
                     if (!seen.Add(cid) || cc is null || !cc.IsActive) continue;
                     if (ctx.NonMusicByCat.TryGetValue(cid, out var l)) cands.AddRange(l);
                 }
-                if (cands.Count > 0)
+                var nmRules = ctx.NonMusicRulesFor(slot.Clock, pos.CategoryId);
+                if (cands.Count > 0 && nmRules is not null)
+                {
+                    // this clock sets rules for the category: the same selection the music slots use, against the non-music history
+                    var pool = cands.Where(x => !RuleChecks.AtDailyLimit(x, ctx.NmHist, slot.Time)).ToList();
+                    var lastSame = nmLastByCat.GetValueOrDefault(pos.CategoryId);
+                    if (pool.Any(x => x.Id != lastSame)) pool = pool.Where(x => x.Id != lastSame).ToList();   // never the same one twice running when there is a choice
+                    var (sel, viols) = SelectCandidate(pool, slot.Time, ctx.NmHist, nmRules, null, slot.Seq);
+                    if (sel is not null) { pick = sel; nmViolations[slot] = viols; ctx.NmHist.Add(slot.Time, slot.Seq, sel, pos.CategoryId); nmLastByCat[pos.CategoryId] = sel.Id; nmLastAt[sel.Id] = slot.Time; }
+                    else nmViolations[slot] = new List<Violation> { Violation.Unscheduled(UnscheduledReason(pool, slot.Time, ctx.NmHist, nmRules, null, slot.Seq, cands.Count - pool.Count)) };
+                }
+                else if (cands.Count > 0)
                 {
                     var scored = cands.OrderByDescending(s => NonMusicRotationScore(s, slot.Time, nmLastAt, ctx.StationLast)).ToList();
                     var lastSame = nmLastByCat.GetValueOrDefault(pos.CategoryId);
@@ -622,6 +651,7 @@ public static class Engine
                     if (tg.Song is not null) { entry.SongId = tg.Song.Id; entry.RotationScore = tg.Score; affected.Add(tg.Song.Id); }
                 }
                 else if (nmSong is not null) { entry.SongId = nmSong.Id; affected.Add(nmSong.Id); }
+                if (tg is null && nmViolations.TryGetValue(slot, out var nv)) entry.RuleViolations = Violation.ToJsonArray(nv);
                 Db.Insert(c, entry, tx);
                 newCount++;
             }
