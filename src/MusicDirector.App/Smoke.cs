@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
@@ -149,6 +150,26 @@ public static class Smoke
                                       && shown.EventId == "SMOKE BREAK" && shown.SpotBreakChoice?.EventId == "SMOKE BREAK" && shown.BreakDurationText == "1:30" && shown.StartsAtText == "40:00";
                         report.AppendLine($"    spot break: {(okBreak ? "ok" : "FAILED")} choiceFound={choice is not null} beforeSave={beforeSave} stored={stored.EventId} storedDur={stored.BreakDurationMs} storedStart={stored.OffsetSeconds} sync={storedSync.PositionType} shownAfter={shown.EventId} shownChoice={shown.SpotBreakChoice?.EventId} shownDur={shown.BreakDurationText} shownStart={shown.StartsAtText} saveError={cvm.SaveError}");
                         if (!okBreak) failures++;
+                        // Ctrl+C / Ctrl+V on a clock line, through the window's key handling (not only the commands)
+                        {
+                            var clocksView = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<MusicDirector.App.Views.ClocksView>().FirstOrDefault();
+                            var countBefore = cvm.Positions.Count; var logMark = sink.Lines.Count;
+                            // the key press starts from a button OUTSIDE the clock page (the keyboard focus is elsewhere), as after a click on a line's background
+                            var elsewhere = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<Button>().FirstOrDefault(b => clocksView is null || !Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(clocksView).Contains(b));
+                            Control? keySource = (Control?)elsewhere ?? clocksView;
+                            KeyEventArgs Key2(Key k) => new() { RoutedEvent = InputElement.KeyDownEvent, Key = k, KeyModifiers = KeyModifiers.Control, Source = keySource };
+                            keySource?.RaiseEvent(Key2(Key.V));   // nothing copied yet: nothing happens
+                            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                            var nothingYet = cvm.Positions.Count == countBefore;
+                            cvm.CopyPosition(cvm.Positions[0]);
+                            keySource?.RaiseEvent(Key2(Key.V));
+                            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                            // a synthetic key press makes Avalonia log one 'PlatformImpl is null' line for the window; a real key press does not
+                            lock (sink.Lines) for (int li = sink.Lines.Count - 1; li >= logMark; li--) if (sink.Lines[li].Contains("PlatformImpl is null, couldn't handle input")) sink.Lines.RemoveAt(li);
+                            var okPaste = clocksView is not null && nothingYet && cvm.Positions.Count == countBefore + 1 && elsewhere is not null;
+                            report.AppendLine($"    clock paste (Ctrl+V via the window): {(okPaste ? "ok" : "FAILED")} (view={(clocksView is not null)}, {countBefore} -> {cvm.Positions.Count})");
+                            if (!okPaste) failures++;
+                        }
                         Save(window, Path.Combine(outDir, "clocks-break.png"));
                         state.Clocks.DeleteClock(t, cvm.Selected.Id);
                         state.Library.DeleteEvent(t, ev.Id);
@@ -414,7 +435,7 @@ public static class Smoke
                 }
                 if (vm.Current is LibraryViewModel) AudioPlayer.Instance.Stop();
                 var err = (vm.Current as ViewModelBase)?.Error;
-                var newLines = sink.Lines.Skip(before).ToList();
+                var newLines = sink.Lines.Skip(before).Where(l => !(name == "clocks" && l.Contains("PlatformImpl is null, couldn't handle input"))).ToList();   // logged for the synthetic Ctrl+V of the clock check only
                 report.AppendLine($"{name}: ok{(err is null ? "" : $" (page error: {err})")} bindingWarnings={newLines.Count}");
                 foreach (var l in newLines.Distinct().Take(30)) report.AppendLine("    " + l);
                 if (newLines.Count > 0 || (err is not null && !err.Contains(".secret_key"))) failures++;

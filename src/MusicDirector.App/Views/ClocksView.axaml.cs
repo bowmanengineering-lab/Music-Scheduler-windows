@@ -13,7 +13,10 @@ public partial class ClocksView : UserControl
     public ClocksView()
     {
         InitializeComponent();
-        AddHandler(KeyDownEvent, OnPositionKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);   // before a focused ComboBox/TextBox sees it
+        // keys are caught at the window while this page is showing, so Ctrl+C / Ctrl+V work wherever the keyboard focus happens to be
+        // (clicking a line's background leaves the focus in whatever had it before), and before a focused ComboBox sees them
+        AttachedToVisualTree += (_, _) => { _top?.RemoveHandler(KeyDownEvent, OnPositionKeyDown); _top = TopLevel.GetTopLevel(this); _top?.AddHandler(KeyDownEvent, OnPositionKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true); };
+        DetachedFromVisualTree += (_, _) => { _top?.RemoveHandler(KeyDownEvent, OnPositionKeyDown); _top = null; };
         AddHandler(PointerPressedEvent, OnPositionPressedForDrag, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerMovedEvent, OnPositionMovedForDrag, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerPressedEvent, OnPositionRightClick, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -28,6 +31,8 @@ public partial class ClocksView : UserControl
     }
 
     private const string DragFormat = "md-clock-position";
+    private TopLevel? _top;
+    private static WeakReference<KeyEventArgs>? _lastCtrlKey;   // one key press is acted on once, even if two views (a page rebuilt after a theme change) are listening
     private Border? _currentRow; private PositionVm? _currentVm; private Point? _lastPointer;
 
     /// <summary>The line last clicked is the "current" one: Ctrl+C copies it, Ctrl+V pastes below it.</summary>
@@ -35,6 +40,7 @@ public partial class ClocksView : UserControl
     {
         _currentRow?.Classes.Set("current", false);
         _currentRow = row; _currentVm = row?.DataContext as PositionVm;
+        if (row is not null) { row.Focusable = true; row.IsTabStop = false; }   // the line can hold the keyboard focus after a click, but Tab skips it
         row?.Classes.Set("current", true);
     }
 
@@ -66,7 +72,13 @@ public partial class ClocksView : UserControl
 
     private void OnRowPressedMarkCurrent(object? sender, PointerPressedEventArgs e)
     {
-        if (e.Source is Control c && FindPosRow(c) is { } row) SetCurrent(row);
+        if (e.Source is Control c && FindPosRow(c) is { } row)
+        {
+            SetCurrent(row);
+            // a click on the line's background takes the keyboard focus (a click on a box or button keeps its own)
+            if (c.FindAncestorOfType<Button>(true) is null && c.FindAncestorOfType<ComboBox>(true) is null && c.FindAncestorOfType<TextBox>(true) is null
+                && c.FindAncestorOfType<CheckBox>(true) is null && c.FindAncestorOfType<NumericUpDown>(true) is null) row.Focus();
+        }
     }
     private Border? _mark;
     private void ClearMark() { _mark?.Classes.Set("droptarget", false); _mark?.Classes.Set("dropbelow", false); _mark = null; }
@@ -74,12 +86,15 @@ public partial class ClocksView : UserControl
     /// <summary>Alt+Up / Alt+Down move the position that has keyboard focus (the keyboard way of dragging it).</summary>
     private void OnPositionKeyDown(object? sender, KeyEventArgs e)
     {
+        if (!IsEffectivelyVisible) return;
         // Ctrl+C / Ctrl+V on a line copy and paste the whole line; inside a text box they stay plain text copy and paste
         if (Vm is not null && e.KeyModifiers == KeyModifiers.Control && e.Key is Key.C or Key.V)
         {
+            if (_lastCtrlKey is not null && _lastCtrlKey.TryGetTarget(out var seen) && ReferenceEquals(seen, e)) return;
             var f = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
             if (f is TextBox || f?.FindAncestorOfType<TextBox>(true) is not null) return;
             if (Vm.Selected is null || !Vm.TabPositions) return;   // only while a clock's positions are on screen
+            _lastCtrlKey = new WeakReference<KeyEventArgs>(e);
             if (_currentVm is not null && !Vm.Positions.Contains(_currentVm)) { _currentRow = null; _currentVm = null; }   // that line is gone (another clock, or deleted)
             var hovered = HoveredLine();
             if (e.Key == Key.C) { var src = hovered ?? _currentVm; if (src is not null) { Vm.CopyPosition(src); e.Handled = true; } return; }
