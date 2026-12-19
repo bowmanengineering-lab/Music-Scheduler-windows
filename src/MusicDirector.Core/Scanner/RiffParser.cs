@@ -490,7 +490,16 @@ public static class RiffParser
     /// <summary>Write one CART timer. prefix is "INT" or "SEG"; preferred is the suffix to reuse
     /// first ('e' for INTe, 's' for SEGs), then the bare prefix, else the first empty slot. A slot
     /// holding another timer is never overwritten. Returns (ok, detail).</summary>
-    public static (bool Ok, string Detail) WriteCartTimer(string path, string prefix, char preferred, uint samples)
+    public const string TimerAlreadySet = "timer already set";
+
+    /// <param name="onlyIfEmpty">Refuse (Detail = TimerAlreadySet) instead of replacing a value that is already in the slot.</param>
+    public static (bool Ok, string Detail) WriteCartTimer(string path, string prefix, char preferred, uint samples, bool onlyIfEmpty = false)
+    {
+        try { return WriteCartTimerCore(path, prefix, preferred, samples, onlyIfEmpty); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (false, "the file is in use or read-only (" + e.Message + ")"); }
+    }
+
+    private static (bool Ok, string Detail) WriteCartTimerCore(string path, string prefix, char preferred, uint samples, bool onlyIfEmpty)
     {
         if (prefix.Length != 3) return (false, "bad timer prefix");
         var cart = FindCartChunk(path);
@@ -506,6 +515,16 @@ public static class RiffParser
             {
                 ReadFully(f, buf);
                 timers.Add((buf[..4], BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(4))));
+            }
+        }
+        if (onlyIfEmpty)
+        {
+            // any timer of this kind that holds a value counts, whichever slot the reader would pick ('SEGs', 'SEG ', SEG1...)
+            var other = preferred == 's' ? 'e' : 's';
+            foreach (var (usage, value) in timers)
+            {
+                var u = Encoding.Latin1.GetString(usage);
+                if (value != 0 && u.StartsWith(prefix, StringComparison.Ordinal) && u != prefix + other) return (false, TimerAlreadySet);
             }
         }
         int? idx = null;
@@ -531,6 +550,7 @@ public static class RiffParser
                 if (timers[i].Usage.All(b => b == 0 || b == (byte)' ')) { idx = i; break; }
         }
         if (idx is null) return (false, "no free CART timer slot");
+        if (onlyIfEmpty && timers[idx.Value].Value != 0) return (false, TimerAlreadySet);
         using (var f = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
         {
             f.Seek(cartOffset + CartPostTimerOffset + idx.Value * TimerSize, SeekOrigin.Begin);
@@ -546,14 +566,16 @@ public static class RiffParser
     public static (bool Ok, string Detail) WriteCartIntroMs(string path, int introMs) => WriteCartTimerMs(path, "INT", 'e', introMs);
 
     /// <summary>EOM / segue start: the SEGs timer.</summary>
-    public static (bool Ok, string Detail) WriteCartSegueMs(string path, int segueMs) => WriteCartTimerMs(path, "SEG", 's', segueMs);
+    public static (bool Ok, string Detail) WriteCartSegueMs(string path, int segueMs, bool onlyIfEmpty = false) => WriteCartTimerMs(path, "SEG", 's', segueMs, onlyIfEmpty);
 
-    public static (bool Ok, string Detail) WriteCartTimerMs(string path, string prefix, char preferred, int ms)
+    public static (bool Ok, string Detail) WriteCartTimerMs(string path, string prefix, char preferred, int ms, bool onlyIfEmpty = false)
     {
-        var sr = ReadSampleRate(path);
+        int? sr;
+        try { sr = ReadSampleRate(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (false, "the file is in use or unreadable (" + e.Message + ")"); }
         if (sr is null) return (false, "no fmt chunk / sample rate");
         var samples = Math.Round(ms / 1000.0 * sr.Value);
         if (!(samples > 0 && samples < 0xFFFFFFFF)) return (false, "time out of range");
-        return WriteCartTimer(path, prefix, preferred, (uint)samples);
+        return WriteCartTimer(path, prefix, preferred, (uint)samples, onlyIfEmpty);
     }
 }

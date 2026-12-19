@@ -41,6 +41,16 @@
     </Border>
     <Border Classes="card">
       <StackPanel Spacing="6">
+        <TextBlock Classes="h2" Text="EOM detection" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" MaxWidth="620" HorizontalAlignment="Left" Text="AI Tools can set each song's EOM (end of message) from the audio. The EOM is the last point where the song is louder than this level; the fade tail or silence after it is left out. A lower level (for example -30) keeps more of a quiet fade, a higher level (for example -8) ends the song sooner. Saved on this computer." />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <NumericUpDown Value="{Binding EomLevel}" Minimum="{Binding EomMin}" Maximum="{Binding EomMax}" Increment="1" FormatString="0.#" Width="130" AutomationProperties.Name="EOM level in dB" />
+          <TextBlock Text="dB (default -11)" Classes="muted" VerticalAlignment="Center" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <Border Classes="card">
+      <StackPanel Spacing="6">
         <TextBlock Classes="h2" Text="Updates" />
         <TextBlock Classes="muted" Text="{Binding CurrentVersion, StringFormat='Installed version {0}. New builds are published on streamindemon.com; Music Director also looks once when it starts.'}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding UpdateStatus}" TextWrapping="Wrap" />

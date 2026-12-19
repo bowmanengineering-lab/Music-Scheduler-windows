@@ -24,6 +24,8 @@ public sealed class AppState : IDisposable
         public string? FilenamePattern { get; set; }
         public string? Theme { get; set; }   // "system" (default), "light", "dark"
         public int LibraryPageSize { get; set; } = 50;
+        /// <summary>AI analysis, Detect EOM: the end of message is the last point louder than this level (dBFS).</summary>
+        public double EomThresholdDb { get; set; } = MusicDirector.Core.Scanner.EomDetector.DefaultLevelDb;
         // Licensing: the id this install registered under, and the last answer from the server
         public string? InstallId { get; set; }
         public string? InstallMachineId { get; set; }   // the machine the id was made on

@@ -126,3 +126,11 @@ A file whose path is already a song is not imported twice. Its row shows an IN L
 already in the library from these files" button refreshes those songs' title, artist, album and year from what the file
 itself says (ID3 or CART/SCOT data, or what was typed on the row). Names guessed from the file name are never used.
 Category, markers, rotation settings and history are kept.
+
+## EOM detection and CART timers
+
+AI Tools can set each song's EOM (end of message) from the audio: the last point louder than a level you set in
+Settings (default -11 dB). Only songs without an EOM are touched; an EOM already in the library or in the file's CART
+chunk is never replaced. Detected intros and EOMs are written into the WAV's CART chunk as well as the library, with no
+prompt (an MP3 or a WAV without a CART chunk keeps the value in the library and the result message says so). Saving a
+song in the editor also writes any intro or EOM you changed into the chunk.

@@ -64,6 +64,7 @@ public static class Smoke
 
     public static async Task RunAsync(Window window, string dbPath, string outDir)
     {
+        ViewModels.SongEditViewModel.CartWritesEnabled = false;   // the smoke run edits songs whose files are real audio: it must never write into them
         var sink = new Sink();
         Logger.Sink = sink;
         Directory.CreateDirectory(outDir);
@@ -242,6 +243,13 @@ public static class Smoke
                     var lightOk = l4?.Log?.Log.Id == openId && l4.Entries.Any(e => e.HasSong && e.TitleColor == (Environment.GetEnvironmentVariable("MD_SMOKE_THEME") == "dark" ? "#ECE7DB" : "#1A1A18"));
                     report.AppendLine($"    live theme flip with a log open: dark={(darkOk ? "ok" : "FAILED")} back to light={(lightOk ? "ok" : "FAILED")}");
                     if (!darkOk || !lightOk) failures++;
+                }
+                if (vm.Current is CategoriesViewModel catvm)
+                {
+                    catvm.NewMusicCommand.Execute(null);
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background); await Task.Delay(300);
+                    Save(window, Path.Combine(outDir, "categories-form.png"));
+                    catvm.CancelCommand.Execute(null);
                 }
                 if (vm.Current is ArtistsViewModel avm)
                 {
@@ -498,7 +506,7 @@ public static class Smoke
                         var vmC = sw.DataContext as SongEditViewModel;
                         var boxNow = sw.FindControl<WaveformEditor>("WaveEdit")?.FindControl<TextBox>("IntroBox")?.Text ?? "";
                         okTyped = savedB == typedMs && savedC == introC0 && vmC is { NavLabel: "3 of 3" } && vmC.IntroMsValue == introC0 && (introC0 is null ? boxNow == "" : boxNow.Length > 0);
-                        report.AppendLine($"      typed-intro detail: typedMs={typedMs} savedB={savedB} (was {introB0}) savedC={savedC} (was {introC0}) vmC.label={vmC?.NavLabel} vmC.intro={vmC?.IntroMsValue} boxNow='{boxNow}' errB={vmB.Error}");
+                        report.AppendLine($"      typed-intro detail: typedMs={typedMs} savedB={savedB} (was {introB0}) savedC={savedC} (was {introC0}) vmC.label={vmC?.NavLabel} vmC.intro={vmC?.IntroMsValue} boxNow='{boxNow}' errB={vmB.Error} saving={vmB.Saving} unsaved={vmB.HasUnsavedChanges} sameVm={ReferenceEquals(sw.DataContext, vmB)} path={vmB.ResolvedPath ?? "-"}");
                         // restore song 2's intro
                         var restore = state.Library.GetSong(t, navIds[1]); if (restore is not null) { var orig = state.Library.GetSong(t, navIds[1])!; restore.IntroDurationMs = introB0; try { state.Library.UpdateSong(t, restore, orig); } catch { } }
                     }

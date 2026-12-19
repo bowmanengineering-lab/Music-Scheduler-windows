@@ -54,13 +54,18 @@
           </StackPanel>
           <CheckBox Content="Fix song titles &amp; artist names" IsChecked="{Binding OptTitles}" />
           <StackPanel Orientation="Horizontal" Spacing="12">
-            <CheckBox Content="Detect intro times" IsChecked="{Binding OptIntros}" />
+            <CheckBox Content="Detect intro times (saved to the library and the CART chunk)" IsChecked="{Binding OptIntros}" />
             <Button Classes="xs" Content="Review intros and write CART timers…" Command="{Binding OpenIntroReviewCommand}" VerticalAlignment="Center" ToolTip.Tip="The intro detector page: check each detected intro, then save it to the library and, for WAV files, the file's CART chunk" />
           </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="12" Margin="24,0,0,0" IsVisible="{Binding OptIntros}">
             <RadioButton Content="tiny" IsChecked="{Binding IntroTiny}" GroupName="intro" />
             <RadioButton Content="base" IsChecked="{Binding IntroBase}" GroupName="intro" />
             <RadioButton Content="small" IsChecked="{Binding IntroSmall}" GroupName="intro" />
+          </StackPanel>
+          <CheckBox Content="Detect EOM (end of message) from the audio level" IsChecked="{Binding OptEom}" />
+          <StackPanel Margin="24,0,0,0" Spacing="4" IsVisible="{Binding OptEom}">
+            <TextBlock Classes="muted" Text="Songs that already have an EOM are never changed." />
+            <TextBlock Classes="muted" Text="{Binding EomLevelText}" TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left" />
           </StackPanel>
         </StackPanel>
         <!-- hints -->
@@ -123,9 +128,10 @@
     <Border Classes="card" IsVisible="{Binding IsLoading}" MaxWidth="700" HorizontalAlignment="Left">
       <StackPanel Spacing="8">
         <TextBlock Text="{Binding LoadingMessage}" FontWeight="SemiBold" />
-        <ProgressBar Value="{Binding LoadPct}" Maximum="100" Height="8" IsVisible="{Binding !IntrosOnly}" />
-        <DockPanel IsVisible="{Binding !IntrosOnly}"><TextBlock DockPanel.Dock="Right" Text="{Binding LoadPct, StringFormat='{}{0:0}%'}" Classes="muted" /><TextBlock Text="{Binding LoadText}" Classes="muted" /></DockPanel>
+        <ProgressBar Value="{Binding LoadPct}" Maximum="100" Height="8" IsVisible="{Binding !BackgroundOnly}" />
+        <DockPanel IsVisible="{Binding !BackgroundOnly}"><TextBlock DockPanel.Dock="Right" Text="{Binding LoadPct, StringFormat='{}{0:0}%'}" Classes="muted" /><TextBlock Text="{Binding LoadText}" Classes="muted" /></DockPanel>
         <StackPanel IsVisible="{Binding ShowIntroBar}" Spacing="4"><ProgressBar Value="{Binding IntroPct}" Maximum="100" Height="6" /><TextBlock Text="{Binding IntroBarText}" Classes="muted" /></StackPanel>
+        <StackPanel IsVisible="{Binding ShowEomBar}" Spacing="4"><ProgressBar Value="{Binding EomPct}" Maximum="100" Height="6" /><TextBlock Text="{Binding EomBarText}" Classes="muted" /></StackPanel>
         <Button Content="Cancel" Command="{Binding CancelLoadingCommand}" HorizontalAlignment="Left" />
       </StackPanel>
     </Border>
@@ -143,6 +149,12 @@
         <DockPanel>
           <Button DockPanel.Dock="Right" Classes="xs" Content="Cancel" Command="{Binding CancelIntrosCommand}" IsVisible="{Binding IntroRunning}" />
           <StackPanel Orientation="Horizontal" Spacing="10"><ProgressBar Value="{Binding IntroPct}" Maximum="100" Width="200" Height="6" VerticalAlignment="Center" /><TextBlock Text="{Binding IntroBarText}" Classes="muted" VerticalAlignment="Center" /></StackPanel>
+        </DockPanel>
+      </Border>
+      <Border Classes="card" Padding="10,6" IsVisible="{Binding ShowEomBar}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Classes="xs" Content="Cancel" Command="{Binding CancelEomCommand}" IsVisible="{Binding EomRunning}" />
+          <StackPanel Orientation="Horizontal" Spacing="10"><ProgressBar Value="{Binding EomPct}" Maximum="100" Width="200" Height="6" VerticalAlignment="Center" /><TextBlock Text="{Binding EomBarText}" Classes="muted" VerticalAlignment="Center" /></StackPanel>
         </DockPanel>
       </Border>
       <StackPanel Orientation="Horizontal" IsVisible="{Binding OptCategory}">

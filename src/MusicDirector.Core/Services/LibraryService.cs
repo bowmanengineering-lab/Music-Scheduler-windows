@@ -292,6 +292,7 @@ public sealed class LibraryService
         if (song.Bpm == original.Bpm) { song.Bpm = cur.Bpm; song.Tempo = song.Tempo == original.Tempo ? cur.Tempo : song.Tempo; }
         if (song.Key == (original.Key ?? "")) song.Key = cur.Key;
         if (song.IntroDurationMs == original.IntroDurationMs) song.IntroDurationMs = cur.IntroDurationMs;
+        if (song.SeguePointMs == original.SeguePointMs) song.SeguePointMs = cur.SeguePointMs;
         if (song.CategoryId == original.CategoryId) song.CategoryId = cur.CategoryId;
         song.PlayCountTotal = cur.PlayCountTotal;
         song.LastScheduledAt = cur.LastScheduledAt;

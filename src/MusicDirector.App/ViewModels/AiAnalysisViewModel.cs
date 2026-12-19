@@ -71,6 +71,10 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     private CancellationTokenSource? _cts;
     private BpmJob? _bpmJob;
     private IntroJob? _introJob;
+    private EomJob? _eomJob;
+    private int _runGen;                    // changes with every Analyze: a late result from an older run is ignored
+    private int _bgPending;                    // background jobs (intros, EOM) started and not yet finished or applied
+    private string? _introSummary, _eomSummary, _bgFailure;
 
     public AiAnalysisViewModel(MainViewModel main, Scope? scope) { _main = main; _scope = scope; }
 
@@ -89,6 +93,10 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     [ObservableProperty] private bool _optBpm;
     [ObservableProperty] private bool _optTitles;
     [ObservableProperty] private bool _optIntros;
+    [ObservableProperty] private bool _optEom;
+    [ObservableProperty] private string _eomStatus = "";
+    [ObservableProperty] private int _eomDone;
+    [ObservableProperty] private int _eomTotal;
     [ObservableProperty] private bool _bpmAbyssmedia;
     [ObservableProperty] private bool _abyssmediaConfigured;
     [ObservableProperty] private bool _anthropicConfigured;
@@ -144,7 +152,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     public bool IntroBase { get => IntroModel == "base"; set { if (value) IntroModel = "base"; } }
     public bool IntroSmall { get => IntroModel == "small"; set { if (value) IntroModel = "small"; } }
     public bool IsSetup => Phase == "setup"; public bool IsLoading => Phase == "loading"; public bool IsReview => Phase == "review"; public bool IsDone => Phase == "done";
-    public bool AnyOption => OptCategory || OptKey || OptBpm || OptTitles || OptIntros;
+    public bool AnyOption => OptCategory || OptKey || OptBpm || OptTitles || OptIntros || OptEom;
     public bool ScopeEmpty => ScopeSongs.Count == 0;
     public bool ShowPaidNotice => !ScopeEmpty && (OptCategory || OptTitles);
     public string PaidNotice => $"Will send {ScopeSongs.Count} songs ({ScopeLabel}) to the AI service — paid API calls. You will be asked to confirm.";
@@ -157,16 +165,22 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     public string SetHintLabel => $"Set hint ({HintRows.Count(h => h.Ticked)})";
     public bool CanSetHint => HintTarget?.Id is not null && HintRows.Any(h => h.Ticked);
     public double LoadPct => LoadTotal == 0 ? 0 : LoadDone * 100.0 / LoadTotal;
-    public string LoadText => $"{LoadDone} / {LoadTotal} songs";
-    public bool IntrosOnly => OptIntros && !OptCategory && !OptKey && !OptBpm && !OptTitles;
+    public string LoadText => $"AI analysis: {LoadDone} of {LoadTotal} songs";
+    /// <summary>Only intro and/or EOM detection is ticked: nothing to review, the page waits for the jobs and returns to the Songs list.</summary>
+    public bool BackgroundOnly => (OptIntros || OptEom) && !OptCategory && !OptKey && !OptBpm && !OptTitles;
+    public string EomLevelText => $"Marks the last point louder than {Core.Scanner.EomDetector.ClampLevel(_main.State.Preferences.EomThresholdDb):0.#} dB and saves it to the library and to the file's CART chunk, only for songs that have no EOM yet. Change the level in Settings.";
+    public bool ShowEomBar => EomTotal > 0 && EomStatus.Length > 0;
+    public bool EomRunning => EomStatus == "running";
+    public string EomBarText => $"EOM detection: {EomDone} of {EomTotal} songs · {EomPct:0}%" + EomStatus switch { "running" => " — reading the end of each song", "done" => " ✓ complete", "cancelled" => " cancelled", "failed" => " ✗ failed", _ => "" };
+    public double EomPct => EomTotal == 0 ? 0 : EomDone * 100.0 / EomTotal;
     public string StatsText => $"{Rows.Count} analyzed" + (OptCategory ? $"   ● {Rows.Count(r => r.Confidence == "high")} high  ● {Rows.Count(r => r.Confidence == "medium")} medium  ● {Rows.Count(r => r.Confidence == "low")} low" : "") + $"   |  {ApplyCount} selected to apply";
     public bool ShowBpmBar => BpmTotal > 0 && BpmStatus.Length > 0;
     public bool BpmRunning => BpmStatus == "running";
-    public string BpmBarText => $"BPM: {BpmDone}/{BpmTotal}" + BpmStatus switch { "running" => " — detecting…", "done" => " ✓ complete", "cancelled" => " cancelled", "failed" => " ✗ failed", _ => "" };
+    public string BpmBarText => $"BPM detection: {BpmDone} of {BpmTotal} songs · {BpmPct:0}%" + BpmStatus switch { "running" => " — detecting…", "done" => " ✓ complete", "cancelled" => " cancelled", "failed" => " ✗ failed", _ => "" };
     public double BpmPct => BpmTotal == 0 ? 0 : BpmDone * 100.0 / BpmTotal;
     public bool ShowIntroBar => IntroTotal > 0 && IntroStatus.Length > 0;
     public bool IntroRunning => IntroStatus == "running";
-    public string IntroBarText => $"Intros: {IntroDone}/{IntroTotal}" + IntroStatus switch { "running" => " — detecting…", "done" => " ✓ complete", "cancelled" => " cancelled", "failed" => " ✗ failed", _ => "" };
+    public string IntroBarText => $"Intro detection: {IntroDone} of {IntroTotal} songs · {IntroPct:0}%" + IntroStatus switch { "running" => " — listening to the audio, this takes a while", "done" => " ✓ complete", "cancelled" => " cancelled", "failed" => " ✗ failed", _ => "" };
     public double IntroPct => IntroTotal == 0 ? 0 : IntroDone * 100.0 / IntroTotal;
     public string TabAll => $"All ({Rows.Count})"; public string TabHigh => $"High ({Rows.Count(r => r.Confidence == "high")})"; public string TabMedium => $"Medium ({Rows.Count(r => r.Confidence == "medium")})";
     public string TabLow => $"Low ({Rows.Count(r => r.Confidence == "low")})"; public string TabNone => $"No Match ({Rows.Count(r => r.NoMatch)})";
@@ -187,6 +201,10 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     partial void OnOptBpmChanged(bool value) => RefreshScope();
     partial void OnOptTitlesChanged(bool value) => RefreshScope();
     partial void OnOptIntrosChanged(bool value) => RefreshScope();
+    partial void OnOptEomChanged(bool value) { RefreshScope(); OnPropertyChanged(nameof(EomLevelText)); }
+    partial void OnEomStatusChanged(string value) { OnPropertyChanged(nameof(ShowEomBar)); OnPropertyChanged(nameof(EomRunning)); OnPropertyChanged(nameof(EomBarText)); }
+    partial void OnEomDoneChanged(int value) { OnPropertyChanged(nameof(EomBarText)); OnPropertyChanged(nameof(EomPct)); }
+    partial void OnEomTotalChanged(int value) { OnPropertyChanged(nameof(ShowEomBar)); OnPropertyChanged(nameof(EomBarText)); OnPropertyChanged(nameof(EomPct)); }
     partial void OnBpmAbyssmediaChanged(bool value) => OnPropertyChanged(nameof(BpmBuiltIn));
     partial void OnIntroModelChanged(string value) { OnPropertyChanged(nameof(IntroTiny)); OnPropertyChanged(nameof(IntroBase)); OnPropertyChanged(nameof(IntroSmall)); }
     partial void OnPhaseChanged(string value) { foreach (var p in new[] { nameof(IsSetup), nameof(IsLoading), nameof(IsReview), nameof(IsDone) }) OnPropertyChanged(p); }
@@ -295,6 +313,8 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
         }
         Error = null; PartialError = null; ApplyError = null; Notes.Clear(); OnPropertyChanged(nameof(HasNotes));
         Rows.Clear(); Visible.Clear();
+        var gen = ++_runGen; _introJob?.Cancel(); _eomJob?.Cancel(); _introJob = null; _eomJob = null; _bgPending = 0;   // nothing from an earlier run may linger
+        EomStatus = ""; EomTotal = 0; EomDone = 0; IntroStatus = ""; IntroTotal = 0; IntroDone = 0;
         _cts = new CancellationTokenSource(); var ct = _cts.Token;
         Phase = "loading";
         int passes = (OptCategory ? 1 : 0) + (OptTitles ? 1 : 0) + (OptKey ? 1 : 0);
@@ -396,14 +416,21 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
                     }
                 }
             }
+            ct.ThrowIfCancellationRequested();   // cancelled while the AI batches were finishing: start nothing
             if (OptBpm) StartBpm(scope);
+            _introSummary = _eomSummary = _bgFailure = null;
             if (OptIntros) StartIntros(scope);
+            if (OptEom) StartEom(scope);
             OnPropertyChanged(nameof(HasNotes));
             Tab = "all"; RowsChanged();
-            Phase = IntrosOnly ? "loading" : "review";
-            if (IntrosOnly) LoadingMessage = "Detecting intros…";
+            Phase = BackgroundOnly ? "loading" : "review";
+            if (BackgroundOnly)
+            {
+                LoadingMessage = OptIntros && OptEom ? "Detecting intros and EOM…" : OptEom ? "Detecting EOM…" : "Detecting intros…";
+                if (_bgPending == 0) { Phase = "setup"; Error = string.Join(" ", Notes); }   // nothing to do (no files, or EOM already set)
+            }
         }
-        catch (OperationCanceledException) { Phase = "setup"; }
+        catch (OperationCanceledException) when (gen == _runGen) { Phase = "setup"; }
     }
 
     private void StartBpm(List<Song> scope)
@@ -435,10 +462,9 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
         var work = scope.Where(s => s.FilePath.Length > 0).Select(s => (s.Id, s.Title, s.FilePath)).ToList();
         if (work.Count == 0) { Notes.Add("Intro detection: no songs with file paths."); return; }
         if (IntroJob.Busy) { Notes.Add("Intro error: The intro detector is busy. Try again in a few minutes."); return; }
-        // Detected intros are saved to the library only; CART timers in the audio files are written
-        // from the Detect Intros page, where each result can be reviewed first.
-        var job = new IntroJob(_main.State.Intros, work, IntroModel, writeCart: false, _main.State.Settings.MusicFolder);
-        _introJob = job; _main.State.ActiveIntroJob = job;
+        // Detected intros are saved to the library and written into each WAV's CART chunk straight away, with no prompt.
+        var job = new IntroJob(_main.State.Intros, work, IntroModel, writeCart: true, _main.State.Settings.MusicFolder);
+        _introJob = job; _main.State.ActiveIntroJob = job; _bgPending++; var gen = _runGen;
         IntroTotal = job.Total; IntroDone = 0; IntroStatus = "running";
         job.Changed += () => OnUi(() =>
         {
@@ -451,17 +477,74 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
                 List<IntroJob.ItemResult> ok; lock (job.Results) ok = job.Results.Where(r => r.Status == "ok" && r.IntroMs is int).ToList();
                 _ = Task.Run(() =>
                 {
-                    try { _main.State.AiApply.ApplyIntros(_main.Tenant, ok.Select(r => new AiApplyService.IntroEntry(r.SongId, r.IntroMs!.Value)).ToList(), false, _main.State.Settings.MusicFolder); }
+                    AiApplyService.IntroApplyResult? applied = null;
+                    try { applied = _main.State.AiApply.ApplyIntros(_main.Tenant, ok.Select(r => new AiApplyService.IntroEntry(r.SongId, r.IntroMs!.Value)).ToList(), true, _main.State.Settings.MusicFolder, keepLibraryValueWhenCartFails: true); }
                     catch (Exception e) { OnUi(() => Notes.Add("Intro error: " + e.Message)); }
-                    OnUi(() => { if (IntrosOnly) _ = Finished($"✓ Applied {ok.Count} intro(s) detected"); });
+                    OnUi(() =>
+                    {
+                        if (gen != _runGen) return;   // a newer run started meanwhile
+                        var saved = applied?.Applied ?? 0;
+                        if (applied is null) _bgFailure = "intro save failed: " + string.Join(" ", Notes.Where(n => n.StartsWith("Intro error")));
+                        _introSummary = $"{saved} intro{(saved == 1 ? "" : "s")} saved" + (applied is { CartWrites: > 0 } ? $", {applied.CartWrites} written to CART" : "")
+                            + (applied is { Errors.Count: > 0 } ? $" ({applied.Errors.Count} not fully saved: {applied.Errors[0]})" : "");
+                        if (!BackgroundOnly) { Notes.Add(_introSummary + "."); OnPropertyChanged(nameof(HasNotes)); }
+                        _bgPending--; TryFinishBackground();
+                    });
                 });
             }
-            else if (IntrosOnly) { Phase = "setup"; Error = job.Error is not null ? "Intro error: " + job.Error : "Intro detection " + job.Status; }
+            else { _bgFailure = job.Error is not null ? "Intro error: " + job.Error : "Intro detection " + job.Status; _bgPending--; TryFinishBackground(); }
         });
         _ = job.Run();
     }
 
-    [RelayCommand] private void CancelLoading() { _cts?.Cancel(); _introJob?.Cancel(); Phase = "setup"; }
+    private void StartEom(List<Song> scope)
+    {
+        var folder = _main.State.Settings.MusicFolder;
+        var withFile = scope.Where(s => s.FilePath.Length > 0).ToList();
+        var work = withFile.Where(s => s.SeguePointMs <= 0).Select(s => (s.Id, AudioPaths.ResolveAudioFile(s.FilePath, folder) ?? s.FilePath))
+            .GroupBy(w => w.Item2.Replace('/', (char)92).ToLowerInvariant()).Select(g => g.First()).ToList();   // songs that share one file are done once, not in parallel
+        if (withFile.Count == 0) { Notes.Add("EOM detection: no songs with file paths."); return; }
+        if (work.Count == 0) { Notes.Add($"EOM detection: all {withFile.Count} selected songs already have an EOM, so none were changed."); return; }
+        if (work.Count < withFile.Count) Notes.Add($"EOM detection: {withFile.Count - work.Count} songs already have an EOM and are left as they are.");
+        var job = new EomJob(_main.State.Db, _main.Tenant, work, _main.State.Preferences.EomThresholdDb, folder);
+        _eomJob = job; _bgPending++;
+        EomTotal = job.Total; EomDone = 0; EomStatus = "running";
+        job.Changed += () => OnUi(() =>
+        {
+            if (job != _eomJob) return;
+            EomDone = job.Completed; EomStatus = job.Status;
+            if (job.IsRunning) return;
+            _eomJob = null;
+            if (job.Status == "done")
+            {
+                int set = job.Results.Count(r => r.Value is not null), missed = job.Results.Count - set - job.Kept - job.Refused;
+                var notes = job.CartNotes.ToList();
+                var text = $"EOM set on {set} song{(set == 1 ? "" : "s")}" + (job.CartWritten > 0 ? $", {job.CartWritten} written to CART" : "")
+                    + (job.Kept > 0 ? $"; {job.Kept} already had an EOM and were left alone" : "")
+                    + (job.Refused > 0 ? $"; {job.Refused} not saved (the EOM fell outside the song length in the library, or the save failed)" : "")
+                    + (missed > 0 ? $"; {missed} had no audio louder than {job.LevelDb:0} dB or could not be read" : "")
+                    + (notes.Count > 0 ? $"; {notes.Count} CART not written (library only), e.g. {notes[0]}" : "");
+                _eomSummary = text;
+                if (!BackgroundOnly) Notes.Add(text + ".");
+                OnPropertyChanged(nameof(HasNotes));
+            }
+            else _bgFailure = job.Error is not null ? "EOM error: " + job.Error : "EOM detection " + job.Status;
+            _bgPending--; TryFinishBackground();
+        });
+        _ = job.Run();
+    }
+
+    /// <summary>When only background jobs were ticked and all are finished: report and return to the Songs list, or say what went wrong.</summary>
+    private void TryFinishBackground()
+    {
+        if (!BackgroundOnly || Phase != "loading" || _bgPending > 0) return;
+        var parts = new[] { _introSummary, _eomSummary }.Where(x => !string.IsNullOrEmpty(x)).ToList();
+        if (parts.Count > 0) { _ = Finished("✓ " + string.Join(" · ", parts) + (_bgFailure is null ? "" : " · " + _bgFailure)); return; }
+        Phase = "setup"; Error = _bgFailure ?? string.Join(" ", Notes);
+    }
+
+    [RelayCommand] private void CancelLoading() { Phase = "setup"; _cts?.Cancel(); _introJob?.Cancel(); _eomJob?.Cancel(); _bpmJob?.Cancel(); }
+    [RelayCommand] private void CancelEom() { _eomJob?.Cancel(); EomStatus = "cancelled"; }
     [RelayCommand] private void CancelBpm() { _bpmJob?.Cancel(); BpmStatus = "cancelled"; BpmTotal = 0; }
     [RelayCommand] private void CancelIntros() { _introJob?.Cancel(); IntroStatus = "cancelled"; }
 

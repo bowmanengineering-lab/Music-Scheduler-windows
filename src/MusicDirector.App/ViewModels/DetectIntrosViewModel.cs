@@ -172,7 +172,7 @@ public sealed partial class DetectIntrosViewModel : ViewModelBase
         try
         {
             var entries = Results.Where(r => r.IsOk && r.Accepted && r.Item.IntroMs is int).Select(r => new AiApplyService.IntroEntry(r.Item.SongId, r.Item.IntroMs!.Value)).ToList();
-            var res = await Task.Run(() => _main.State.AiApply.ApplyIntros(_main.Tenant, entries, WriteCart, _main.State.Settings.MusicFolder));
+            var res = await Task.Run(() => _main.State.AiApply.ApplyIntros(_main.Tenant, entries, WriteCart, _main.State.Settings.MusicFolder, keepLibraryValueWhenCartFails: true));
             Applied = res.Applied; CartWrites = res.CartWrites; ApplyErrors = res.Errors.Count;
             if (res.Errors.Count > 0) ApplyError = string.Join("\n", res.Errors.Take(10));
             Phase = "done";

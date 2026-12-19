@@ -1,3 +1,4 @@
+using MusicDirector.Core.Ai;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -111,13 +112,27 @@ public sealed partial class SongEditViewModel : ViewModelBase
     // Waveform editor: the intro and EOM (segue point) in ms, kept in step with the text boxes
     [ObservableProperty] private int? _introMsValue;
     [ObservableProperty] private int? _eomMs;
-    [ObservableProperty] private bool _writeCartOnSave;
     [ObservableProperty] private string? _resolvedPath;
     private bool _syncingIntro;
     public bool HasAudioFile => ResolvedPath is not null;
     /// <summary>Only WAV files carry a CART chunk; an MP3's intro and EOM live in the database alone.</summary>
+    /// <summary>Write the given timers (null or 0 = leave that one) into the file's CART chunk, through the same checks as the other CART writers.</summary>
+    private List<string> WriteTimers(Song song, int? introMs, int? eomMs)
+    {
+        var problems = new List<string>();
+        using var c = _main.State.Db.Open();
+        var (path, why) = AiApplyService.CartWriteTarget(c, song, _main.State.Settings.MusicFolder);
+        if (path is null) { problems.Add(why); return problems; }
+        if (introMs is int im && im > 0) { var r = RiffParser.WriteCartIntroMs(path, im); if (!r.Ok && !r.Detail.Contains("no CART chunk")) problems.Add("intro (INT): " + r.Detail); }
+        if (eomMs is int em && em > 0) { var r = RiffParser.WriteCartSegueMs(path, em); if (!r.Ok && !r.Detail.Contains("no CART chunk")) problems.Add("EOM (SEG): " + r.Detail); }
+        return problems;
+    }
+
+    /// <summary>Off only in the smoke test, which edits songs that point at real audio files.</summary>
+    internal static bool CartWritesEnabled = true;
+
     public bool CanWriteCart => ResolvedPath is string p && Core.Scanner.AudioFormats.IsWav(p);
-    partial void OnResolvedPathChanged(string? value) { OnPropertyChanged(nameof(HasAudioFile)); OnPropertyChanged(nameof(CanWriteCart)); if (!CanWriteCart) WriteCartOnSave = false; }
+    partial void OnResolvedPathChanged(string? value) { OnPropertyChanged(nameof(HasAudioFile)); OnPropertyChanged(nameof(CanWriteCart)); }
     partial void OnIntroMsValueChanged(int? value)
     {
         if (_syncingIntro) return;
@@ -209,7 +224,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
     {
         Title, Artist?.Id, Category?.Id, Album, ReleaseYear, DurationText, IntroText, IntroMsValue, EomMs, CutId, AutomationCategory, FilePath,
         Tempo, Bpm, Energy, Mood, Gender, Key, Notes, IsActive, IsHoldback, string.Join("|", Keywords),
-        string.Join("|", Dayparts.Select(d => $"{d.Day}/{d.Hour}").OrderBy(x => x)), WriteCartOnSave,
+        string.Join("|", Dayparts.Select(d => $"{d.Day}/{d.Hour}").OrderBy(x => x)),
     });
     public bool HasUnsavedChanges => _original is not null && FormSignature() != _baseline;
 
@@ -278,14 +293,14 @@ public sealed partial class SongEditViewModel : ViewModelBase
             var t = _main.Tenant;
             if (_original is null) await Task.Run(() => _main.State.Library.CreateSong(t, song));
             else await Task.Run(() => _main.State.Library.UpdateSong(t, song, _original));
-            if (WriteCartOnSave && CanWriteCart && ResolvedPath is string path && File.Exists(path))
+            // a WAV keeps its intro and EOM in the CART chunk too: each timer that changed is written, without asking
+            bool introChanged = _original is null || introMs != _original.IntroDurationMs, eomChanged = _original is null || (EomMs ?? 0) != _original.SeguePointMs;
+            if (CartWritesEnabled && (introChanged || eomChanged) && CanWriteCart && ResolvedPath is not null)
             {
-                var problems = new List<string>();
-                var r = await Task.Run(() => (Intro: introMs is int im && im > 0 ? RiffParser.WriteCartIntroMs(path, im) : (true, "skipped"),
-                                              Eom: EomMs is int em && em > 0 ? RiffParser.WriteCartSegueMs(path, em) : (true, "skipped")));
-                if (!r.Intro.Item1) problems.Add("intro (INT): " + r.Intro.Item2);
-                if (!r.Eom.Item1) problems.Add("EOM (SEG): " + r.Eom.Item2);
-                if (problems.Count > 0) await Dialogs.AlertAsync("Saved to the library, but the CART timers were not written:\n" + string.Join("\n", problems), "CART chunk");
+                StopIfOurs();   // a file that is playing is held open by the player
+                var saved = await Task.Run(() => _main.State.Library.GetSong(t, song.Id)) ?? song;
+                var problems = await Task.Run(() => WriteTimers(saved, introChanged ? introMs : null, eomChanged ? EomMs : null));
+                if (problems.Count > 0) _main.ShowTransient("Saved to the library, but the CART timers were not written to " + Path.GetFileName(ResolvedPath) + ": " + string.Join("; ", problems), 12000);
             }
             _baseline = FormSignature();
             return true;

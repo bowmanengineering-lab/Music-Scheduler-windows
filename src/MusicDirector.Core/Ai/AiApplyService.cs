@@ -198,6 +198,59 @@ public sealed class AiApplyService
 
     // ── Intro times ───────────────────────────────────────────────────────────
 
+    /// <summary>What StoreEom did. Saved = the detected EOM was stored. Kept = the song already had an EOM (in the library or in the
+    /// file's CART chunk) and nothing was replaced. Refused = the value could not be stored (Note says why).</summary>
+    public sealed record EomStoreResult(string Outcome, string? Note = null)
+    {
+        public bool Saved => Outcome == "saved";
+        public bool Kept => Outcome == "kept";
+    }
+
+    /// <summary>Save a detected EOM (segue point) for a song that has none: to the library and, for a WAV, to the SEG timer of its CART
+    /// chunk. An EOM that already exists is NEVER replaced: not the library's, not one already in the file (that one is adopted into an
+    /// empty library field instead). The library value is kept even if the file cannot be written; the Note says why.</summary>
+    public static EomStoreResult StoreEom(SqliteConnection c, Song row, int eomMs, bool writeCart, string musicFolder)
+    {
+        if (row.SeguePointMs > 0) return new("kept");
+        if (eomMs <= 0 || (row.DurationMs > 0 && eomMs > row.DurationMs)) return new("refused", "EOM is outside the song length");
+        string? path = null; string? cartNote = null;
+        if (writeCart && AudioFormats.IsWav(row.FilePath))   // an MP3 has no CART chunk: library only
+        {
+            var (target, why) = CartWriteTarget(c, row, musicFolder);
+            path = target; cartNote = target is null ? why : null;
+            if (path is not null)
+            {
+                try
+                {
+                    var parsed = RiffParser.ParseFile(path);
+                    int inFile = parsed.Cart is { } cart && parsed.Fmt is { } fmt ? (cart.SegueMs(fmt.SampleRate) ?? 0) : 0;
+                    if (inFile > 0)
+                    {
+                        // the file already carries an EOM: keep it, and show it in the library if the library has none
+                        if (row.DurationMs <= 0 || inFile <= row.DurationMs)
+                            Db.Execute(c, "UPDATE songs SET segue_point_ms = @e WHERE id = @id AND (segue_point_ms IS NULL OR segue_point_ms <= 0)", new { e = inFile, id = row.Id });
+                        return new("kept");
+                    }
+                }
+                catch { path = null; cartNote = "the file's CART chunk could not be read, so it was left alone"; }   // when in doubt, never write into the file
+            }
+        }
+        // look again right before touching anything: an EOM saved by someone else since the song was read is kept
+        if (Db.Scalar(c, "SELECT 1 FROM songs WHERE id = @id AND segue_point_ms > 0", new { id = row.Id }) is not null) return new("kept");
+        // 1. the file, only into an empty slot: a value that is already in the chunk is never replaced
+        string? fileNote = cartNote;
+        if (path is not null)
+        {
+            var (ok, detail) = RiffParser.WriteCartSegueMs(path, eomMs, onlyIfEmpty: true);
+            if (!ok && detail == RiffParser.TimerAlreadySet) return new("kept");   // the file's own EOM stays; the library is left as it is
+            fileNote = ok ? null : detail;
+        }
+        // 2. the library, only into an empty field, even if the song was edited by someone else after it was read
+        int changed = Db.Execute(c, "UPDATE songs SET segue_point_ms = @e WHERE id = @id AND (segue_point_ms IS NULL OR segue_point_ms <= 0)", new { e = eomMs, id = row.Id });
+        if (changed == 0) return new("kept");
+        return new("saved", fileNote);
+    }
+
     public sealed record IntroEntry(string SongId, int IntroMs);
     public sealed record IntroApplyResult(int Applied, int CartWrites, List<string> Errors);
 
@@ -213,7 +266,8 @@ public sealed class AiApplyService
         if (path != stored)
         {
             var baseName = AudioPaths.Basename(stored);
-            var others = Db.Rows(c, "SELECT file_path FROM songs WHERE id != @id AND file_path != ''", new { id = row.Id });
+            var pattern = "%" + baseName.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+            var others = Db.Rows(c, "SELECT file_path FROM songs WHERE id != @id AND file_path LIKE @p ESCAPE '\\'", new { id = row.Id, p = pattern });
             if (others.Any(o => string.Equals(AudioPaths.Basename(o[0]?.ToString()), baseName, StringComparison.OrdinalIgnoreCase)))
                 return (null, $"several songs use a file named {baseName}");
         }
@@ -222,7 +276,7 @@ public sealed class AiApplyService
 
     /// <summary>Write accepted intro times to the database and, when asked, to the CART chunk. With
     /// the CART write on, a song's value changes only if its file write succeeded.</summary>
-    public IntroApplyResult ApplyIntros(Tenant t, IReadOnlyList<IntroEntry> entries, bool writeCart, string musicFolder)
+    public IntroApplyResult ApplyIntros(Tenant t, IReadOnlyList<IntroEntry> entries, bool writeCart, string musicFolder, bool keepLibraryValueWhenCartFails = false)
     {
         int applied = 0, cartWrites = 0;
         var errors = new List<string>();
@@ -238,10 +292,14 @@ public sealed class AiApplyService
                 if (writeCart && AudioFormats.IsWav(row.FilePath))   // an MP3 has no CART chunk: its intro is stored in the library only
                 {
                     var (path, why) = CartWriteTarget(c, row, musicFolder);
-                    if (path is null) { errors.Add($"{label}: {why} — not applied"); continue; }
-                    var (ok, detail) = RiffParser.WriteCartIntroMs(path, e.IntroMs);
-                    if (!ok) { errors.Add($"{label}: CART not written ({detail}) — not applied"); continue; }
-                    cartWrites++;
+                    var tail = keepLibraryValueWhenCartFails ? " — saved in the library only" : " — not applied";
+                    if (path is null) { errors.Add($"{label}: {why}{tail}"); if (!keepLibraryValueWhenCartFails) continue; }
+                    else
+                    {
+                        var (ok, detail) = RiffParser.WriteCartIntroMs(path, e.IntroMs);
+                        if (!ok) { errors.Add($"{label}: CART not written ({detail}){tail}"); if (!keepLibraryValueWhenCartFails) continue; }
+                        else cartWrites++;
+                    }
                 }
                 Db.Execute(c, "UPDATE songs SET intro_duration_ms = @i WHERE id = @id", new { i = e.IntroMs, id = row.Id });
                 applied++;

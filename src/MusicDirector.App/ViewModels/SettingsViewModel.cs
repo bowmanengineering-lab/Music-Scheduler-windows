@@ -85,6 +85,22 @@ public sealed partial class SettingsViewModel : ViewModelBase
     }
 
     // ── Appearance ────────────────────────────────────────────────────────────
+    /// <summary>The level (dBFS) below which audio counts as the end of a song when AI analysis detects the EOM.</summary>
+    public decimal? EomLevel
+    {
+        get => (decimal)Core.Scanner.EomDetector.ClampLevel(_main.State.Preferences.EomThresholdDb);
+        set
+        {
+            if (value is null) { OnPropertyChanged(); return; }   // a cleared box keeps the saved level and shows it again
+            var v = Core.Scanner.EomDetector.ClampLevel((double)value.Value);
+            if (v == _main.State.Preferences.EomThresholdDb) return;
+            _main.State.Preferences.EomThresholdDb = v; _main.State.SavePrefs();
+            OnPropertyChanged();
+        }
+    }
+    public decimal EomMin => (decimal)Core.Scanner.EomDetector.MinLevelDb;
+    public decimal EomMax => (decimal)Core.Scanner.EomDetector.MaxLevelDb;
+
     public sealed record ThemeChoice(string Key, string Label);
     public List<ThemeChoice> ThemeChoices { get; } = ThemeService.Choices.Select(c => new ThemeChoice(c.Key, c.Label)).ToList();
     private ThemeChoice? _theme;

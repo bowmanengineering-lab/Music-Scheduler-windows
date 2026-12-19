@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using MusicDirector.Core.Data;
 using MusicDirector.Core.Models;
 using MusicDirector.Core.Scanner;
+using MusicDirector.Core.Ai;
 
 namespace MusicDirector.Core.Services;
 
@@ -57,6 +58,90 @@ public sealed class BpmJob
                     catch { }
                 }
                 Results[item.SongId] = bpm;
+                Interlocked.Increment(ref _completed);
+                Changed?.Invoke();
+                return ValueTask.CompletedTask;
+            });
+            if (Status == "running") Status = _cts.IsCancellationRequested ? "cancelled" : "done";
+        }
+        catch (OperationCanceledException) { if (Status == "running") Status = "cancelled"; }
+        catch (Exception e) { Status = "failed"; Error = e.Message; }
+        Changed?.Invoke();
+    });
+
+    public void Cancel()
+    {
+        _cts.Cancel();
+        if (Status == "running") Status = "cancelled";
+        Changed?.Invoke();
+    }
+}
+
+/// <summary>Background EOM detection (end of message, by audio level) over many songs, 4 at a time. Each EOM is written
+/// to the library as soon as it is found; nothing is written after a cancel. Songs with no audio above the level are
+/// reported, not changed.</summary>
+public sealed class EomJob
+{
+    public int Total { get; }
+    public int Completed => _completed;
+    public string Status { get; private set; } = "running";   // running | done | cancelled | failed
+    public string? Error { get; private set; }
+    public double LevelDb { get; }
+    public ConcurrentDictionary<string, int?> Results { get; } = new();
+    /// <summary>Why a song's CART chunk was not written (its library value was still saved), one line per song.</summary>
+    public ConcurrentBag<string> CartNotes { get; } = new();
+    public int CartWritten => _cartWritten;
+    /// <summary>Songs that turned out to have an EOM already (set by someone meanwhile, or in the file): left exactly as they were.</summary>
+    public int Kept => _kept;
+    /// <summary>Songs whose detected EOM fell outside the library's song length, or that could not be saved.</summary>
+    public int Refused => _refused;
+    private int _cartWritten, _kept, _refused;
+    private readonly string _musicFolder;
+    public event Action? Changed;
+
+    private int _completed;
+    private readonly CancellationTokenSource _cts = new();
+    private readonly Db _db;
+    private readonly Tenant _tenant;
+    private readonly List<(string SongId, string Path)> _work;
+
+    public EomJob(Db db, Tenant tenant, List<(string SongId, string Path)> work, double levelDb, string musicFolder = "")
+    {
+        _db = db; _tenant = tenant; _work = work; LevelDb = EomDetector.ClampLevel(levelDb); _musicFolder = musicFolder;
+        Total = work.Count;
+    }
+
+    public bool IsRunning => Status == "running";
+
+    public Task Run() => Task.Run(async () =>
+    {
+        try
+        {
+            await Parallel.ForEachAsync(_work, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = _cts.Token }, (item, token) =>
+            {
+                int? eom = EomDetector.DetectMs(item.Path, LevelDb);
+                if (token.IsCancellationRequested) return ValueTask.CompletedTask;
+                if (eom is int e && e >= 500)
+                {
+                    try
+                    {
+                        using var c = _db.Open();
+                        var row = Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE id = @id AND group_id = @g", new { id = item.SongId, g = _tenant.GroupId });
+                        if (row is null) eom = null;
+                        else
+                        {
+                            // library first, then the file's CART chunk, with no questions asked; a file that cannot be written is only noted
+                            var res = AiApplyService.StoreEom(c, row, e, true, _musicFolder);
+                            if (res.Kept) { eom = null; Interlocked.Increment(ref _kept); }
+                            else if (!res.Saved) { eom = null; Interlocked.Increment(ref _refused); }
+                            else if (res.Note is null) { if (AudioFormats.IsWav(row.FilePath)) Interlocked.Increment(ref _cartWritten); }
+                            else CartNotes.Add($"{(row.Title.Length > 0 ? row.Title : row.Id)}: {res.Note}");
+                        }
+                    }
+                    catch { eom = null; Interlocked.Increment(ref _refused); }
+                }
+                else eom = null;
+                Results[item.SongId] = eom;
                 Interlocked.Increment(ref _completed);
                 Changed?.Invoke();
                 return ValueTask.CompletedTask;

@@ -477,8 +477,8 @@ public sealed partial class ImportViewModel : ViewModelBase
             if (work.Count == 0) throw new DomainException("No songs found matching the given filters.");
             if (IntroJob.Busy) throw new DomainException("The intro detector is busy. Try again in a few minutes.");
             var model = IntroModel.Split(' ')[0];
-            // Library only; CART timers are written from the Detect Intros page after review
-            var job = new IntroJob(_main.State.Intros, work, model, writeCart: false, _main.State.Settings.MusicFolder);
+            // saved to the library and written into each WAV's CART chunk as soon as they are found
+            var job = new IntroJob(_main.State.Intros, work, model, writeCart: true, _main.State.Settings.MusicFolder);
             _introJob = job; _main.State.ActiveIntroJob = job;
             IntroTotal = job.Total; IntroDone = 0; IntroStatus = "running";
             job.Changed += () => OnUi(() => OnIntroChanged(job));
@@ -500,8 +500,8 @@ public sealed partial class ImportViewModel : ViewModelBase
             {
                 try
                 {
-                    var res = _main.State.AiApply.ApplyIntros(_main.Tenant, ok.Select(r => new AiApplyService.IntroEntry(r.SongId, r.IntroMs!.Value)).ToList(), job.WriteCart, _main.State.Settings.MusicFolder);
-                    OnUi(() => IntroResult = $"✓ {ok.Count} intros detected, {res.Applied} saved to the library (use Detect Intros to write CART timers)" + (res.Errors.Count > 0 ? $", {res.Errors.Count} error(s)" : ""));
+                    var res = _main.State.AiApply.ApplyIntros(_main.Tenant, ok.Select(r => new AiApplyService.IntroEntry(r.SongId, r.IntroMs!.Value)).ToList(), job.WriteCart, _main.State.Settings.MusicFolder, keepLibraryValueWhenCartFails: true);
+                    OnUi(() => IntroResult = $"✓ {ok.Count} intros detected, {res.Applied} saved, {res.CartWrites} written to CART" + (res.Errors.Count > 0 ? $"; {res.Errors.Count} not fully saved ({res.Errors[0]})" : ""));
                 }
                 catch (Exception e) { OnUi(() => IntroResult = $"✓ {ok.Count} intros detected — apply failed: {e.Message}"); }
             });
