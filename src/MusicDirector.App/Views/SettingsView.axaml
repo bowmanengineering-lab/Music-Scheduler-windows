@@ -32,6 +32,20 @@
 
     <Border Classes="card">
       <StackPanel Spacing="6">
+        <TextBlock Classes="h2" Text="Updates" />
+        <TextBlock Classes="muted" Text="{Binding CurrentVersion, StringFormat='Installed version {0}. New builds are published on streamindemon.com; Music Director also looks once when it starts.'}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding UpdateStatus}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding UpdateLabel}" FontWeight="SemiBold" IsVisible="{Binding UpdateAvailable}" />
+        <ProgressBar Minimum="0" Maximum="100" Value="{Binding UpdateProgress}" IsVisible="{Binding UpdateDownloading}" Height="6" MaxWidth="560" HorizontalAlignment="Left" MinWidth="360" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="sm" Content="Check for updates" Command="{Binding CheckForUpdatesCommand}" IsEnabled="{Binding !UpdateBusy}" />
+          <Button Classes="sm primary" Content="Download and install" Command="{Binding InstallUpdateCommand}" IsVisible="{Binding UpdateAvailable}" IsEnabled="{Binding !UpdateBusy}" />
+          <Button Classes="sm" Content="Cancel" Command="{Binding CancelUpdateCommand}" IsVisible="{Binding UpdateDownloading}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <Border Classes="card">
+      <StackPanel Spacing="6">
         <TextBlock Classes="h2" Text="Database" />
         <TextBlock Classes="muted" TextWrapping="Wrap" Text="The library, clocks, rules and logs live in one SQLite file, in the same format the web version uses. The key that protects stored API keys is in a .secret_key file beside it; copy both to move a library to another computer." />
         <TextBlock Classes="mono" Text="{Binding DatabasePath}" />

@@ -310,6 +310,32 @@ public static class Smoke
         Environment.Exit(0);
     }
 
+    /// <summary>`--update-check OUTFILE`: read the manifest at MD_UPDATE_URL (required, so a test never
+    /// pulls the real installer by accident), and if it names a newer version download and verify it
+    /// into the temp folder without starting it. Exit 0 on a clean result, 3 on an error.</summary>
+    public static void UpdateCheck(string outFile)
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MD_UPDATE_URL")))
+        { File.WriteAllText(outFile, "refused: set MD_UPDATE_URL to a test manifest\n"); Environment.Exit(2); }
+        var sb = new StringBuilder();
+        var code = 0;
+        try
+        {
+            var (u, msg) = Task.Run(() => UpdateService.CheckAsync()).GetAwaiter().GetResult();
+            sb.AppendLine($"current={UpdateService.Current.ToString(3)}");
+            sb.AppendLine($"message={msg}");
+            if (u is not null)
+            {
+                sb.AppendLine($"update={u.VersionText} url={u.Url} size={u.Size} sha256={u.Sha256}");
+                var path = Task.Run(() => UpdateService.DownloadAsync(u, null)).GetAwaiter().GetResult();
+                sb.AppendLine($"downloaded={path} bytes={new FileInfo(path).Length} verified=yes");
+            }
+        }
+        catch (Exception e) { sb.AppendLine("ERROR " + e.Message); code = 3; }
+        File.WriteAllText(outFile, sb.ToString());
+        Environment.Exit(code);
+    }
+
     /// <summary>`--license-check OUTFILE [INSTALLID]`: one check-in against the licensing server
     /// (MD_LICENSE_URL to point at a local one) with a throwaway install id unless one is given.
     /// Writes the status and message; exit 0 on an answer, 3 if the server could not be reached.</summary>

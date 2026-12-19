@@ -17,6 +17,7 @@ public partial class App : Application
             var args = desktop.Args ?? Array.Empty<string>();
             if (args.Length >= 3 && args[0] == "--probe-audio") { Smoke.ProbeAudio(args[1], args[2]); return; }
             if (args.Length >= 4 && args[0] == "--find-paths") { Smoke.FindPaths(args[1], args[2], args[3]); return; }
+            if (args.Length >= 2 && args[0] == "--update-check") { Smoke.UpdateCheck(args[1]); return; }
             if (args.Length >= 2 && args[0] == "--license-check") { Smoke.LicenseCheck(args[1], args.Length >= 3 ? args[2] : null); return; }
             if (args.Length >= 3 && args[0] == "--smoke")
             {
@@ -42,6 +43,7 @@ public partial class App : Application
             var vm = new MainViewModel(state);
             desktop.MainWindow = new MainWindow { DataContext = vm };
             vm.StartLicensing();
+            _ = vm.CheckForUpdatesQuietly();
             desktop.Exit += (_, _) => state.Dispose();
         }
         base.OnFrameworkInitializationCompleted();

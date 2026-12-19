@@ -72,7 +72,79 @@ public sealed partial class SettingsViewModel : ViewModelBase
     partial void OnMailgunKeyChangeModeChanged(bool value) => OnPropertyChanged(nameof(MailgunButton));
     partial void OnMailgunKeyMaskedChanged(string value) => OnPropertyChanged(nameof(MailgunDisplay));
 
-    public override Task OnActivatedAsync() => RunAsync(Load);
+    public override Task OnActivatedAsync()
+    {
+        // the start-up check may already have found a newer build
+        if (_main.AvailableUpdate is { } u && AvailableUpdate is null) { AvailableUpdate = u; UpdateStatus = $"Version {u.VersionText} is available; you have {CurrentVersion}."; }
+        else if (AvailableUpdate is null && _main.UpdateCheckMessage is { } msg && UpdateStatus == "Not checked yet.") UpdateStatus = msg;
+        return RunAsync(Load);
+    }
+
+    // ── Updates ───────────────────────────────────────────────────────────────
+    public string CurrentVersion => UpdateService.Current.ToString(3);
+    [ObservableProperty] private string _updateStatus = "Not checked yet.";
+    [ObservableProperty] private UpdateInfo? _availableUpdate;
+    [ObservableProperty] private bool _updateBusy;
+    [ObservableProperty] private bool _updateDownloading;
+    [ObservableProperty] private double _updateProgress;
+    public bool UpdateAvailable => AvailableUpdate is not null;
+    private CancellationTokenSource? _updateCts;
+
+    /// <summary>Leaving the page mid-download would orphan it (station switch rebuilds pages).</summary>
+    public override bool CanDeactivate()
+    {
+        if (!UpdateDownloading) return true;
+        UpdateStatus = "Finish or cancel the download before leaving Settings.";
+        return false;
+    }
+
+    [RelayCommand]
+    private void CancelUpdate() => _updateCts?.Cancel();
+    public string UpdateLabel => AvailableUpdate is null ? "" : $"Music Director {AvailableUpdate.VersionText} ({AvailableUpdate.SizeText})";
+    partial void OnAvailableUpdateChanged(UpdateInfo? value) { OnPropertyChanged(nameof(UpdateAvailable)); OnPropertyChanged(nameof(UpdateLabel)); }
+
+    [RelayCommand]
+    private async Task CheckForUpdates()
+    {
+        if (UpdateBusy) return;
+        UpdateBusy = true; UpdateStatus = "Checking…";
+        try
+        {
+            var (u, msg) = await UpdateService.CheckAsync();
+            AvailableUpdate = u; _main.AvailableUpdate = u; UpdateStatus = msg;
+        }
+        finally { UpdateBusy = false; }
+    }
+
+    [RelayCommand]
+    private async Task InstallUpdate()
+    {
+        if (UpdateBusy || AvailableUpdate is not { } u) return;
+        var st = _main.State;
+        if (st.ActiveBpmJob?.IsRunning == true || st.ActiveIntroJob is { } j && (j.IsRunning || j.Results.Count > 0))
+        {
+            UpdateStatus = "A BPM or intro detection job is running or has results not yet applied. Finish it first; the installer would close Music Director and lose that work.";
+            return;
+        }
+        if (!await Dialogs.ConfirmAsync($"Download Music Director {u.VersionText} ({u.SizeText}) and start its installer?\n\nThe installer closes Music Director when you click Install; your library and settings are kept.", "Update", "Download and install")) return;
+        UpdateBusy = true; UpdateDownloading = true; UpdateProgress = 0; UpdateStatus = $"Downloading {u.VersionText}…";
+        try
+        {
+            _updateCts = new CancellationTokenSource();
+            var progress = new Progress<double>(pct => { UpdateProgress = pct; UpdateStatus = $"Downloading {u.VersionText}… {pct:0}%"; });
+            var path = await UpdateService.DownloadAsync(u, progress, _updateCts.Token);
+            // The installer closes this program itself when Install is clicked (and restarts it after),
+            // so a cancelled wizard or a refused UAC prompt leaves Music Director running.
+            UpdateService.LaunchInstaller(path);
+            UpdateStatus = "The installer has started. Click Install there; it closes Music Director and opens the new version.";
+        }
+        catch (OperationCanceledException) { UpdateStatus = "Download cancelled."; }
+        catch (Exception e)
+        {
+            UpdateStatus = "Update failed: " + e.Message;
+        }
+        finally { UpdateBusy = false; UpdateDownloading = false; _updateCts?.Dispose(); _updateCts = null; }
+    }
 
     private void Load()
     {

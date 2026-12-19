@@ -98,6 +98,27 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void DismissNotice() => Notice = null;
 
+    // ── Updates ───────────────────────────────────────────────────────────────
+    /// <summary>Set by the start-up check or by Settings; Settings shows it when opened.</summary>
+    public UpdateInfo? AvailableUpdate { get; set; }
+    public string? UpdateCheckMessage { get; private set; }
+
+    /// <summary>Add to the banner rather than replace what it already says (start-up notes matter).</summary>
+    public void AddNotice(string msg) => Notice = string.IsNullOrEmpty(Notice) ? msg : Notice + " " + msg;
+
+    /// <summary>One quiet look at start-up; a newer build becomes a notice pointing at Settings.</summary>
+    public async Task CheckForUpdatesQuietly()
+    {
+        if (State.LicensingDisabled) return;
+        var (u, msg) = await UpdateService.CheckAsync();
+        UpdateCheckMessage = msg;
+        if (Current is SettingsViewModel s && !s.UpdateBusy) { s.AvailableUpdate = u; s.UpdateStatus = msg; }
+        if (u is null) return;
+        AvailableUpdate = u;
+        if (Current is SettingsViewModel) return;   // the page shows it itself
+        AddNotice($"Music Director {u.VersionText} is available. Open Settings to download and install it.");
+    }
+
     // ── Licensing ─────────────────────────────────────────────────────────────
     // The app registers itself with the licensing server and stays locked (LicenseGate) until the
     // install is authorized there. An authorization seen within the last 30 days carries the app
@@ -166,7 +187,7 @@ public sealed partial class MainViewModel : ObservableObject
                 case LicenseStatus.Pending when r.IsNew && CachedAuthorization:
                     // the server has never seen this install id although we hold a recent authorization (its
                     // database was restored, or the row was deleted): stay usable for the grace period, say so
-                    Notice = "This installation has re-registered with the licensing server and is waiting to be authorized again.";
+                    AddNotice("This installation has re-registered with the licensing server and is waiting to be authorized again.");
                     break;
                 case LicenseStatus.Pending:
                     if (prefs.LicenseStatus != "pending") { prefs.LicenseStatus = "pending"; prefs.LicenseCheckedAt = DateTime.UtcNow; State.SavePrefs(); }
