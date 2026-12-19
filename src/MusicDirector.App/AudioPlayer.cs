@@ -36,8 +36,9 @@ public sealed partial class AudioPlayer : ObservableObject, IDisposable
     public bool HasTrack => NowPlayingId is not null;
     public bool IsPaused => HasTrack && !IsPlaying;
     public string PlayPauseGlyph => IsPlaying ? "⏸" : "▶";
+    public Controls.TransportKind PlayKind => IsPlaying ? Controls.TransportKind.Pause : Controls.TransportKind.Play;
     partial void OnNowPlayingIdChanged(string? value) { OnPropertyChanged(nameof(HasTrack)); OnPropertyChanged(nameof(IsPaused)); }
-    partial void OnIsPlayingChanged(bool value) { OnPropertyChanged(nameof(IsPaused)); OnPropertyChanged(nameof(PlayPauseGlyph)); }
+    partial void OnIsPlayingChanged(bool value) { OnPropertyChanged(nameof(IsPaused)); OnPropertyChanged(nameof(PlayPauseGlyph)); OnPropertyChanged(nameof(PlayKind)); }
 
     public string PositionText => $"{Fmt(PositionSeconds)} / {Fmt(DurationSeconds)}";
     private static string Fmt(double s) => s < 0 || double.IsNaN(s) ? "0:00" : $"{(int)s / 60}:{(int)s % 60:00}";

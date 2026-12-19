@@ -91,6 +91,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
     public bool HasKeywords => Keywords.Count > 0;
     public bool HasAudio => HasFile && !IsNew;
     public string PlayGlyph => Player.IsPlaying && Player.NowPlayingId == _songId ? "⏸" : "▶";
+    public Controls.TransportKind PlayKind => Player.IsPlaying && Player.NowPlayingId == _songId ? Controls.TransportKind.Pause : Controls.TransportKind.Play;
 
     partial void OnTitleChanged(string value) => OnPropertyChanged(nameof(Heading));
     partial void OnSavingChanged(bool value) => OnPropertyChanged(nameof(SaveLabel));
@@ -109,9 +110,17 @@ public sealed partial class SongEditViewModel : ViewModelBase
         try { IntroMsValue = ms; } finally { _syncingIntro = false; }
     }
 
+    private void OnPlayerChanged(object? s, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(AudioPlayer.IsPlaying) or nameof(AudioPlayer.NowPlayingId)) { OnPropertyChanged(nameof(PlayGlyph)); OnPropertyChanged(nameof(PlayKind)); }
+    }
+
+    /// <summary>The window closed: stop following the (singleton) player so this view model can be collected.</summary>
+    public void Detach() => Player.PropertyChanged -= OnPlayerChanged;
+
     public override Task OnActivatedAsync()
     {
-        Player.PropertyChanged += (_, _) => OnPropertyChanged(nameof(PlayGlyph));
+        Player.PropertyChanged -= OnPlayerChanged; Player.PropertyChanged += OnPlayerChanged;
         return RunAsync(() =>
         {
             var t = _main.Tenant;
@@ -181,12 +190,12 @@ public sealed partial class SongEditViewModel : ViewModelBase
     private void TogglePlay()
     {
         if (_songId is null) return;
-        if (Player.NowPlayingId == _songId && Player.DurationSeconds > 0) { Player.Pause(); OnPropertyChanged(nameof(PlayGlyph)); return; }
+        if (Player.NowPlayingId == _songId && Player.DurationSeconds > 0) { Player.Pause(); { OnPropertyChanged(nameof(PlayGlyph)); OnPropertyChanged(nameof(PlayKind)); }; return; }
         var path = AudioPaths.ResolveAudioFile(FilePath, _main.State.Settings.MusicFolder);
         if (path is null) { Error = "Audio file not found."; return; }
         Player.Play(path, _songId, Title);
         if (Player.Error is string e) Error = e;
-        OnPropertyChanged(nameof(PlayGlyph));
+        { OnPropertyChanged(nameof(PlayGlyph)); OnPropertyChanged(nameof(PlayKind)); };
     }
 
     public void StopIfOurs() { if (Player.NowPlayingId == _songId) Player.Stop(); }

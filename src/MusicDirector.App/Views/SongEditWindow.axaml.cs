@@ -19,7 +19,7 @@ public partial class SongEditWindow : Window
         vm.DaypartsReset += () => { Dayparts.Restrictions = vm.Dayparts; Dayparts.InvalidateVisual(); };
         vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(SongEditViewModel.Dayparts)) { Dayparts.Restrictions = vm.Dayparts; Dayparts.InvalidateVisual(); } };
         Opened += async (_, _) => await vm.OnActivatedAsync();
-        Closed += (_, _) => vm.StopIfOurs();
+        Closed += (_, _) => { vm.StopIfOurs(); vm.Detach(); };
     }
 
     private async void OnSave(object? sender, RoutedEventArgs e)

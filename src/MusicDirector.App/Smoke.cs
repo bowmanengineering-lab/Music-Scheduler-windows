@@ -33,6 +33,35 @@ public static class Smoke
         }
     }
 
+    /// <summary>Press a few rows of a grid (the first rows and half-visible ones at the bottom) and report how far the
+    /// row, its contents, the column headers or the grid's scroll position moved. A click must move nothing.</summary>
+    private static async Task<(double Worst, double RowShift, double Content, double Header, double Scroll, string Detail)> ClickStability(Window window, DataGrid cg)
+    {
+        await Task.Delay(200);
+        var scrollBars = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(cg).OfType<Avalonia.Controls.Primitives.ScrollBar>().ToList();
+        double YOf(DataGridRow r) => r.TranslatePoint(new Point(0, 0), cg)?.Y ?? double.NaN;
+        var rows = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(cg).OfType<DataGridRow>().Where(r => r.IsVisible && r.Bounds.Height > 1 && !double.IsNaN(YOf(r))).OrderBy(YOf).ToList();
+        double rowW = 0, contW = 0, hdrW = 0, scrW = 0; var detail = "";
+        foreach (var rowV in rows.Take(2).Concat(rows.TakeLast(2)).Distinct().ToList())
+        {
+            var cell = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(rowV).OfType<DataGridCell>().FirstOrDefault(); if (cell is null) continue;
+            Rect[] Snap() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(rowV).OfType<Control>().Where(c => c is TextBlock || c is Button).Select(c => new Rect(c.TranslatePoint(new Point(0, 0), cg) ?? default, c.Bounds.Size)).ToArray();
+            Point[] Hdr() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(cg).OfType<DataGridColumnHeader>().Select(h => h.TranslatePoint(new Point(0, 0), cg) ?? default).ToArray();
+            var y0 = YOf(rowV); var s0 = Snap(); var h0 = Hdr(); var sc0 = scrollBars.Select(b => b.Value).ToArray();
+            var ptr = new Avalonia.Input.Pointer(Avalonia.Input.Pointer.GetNextFreeId(), Avalonia.Input.PointerType.Mouse, true);
+            var props = new Avalonia.Input.PointerPointProperties(Avalonia.Input.RawInputModifiers.LeftMouseButton, Avalonia.Input.PointerUpdateKind.LeftButtonPressed);
+            cell.RaiseEvent(new Avalonia.Input.PointerPressedEventArgs(cell, ptr, cell, new Point(8, Math.Min(cell.Bounds.Height - 2, 6)), 0, props, Avalonia.Input.KeyModifiers.None, 1) { RoutedEvent = Avalonia.Input.InputElement.PointerPressedEvent });
+            await Task.Delay(150); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            var y1 = YOf(rowV); var s1 = Snap(); var h1 = Hdr(); var sc1 = scrollBars.Select(b => b.Value).ToArray();
+            rowW = Math.Max(rowW, double.IsNaN(y1) ? 999 : Math.Abs(y1 - y0));
+            if (s0.Length != s1.Length) contW = 999; else for (var q = 0; q < s0.Length; q++) contW = Math.Max(contW, Math.Max(Math.Abs(s0[q].X - s1[q].X), Math.Abs(s0[q].Y - s1[q].Y)));
+            for (var q = 0; q < Math.Min(h0.Length, h1.Length); q++) hdrW = Math.Max(hdrW, Math.Max(Math.Abs(h0[q].X - h1[q].X), Math.Abs(h0[q].Y - h1[q].Y)));
+            for (var q = 0; q < Math.Min(sc0.Length, sc1.Length); q++) scrW = Math.Max(scrW, Math.Abs(sc0[q] - sc1[q]));
+            detail += $"[sel={(cg.SelectedItem != null)} y{y0:0}->{y1:0}]";
+        }
+        return (Math.Max(Math.Max(rowW, contW), Math.Max(hdrW, scrW)), rowW, contW, hdrW, scrW, detail);
+    }
+
     public static async Task RunAsync(Window window, string dbPath, string outDir)
     {
         var sink = new Sink();
@@ -188,6 +217,12 @@ public static class Smoke
                         }
                     }
                 }
+                foreach (var cgrid in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<DataGrid>().Where(g => g.IsVisible && g.Bounds.Height > 40).ToList())
+                {
+                    var res = await ClickStability(window, cgrid);
+                    report.AppendLine($"    click stability [{name}/{cgrid.Name ?? "grid"}]: {(res.Worst < 0.5 ? "ok" : "FAILED")} rowShift={res.RowShift:0.0} contentShift={res.Content:0.0} headerShift={res.Header:0.0} gridScrollShift={res.Scroll:0.0} {res.Detail}");
+                    if (res.Worst >= 0.5) failures++;
+                }
                 if (vm.Current is LogEditViewModel && page == "log")
                 {
                     // live theme flip with a log open: it must stay open (same log), and row colours must follow the theme
@@ -199,12 +234,12 @@ public static class Smoke
                     var l2 = vm.Current as LogEditViewModel;
                     var darkOk = l2?.Log?.Log.Id == openId && vm.Page == "log" && l2.Entries.Any(e => e.HasSong && e.TitleColor == "#ECE7DB");
                     Save(window, Path.Combine(outDir, "log-liveflip-dark.png"));
-                    ThemeService.Apply("light");
+                    ThemeService.Apply(Environment.GetEnvironmentVariable("MD_SMOKE_THEME") is { Length: > 0 } startTheme ? startTheme : "light");
                     await Task.Delay(300); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                     vm.RefreshTheme();
                     for (var w = 0; w < 30 && !(vm.Current is LogEditViewModel l3 && l3.Log is not null); w++) await Task.Delay(100);
                     var l4 = vm.Current as LogEditViewModel;
-                    var lightOk = l4?.Log?.Log.Id == openId && l4.Entries.Any(e => e.HasSong && e.TitleColor == "#1A1A18");
+                    var lightOk = l4?.Log?.Log.Id == openId && l4.Entries.Any(e => e.HasSong && e.TitleColor == (Environment.GetEnvironmentVariable("MD_SMOKE_THEME") == "dark" ? "#ECE7DB" : "#1A1A18"));
                     report.AppendLine($"    live theme flip with a log open: dark={(darkOk ? "ok" : "FAILED")} back to light={(lightOk ? "ok" : "FAILED")}");
                     if (!darkOk || !lightOk) failures++;
                 }
@@ -231,6 +266,8 @@ public static class Smoke
                         var played = AudioPlayer.Instance.Play(mpath, ms?.Id ?? "mp3", "Fixture Song");
                         await Task.Delay(900);
                         var playOk = played && AudioPlayer.Instance.IsPlaying && AudioPlayer.Instance.PositionSeconds > 0.3 && AudioPlayer.Instance.DurationSeconds is > 2.8 and < 3.3;
+                        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                        Save(window, Path.Combine(outDir, "playerbar.png"));
                         AudioPlayer.Instance.Stop();
                         var peaks = await Controls.WaveformPeaks.LoadAsync(mpath);
                         var waveOk = peaks.Max.Length > 0 && peaks.Max.Max() > 0.05f;
@@ -287,6 +324,24 @@ public static class Smoke
             }
             catch (Exception e) { failures++; report.AppendLine($"{name}: EXCEPTION {e.GetType().Name}: {e.Message}\n{e.StackTrace}"); }
         }
+        // the nav bar must not move when another page becomes the active one
+        try
+        {
+            Rect[] NavPos() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<Button>().Where(b => b.Classes.Contains("nav") && b.IsVisible)
+                .Select(b => new Rect(b.TranslatePoint(new Point(0, 0), window) ?? default, b.Bounds.Size)).ToArray();
+            await vm.Navigate("schedule"); await Task.Delay(300); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            var n0 = NavPos(); var worstNav = 0.0;
+            foreach (var pg in new[] { "clocks", "library", "log", "grid", "settings", "schedule" })
+            {
+                await vm.Navigate(pg); await Task.Delay(250); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                var n1 = NavPos();
+                if (n1.Length != n0.Length) { worstNav = 999; break; }
+                for (var q = 0; q < n0.Length; q++) worstNav = Math.Max(worstNav, Math.Max(Math.Max(Math.Abs(n0[q].X - n1[q].X), Math.Abs(n0[q].Y - n1[q].Y)), Math.Max(Math.Abs(n0[q].Width - n1[q].Width), Math.Abs(n0[q].Height - n1[q].Height))));
+            }
+            report.AppendLine($"nav bar stays put across pages: {(worstNav < 0.5 ? "ok" : "FAILED")} worstShift={worstNav:0.0} buttons={n0.Length}");
+            if (worstNav >= 0.5) failures++;
+        }
+        catch (Exception e) { failures++; report.AppendLine("nav check EXCEPTION " + e.Message); }
         // song editor window
         try
         {
@@ -316,7 +371,8 @@ public static class Smoke
             {
                 var before = sink.Lines.Count;
                 var editor = new WaveformEditor { FilePath = wav, IntroMs = 1200, EomMs = 2500, Margin = new Thickness(16) };
-                var ww = new Window { Width = 760, Height = 300, Content = editor, Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#1b1d22")) };
+                var ww = new Window { Width = 760, Height = 300, Content = editor };
+                ww.Bind(Window.BackgroundProperty, ww.GetResourceObservable("MdBackground"));
                 ww.Show();
                 await Task.Delay(1200);
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);

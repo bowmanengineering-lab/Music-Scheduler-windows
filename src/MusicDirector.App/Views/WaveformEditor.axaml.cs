@@ -31,8 +31,9 @@ public partial class WaveformEditor : UserControl
             if (e.Property == WaveformControl.IntroMsProperty && Wave.IntroMs != IntroMs) IntroMs = Wave.IntroMs;
             if (e.Property == WaveformControl.EomMsProperty && Wave.EomMs != EomMs) EomMs = Wave.EomMs;
         };
-        AudioPlayer.Instance.PropertyChanged += OnPlayerChanged;
         KeyDown += OnKey;
+        // follow the player only while on screen (also when the editor is attached again later)
+        AttachedToVisualTree += (_, _) => { AudioPlayer.Instance.PropertyChanged -= OnPlayerChanged; AudioPlayer.Instance.PropertyChanged += OnPlayerChanged; RefreshPlayBar(); };
         DetachedFromVisualTree += (_, _) => { AudioPlayer.Instance.PropertyChanged -= OnPlayerChanged; if (AudioPlayer.Instance.NowPlayingId == _playerId) AudioPlayer.Instance.Stop(); _load?.Cancel(); };
         SyncBoxes();
     }
@@ -41,6 +42,7 @@ public partial class WaveformEditor : UserControl
     {
         base.OnPropertyChanged(change);
         if (change.Property == FilePathProperty) _ = LoadAsync();
+        if (change.Property == FilePathProperty) { _hasFile = !string.IsNullOrWhiteSpace(FilePath) && File.Exists(FilePath); RefreshPlayBar(); }
         if (change.Property == IntroMsProperty) { Wave.IntroMs = IntroMs; SyncBoxes(); }
         if (change.Property == EomMsProperty) { Wave.EomMs = EomMs; SyncBoxes(); }
     }
@@ -51,22 +53,53 @@ public partial class WaveformEditor : UserControl
         var cts = _load = new CancellationTokenSource();
         Wave.Peaks = null;
         var path = FilePath;
+        _hasFile = !string.IsNullOrWhiteSpace(path) && File.Exists(path);
+        RefreshPlayBar();
         if (string.IsNullOrWhiteSpace(path)) { Wave.Message = "No audio file"; return; }
-        if (!File.Exists(path)) { Wave.Message = "Audio file not found: " + path; return; }
+        if (!_hasFile) { Wave.Message = "Audio file not found: " + path; return; }
         Wave.Message = "Loading waveform…";
         try
         {
             var peaks = await WaveformPeaks.LoadAsync(path, cts.Token);
-            if (!cts.IsCancellationRequested) { Wave.Peaks = peaks; Wave.IntroMs = IntroMs; Wave.EomMs = EomMs; }
+            if (!cts.IsCancellationRequested) { Wave.Peaks = peaks; Wave.IntroMs = IntroMs; Wave.EomMs = EomMs; RefreshPlayBar(); }
         }
         catch (OperationCanceledException) { }
-        catch (Exception e) { Wave.Message = "Could not read the audio: " + e.Message; }
+        catch (Exception e) { Wave.Message = "Could not read the audio: " + e.Message; RefreshPlayBar(); }
     }
 
     private void OnPlayerChanged(object? s, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(AudioPlayer.PositionSeconds) or nameof(AudioPlayer.NowPlayingId))
             Wave.PlayheadSeconds = AudioPlayer.Instance.NowPlayingId == _playerId ? AudioPlayer.Instance.PositionSeconds : -1;
+        if (e.PropertyName is nameof(AudioPlayer.PositionSeconds) or nameof(AudioPlayer.NowPlayingId) or nameof(AudioPlayer.IsPlaying) or nameof(AudioPlayer.DurationSeconds))
+            RefreshPlayBar();
+    }
+
+    private bool _hasFile;
+
+    /// <summary>m:ss.t with the tenth floored, so 59.96 s reads 0:59.9 and never 0:60.0; same text in every locale.</summary>
+    private static string ClockTenths(double s)
+    {
+        if (s < 0 || double.IsNaN(s)) s = 0;
+        var tenths = (long)Math.Floor(s * 10);
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{tenths / 600}:{tenths / 10 % 60:00}.{tenths % 10}");
+    }
+    private static string Clock(double s)
+    {
+        if (s < 0 || double.IsNaN(s)) s = 0;
+        var whole = (long)Math.Floor(s);
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{whole / 60}:{whole % 60:00}");
+    }
+
+    /// <summary>The play button shows pause while this waveform's audio plays; the readout shows position / length.</summary>
+    public void RefreshPlayBar()
+    {
+        var mine = AudioPlayer.Instance.NowPlayingId == _playerId;
+        PlayIcon.Kind = mine && AudioPlayer.Instance.IsPlaying ? Controls.TransportKind.Pause : Controls.TransportKind.Play;
+        var pos = mine ? AudioPlayer.Instance.PositionSeconds : 0;
+        var len = mine && AudioPlayer.Instance.DurationSeconds > 0 ? AudioPlayer.Instance.DurationSeconds : (Wave.Peaks?.DurationSeconds ?? 0);
+        TimeText.Text = $"{ClockTenths(pos)} / {Clock(len)}";
+        PlayBtn.IsEnabled = _hasFile;
     }
 
     private static string Fmt(int? ms) => ms is int m ? $"{m / 60000}:{m / 1000 % 60:00}.{m % 1000 / 100}" : "";

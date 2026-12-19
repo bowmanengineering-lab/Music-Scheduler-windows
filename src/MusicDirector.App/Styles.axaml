@@ -4,13 +4,6 @@
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
-          <Color x:Key="SystemAccentColor">#F26B4B</Color>
-          <Color x:Key="SystemAccentColorLight1">#F58A6F</Color>
-          <Color x:Key="SystemAccentColorLight2">#F8A792</Color>
-          <Color x:Key="SystemAccentColorLight3">#FAC2B3</Color>
-          <Color x:Key="SystemAccentColorDark1">#D0553A</Color>
-          <Color x:Key="SystemAccentColorDark2">#A94330</Color>
-          <Color x:Key="SystemAccentColorDark3">#823426</Color>
           <SolidColorBrush x:Key="MdSurface" Color="#191815" />
           <SolidColorBrush x:Key="MdSurface2" Color="#26241F" />
           <SolidColorBrush x:Key="MdSurface3" Color="#2E2B25" />
@@ -31,13 +24,6 @@
           <SolidColorBrush x:Key="MdOverlay" Color="#22201C" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
-          <Color x:Key="SystemAccentColor">#D23A1E</Color>
-          <Color x:Key="SystemAccentColorLight1">#E0603F</Color>
-          <Color x:Key="SystemAccentColorLight2">#E98568</Color>
-          <Color x:Key="SystemAccentColorLight3">#F0A592</Color>
-          <Color x:Key="SystemAccentColorDark1">#B02F17</Color>
-          <Color x:Key="SystemAccentColorDark2">#8E2511</Color>
-          <Color x:Key="SystemAccentColorDark3">#6C1C0D</Color>
           <SolidColorBrush x:Key="MdSurface" Color="#F4F1EA" />
           <SolidColorBrush x:Key="MdSurface2" Color="#ECE7DC" />
           <SolidColorBrush x:Key="MdSurface3" Color="#E3DED2" />
@@ -164,10 +150,11 @@
     <Setter Property="BorderBrush" Value="{DynamicResource MdBorder}" />
     <Setter Property="TextBlock.Foreground" Value="{DynamicResource MdText}" />
   </Style>
+  <!-- the active page is shown by colour and underline only: a heavier weight would widen the button and push
+       every item after it sideways each time one is clicked -->
   <Style Selector="Button.nav.active">
     <Setter Property="Foreground" Value="{DynamicResource MdText}" />
     <Setter Property="BorderBrush" Value="{DynamicResource MdInk}" />
-    <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style Selector="Button.nav.active /template/ ContentPresenter">
     <Setter Property="BorderBrush" Value="{DynamicResource MdInk}" />
