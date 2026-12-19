@@ -26,6 +26,15 @@ public sealed class WatchAnalyzer : IWatchAnalyzer
         var lib = new LibraryService(_db);
         song = lib.GetSong(t, song.Id) ?? song;
         var folder = _settings.MusicFolder;
+        // the user chose the watched folder, so writing the chunks of files in it is allowed even when it is not under the music folder
+        try
+        {
+            using var cc = _db.Open();
+            var cat = Db.QueryOne<Category>(cc, "SELECT * FROM categories WHERE id = @id", new { id = song.CategoryId });
+            var wf = (cat?.WatchFolder ?? "").Trim();
+            if (cat is { WatchEnabled: true } && wf.Length > 0 && Path.IsPathRooted(wf) && AudioPaths.IsUnder(path, wf)) folder = wf;
+        }
+        catch { }
         string? key = null; int? bpm = null; string? gender = null;
 
         if (o.Key)

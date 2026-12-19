@@ -20,6 +20,10 @@
           </StackPanel>
           <TextBlock Classes="label" Text="RECENT ACTIVITY" Margin="0,8,0,0" />
           <TextBlock Classes="muted" Text="Nothing yet." IsVisible="{Binding !HasWatchEvents}" />
+          <Grid ColumnDefinitions="110,20,90,130,*" Margin="4,0" IsVisible="{Binding HasWatchEvents}">
+            <TextBlock Grid.Column="0" Classes="label" Text="WHEN" /><TextBlock Grid.Column="2" Classes="label" Text="WHAT" />
+            <TextBlock Grid.Column="3" Classes="label" Text="CATEGORY" /><TextBlock Grid.Column="4" Classes="label" Text="DETAIL" />
+          </Grid>
           <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
             <ItemsControl ItemsSource="{Binding WatchEvents}">
               <ItemsControl.ItemTemplate>
