@@ -1,0 +1,83 @@
+name: Build and publish installer
+
+# Runs when a release commit bumps the version in the app project (scripts\release.ps1 does that), or by hand.
+# Builds on a Windows runner, runs the tests, then uploads the installer and the update manifest to the
+# streamindemon.com download folder from a Linux job. The SSH key lives only in repo secrets:
+#   LIGHTSAIL_SSH_KEY, LIGHTSAIL_HOST, LIGHTSAIL_USER, LIGHTSAIL_KNOWN_HOSTS (pinned host keys, "<type> <key>" per line)
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'src/MusicDirector.App/MusicDirector.App.csproj'
+  workflow_dispatch:
+
+concurrency:
+  group: publish-installer
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Read the version from the app project
+        id: ver
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content src/MusicDirector.App/MusicDirector.App.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Unexpected version '$v'" }
+          "version=$v" | Out-File -Append $env:GITHUB_OUTPUT
+          Write-Host "Version $v"
+
+      - name: Unit tests
+        run: dotnet test tests/MusicDirector.Core.Tests --nologo -v q
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1 -Version ${{ steps.ver.outputs.version }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/MusicDirector-Setup-${{ steps.ver.outputs.version }}.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: out
+
+      - name: Upload to streamindemon.com
+        env:
+          SSH_HOST: ${{ secrets.LIGHTSAIL_HOST }}
+          SSH_USER: ${{ secrets.LIGHTSAIL_USER }}
+          SSH_KNOWN_HOSTS: ${{ secrets.LIGHTSAIL_KNOWN_HOSTS }}
+          LIGHTSAIL_SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+        run: |
+          for n in SSH_HOST SSH_USER SSH_KNOWN_HOSTS LIGHTSAIL_SSH_KEY; do
+            [ -n "${!n}" ] || { echo "::error::repository secret for $n is not set"; exit 1; }
+          done
+          umask 077
+          export SSH_KEY_FILE="$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$LIGHTSAIL_SSH_KEY" > "$SSH_KEY_FILE"
+          trap 'rm -f "$SSH_KEY_FILE"' EXIT
+          bash .github/scripts/publish-installer.sh "out/MusicDirector-Setup-${{ needs.build.outputs.version }}.exe" "${{ needs.build.outputs.version }}"

@@ -98,3 +98,11 @@ Settings → Appearance: Same as Windows (default), Light, or Dark. The choice i
 A change while the app is open redraws the page you are on with its own parameters (an open log stays open). Pages
 that hold work a redraw would lose (unsaved clock or grid edits, scanned import rows, running jobs) keep their
 layout and show their category colours in the new theme the next time they are opened.
+
+## Publishing the installer
+
+A release commit (`scripts\release.ps1` bumps the version in the app project) triggers
+`.github/workflows/publish-installer.yml`: tests, build, then upload of `MusicDirector-Setup-<v>.exe`,
+`MusicDirector-Setup.exe` and `MusicDirector-latest.json` to streamindemon.com from a Linux job using pinned SSH host keys.
+Repository secrets: `LIGHTSAIL_SSH_KEY`, `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, `LIGHTSAIL_KNOWN_HOSTS`.
+Run it by hand with `gh workflow run publish-installer.yml`. `scripts\publish-installer.ps1` does the same from this PC.
