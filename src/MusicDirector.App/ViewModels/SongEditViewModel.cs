@@ -73,7 +73,24 @@ public sealed partial class SongEditViewModel : ViewModelBase
     /// <summary>Other artists on this song (duets, features). Separation protects each of them like the main artist.</summary>
     public ObservableCollection<NamedChoice> SecondaryArtists { get; } = new();
     public bool HasSecondaryArtists => SecondaryArtists.Count > 0;
+    /// <summary>The artists the secondary-artist search box offers (everyone, without the empty "-- select --" entry).</summary>
+    public ObservableCollection<NamedChoice> SecondaryChoices { get; } = new();
     [ObservableProperty] private NamedChoice? _secondaryToAdd;
+    [ObservableProperty] private string _secondarySearch = "";
+    /// <summary>Width every entry of the artist drop-down gets: the widest name, so the list does not resize while it is scrolled.</summary>
+    [ObservableProperty] private double _secondaryDropWidth = 280;
+
+    private static double WidestName(IEnumerable<string> names)
+    {
+        double widest = 0;
+        foreach (var n in names)
+        {
+            if (n.Length == 0) continue;
+            var ft = new Avalonia.Media.FormattedText(n, System.Globalization.CultureInfo.CurrentCulture, Avalonia.Media.FlowDirection.LeftToRight, Avalonia.Media.Typeface.Default, 14, Avalonia.Media.Brushes.Black);
+            widest = Math.Max(widest, ft.Width);
+        }
+        return widest;
+    }
     public ObservableCollection<NamedChoice> CategoryChoices { get; } = new();
     public ObservableCollection<string> Keywords { get; } = new();
     public List<DaypartRestriction> Dayparts { get; private set; } = new();
@@ -189,6 +206,8 @@ public sealed partial class SongEditViewModel : ViewModelBase
             {
                 ArtistChoices.Clear(); ArtistChoices.Add(new NamedChoice("", "-- select --"));
                 foreach (var a in artists) ArtistChoices.Add(new NamedChoice(a.Id, a.Name));
+                SecondaryChoices.Clear(); foreach (var a in artists) SecondaryChoices.Add(new NamedChoice(a.Id, a.Name));
+                SecondaryDropWidth = Math.Clamp(WidestName(artists.Select(a => a.Name)) * 1.1 + 28, 280, 700);
                 CategoryChoices.Clear(); CategoryChoices.Add(new NamedChoice("", "-- select --"));
                 foreach (var c in cats) CategoryChoices.Add(new NamedChoice(c.Id, c.Name));
                 if (song is not null) Fill(song);
@@ -253,8 +272,9 @@ public sealed partial class SongEditViewModel : ViewModelBase
     {
         var pick = SecondaryToAdd;
         if (pick is null || pick.Id.Length == 0) return;
-        if (pick.Id == Artist?.Id || SecondaryArtists.Any(a => a.Id == pick.Id)) { SecondaryToAdd = null; return; }
-        SecondaryArtists.Add(pick); SecondaryToAdd = null; OnPropertyChanged(nameof(HasSecondaryArtists));
+        if (pick.Id != Artist?.Id && !SecondaryArtists.Any(a => a.Id == pick.Id)) { SecondaryArtists.Add(pick); OnPropertyChanged(nameof(HasSecondaryArtists)); }
+        // ready for the next one: cleared after the box has finished committing its own pick, or its text could come back
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => { SecondaryToAdd = null; SecondarySearch = ""; });
     }
 
     partial void OnSecondaryToAddChanged(NamedChoice? value) { if (value is not null) AddSecondaryArtist(); }   // picking an artist adds it: no extra click

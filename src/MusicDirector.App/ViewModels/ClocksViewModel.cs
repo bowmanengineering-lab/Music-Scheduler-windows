@@ -393,7 +393,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
             {
                 var d = ms * scale;
                 slices.Add(new DialSlice(cur, d, SliceColor(p), SliceLabel(p), false));
-                p.Running = FmtMs(cur + d);
+                p.Running = FmtMs(cur);   // when this line starts
                 cur += d;
             }
             if (end - cur > 500) slices.Add(new DialSlice(cur, end - cur, "", "", true));
@@ -420,7 +420,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
                     var anchor = s * 1000.0;
                     PlaceWindow(anchor);
                     slices.Add(new DialSlice(anchor, dur, Converters.Ink.Warn, "SB", false));
-                    p.Running = FmtMs(anchor + dur);
+                    p.Running = FmtMs(anchor);   // the break starts at its own start time; the line after it starts when the break ends
                     windowStart = anchor + dur;
                     continue;
                 }

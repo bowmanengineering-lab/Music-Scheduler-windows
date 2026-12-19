@@ -35,6 +35,8 @@
       </StackPanel>
     </DockPanel>
     <ctl:WaveformControl x:Name="Wave" Height="120" />
+    <!-- appears once the waveform is zoomed in: drag it to move along the song -->
+    <ScrollBar x:Name="WaveScroll" Orientation="Horizontal" Visibility="Visible" AllowAutoHide="False" IsVisible="False" Height="16" MinHeight="16" AutomationProperties.Name="Scroll the waveform" />
     <Grid ColumnDefinitions="*,12,*">
       <Border Grid.Column="0" BorderBrush="#e0b020" BorderThickness="0,0,0,2" Padding="0,0,0,4" ToolTip.Tip="INT — vocals begin (talk-up ends)">
         <StackPanel Spacing="4">

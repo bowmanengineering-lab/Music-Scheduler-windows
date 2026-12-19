@@ -42,7 +42,7 @@ public sealed class WaveformControl : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == PeaksProperty) { _viewStart = 0; _viewDur = 0; }
+        if (change.Property == PeaksProperty) { _viewStart = 0; _viewDur = 0; ViewChanged?.Invoke(); }
     }
 
     private double Duration => Peaks?.DurationSeconds ?? 0;
@@ -51,7 +51,18 @@ public sealed class WaveformControl : Control
     private double XToSec(double x) => ViewStart + x / Math.Max(1, Bounds.Width) * ViewDur;
     private double SecToX(double s) => (s - ViewStart) / Math.Max(1e-6, ViewDur) * Bounds.Width;
 
-    public void ZoomToFit() { _viewStart = 0; _viewDur = 0; InvalidateVisual(); }
+    public void ZoomToFit() { _viewStart = 0; _viewDur = 0; InvalidateVisual(); ViewChanged?.Invoke(); }
+
+    /// <summary>Raised when the visible part of the file changes (zoom, pan, fit, a new file): the scroll bar follows it.</summary>
+    public event Action? ViewChanged;
+    public double TotalSeconds => Duration;
+    public double ViewSpanSeconds => ViewDur;
+    /// <summary>Where the visible part starts, in seconds; set by the scroll bar.</summary>
+    public double ViewStartSeconds
+    {
+        get => ViewStart;
+        set { _viewStart = Math.Clamp(value, 0, Math.Max(0, Duration - ViewDur)); InvalidateVisual(); }
+    }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
@@ -72,6 +83,7 @@ public sealed class WaveformControl : Control
         _viewStart = Math.Clamp(_viewStart, 0, Math.Max(0, Duration - ViewDur));
         e.Handled = true;
         InvalidateVisual();
+        ViewChanged?.Invoke();
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)

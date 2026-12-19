@@ -16,6 +16,7 @@ public partial class ClocksView : UserControl
         AddHandler(KeyDownEvent, OnPositionKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);   // before a focused ComboBox/TextBox sees it
         AddHandler(PointerPressedEvent, OnPositionPressedForDrag, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerMovedEvent, OnPositionMovedForDrag, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, OnPositionRightClick, RoutingStrategies.Tunnel, handledEventsToo: true);
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, OnPositionDragOver);
         AddHandler(DragDrop.DragLeaveEvent, (_, _) => ClearMark());
@@ -36,6 +37,21 @@ public partial class ClocksView : UserControl
         if (e.Key == Key.Up) Vm.MovePositionUpCommand.Execute(p); else Vm.MovePositionDownCommand.Execute(p);
         // keep the focus on the moved row's control
         Avalonia.Threading.Dispatcher.UIThread.Post(() => (focused as InputElement)?.Focus());
+    }
+
+    /// <summary>Right-click a line: Insert new line (the line moves down), Duplicate, Delete. Built here, not in XAML, because a menu
+    /// popup cannot reach the page's commands through bindings (its items came out grey).</summary>
+    private void OnPositionRightClick(object? sender, PointerPressedEventArgs e)
+    {
+        if (Vm is null || !e.GetCurrentPoint(this).Properties.IsRightButtonPressed || e.Source is not Control c) return;
+        if (c.FindAncestorOfType<TextBox>(true) is not null) return;   // a text box keeps its own cut / copy / paste menu
+        if (FindPosRow(c) is not { DataContext: PositionVm p } row) return;
+        e.Handled = true;
+        var vm = Vm;
+        var insert = new MenuItem { Header = "Insert new line" }; insert.Click += (_, _) => vm.InsertPositionAboveCommand.Execute(p);
+        var dup = new MenuItem { Header = "Duplicate" }; dup.Click += (_, _) => vm.DuplicatePositionCommand.Execute(p);
+        var del = new MenuItem { Header = "Delete" }; del.Click += (_, _) => vm.RemovePositionCommand.Execute(p);
+        new ContextMenu { ItemsSource = new List<Control> { insert, dup, new Separator(), del } }.Open(row);
     }
 
     private Point _dragStart; private PositionVm? _dragPos; private bool _dragging;

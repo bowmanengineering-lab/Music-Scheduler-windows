@@ -18,6 +18,7 @@ public partial class LibraryView : UserControl
         Grid.SelectionChanged += OnGridSelection;
         Grid.Sorting += OnSorting;
         Grid.DoubleTapped += OnDoubleTapped;
+        GridScrollKeeper.Attach(Grid);
         Grid.KeyDown += OnKeyDown;
     }
 

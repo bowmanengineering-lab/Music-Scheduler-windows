@@ -32,6 +32,8 @@ public partial class WaveformEditor : UserControl
             if (e.Property == WaveformControl.EomMsProperty && Wave.EomMs != EomMs) EomMs = Wave.EomMs;
         };
         KeyDown += OnKey;
+        Wave.ViewChanged += SyncScroll;
+        WaveScroll.Scroll += (_, e) => Wave.ViewStartSeconds = e.NewValue;
         DataContextChanged += (_, _) => { SyncBoxes(); RefreshPlayBar(); };   // another song: no typed text of the last one stays behind
         // follow the player only while on screen (also when the editor is attached again later)
         AttachedToVisualTree += (_, _) => { AudioPlayer.Instance.PropertyChanged -= OnPlayerChanged; AudioPlayer.Instance.PropertyChanged += OnPlayerChanged; RefreshPlayBar(); };
@@ -48,6 +50,18 @@ public partial class WaveformEditor : UserControl
         if (change.Property == FilePathProperty) { _hasFile = !string.IsNullOrWhiteSpace(FilePath) && File.Exists(FilePath); RefreshPlayBar(); }
         if (change.Property == IntroMsProperty) { Wave.IntroMs = IntroMs; SyncBoxes(); }
         if (change.Property == EomMsProperty) { Wave.EomMs = EomMs; SyncBoxes(); UpdateEomLit(); }
+    }
+
+    /// <summary>Show the scroll bar only while zoomed in, sized and placed like the visible part of the file.</summary>
+    private void SyncScroll()
+    {
+        double total = Wave.TotalSeconds, span = Wave.ViewSpanSeconds;
+        var zoomed = total > 0 && span < total - 0.01;
+        WaveScroll.IsVisible = zoomed;
+        if (!zoomed) return;
+        WaveScroll.Minimum = 0; WaveScroll.Maximum = Math.Max(0, total - span); WaveScroll.ViewportSize = span;
+        WaveScroll.SmallChange = span * 0.1; WaveScroll.LargeChange = span * 0.9;
+        WaveScroll.Value = Wave.ViewStartSeconds;
     }
 
     private async Task LoadAsync()

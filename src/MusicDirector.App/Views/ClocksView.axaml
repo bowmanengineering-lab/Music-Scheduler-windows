@@ -119,23 +119,15 @@
                   <Button Classes="xs" Content="+ Note" Command="{Binding AddPositionCommand}" CommandParameter="note" />
                   <Button Classes="xs" Content="+ Timesync" Command="{Binding AddPositionCommand}" CommandParameter="timesync" ToolTip.Tip="Marks where the next hour takes over at :00; anything still running is cut by the automation" />
                 </StackPanel>
-                <Grid ColumnDefinitions="56,104,*,200,64,36" Margin="6,0">
-                  <TextBlock Grid.Column="1" Classes="label" Text="TYPE" /><TextBlock Grid.Column="2" Classes="label" Text="CONTENT" /><TextBlock Grid.Column="3" Classes="label" Text="EVENT / BREAK" /><TextBlock Grid.Column="4" Classes="label" Text="RUNNING" TextAlignment="Right" />
+                <Grid ColumnDefinitions="84,104,*,200,36" Margin="6,0">
+                  <TextBlock Grid.Column="0" Classes="label" Margin="6,0,0,0" Text="START TIME" ToolTip.Tip="When the line starts, in minutes:seconds into the hour. A spot break starts at its own start time; the line after it starts when the break ends." /><TextBlock Grid.Column="1" Classes="label" Text="TYPE" /><TextBlock Grid.Column="2" Classes="label" Text="CONTENT" /><TextBlock Grid.Column="3" Classes="label" Text="EVENT / BREAK" />
                 </Grid>
                 <ItemsControl ItemsSource="{Binding Positions}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:PositionVm">
                       <Border Classes="posrow" Background="{Binding TintColor, Converter={StaticResource HexBrush}, ConverterParameter=0.12}" Opacity="1">
-                        <Border.ContextMenu>
-                          <ContextMenu>
-                            <MenuItem Header="Insert new line" Command="{Binding $parent[ItemsControl].DataContext.InsertPositionAboveCommand}" CommandParameter="{Binding}" />
-                            <MenuItem Header="Duplicate" Command="{Binding $parent[ItemsControl].DataContext.DuplicatePositionCommand}" CommandParameter="{Binding}" />
-                            <Separator />
-                            <MenuItem Header="Delete" Command="{Binding $parent[ItemsControl].DataContext.RemovePositionCommand}" CommandParameter="{Binding}" />
-                          </ContextMenu>
-                        </Border.ContextMenu>
-                        <Grid ColumnDefinitions="56,104,*,200,64,36">
-                          
+                        <Grid ColumnDefinitions="84,104,*,200,36">
+                          <TextBlock Grid.Column="0" Text="{Binding Running}" Classes="mono" Foreground="{DynamicResource MdAccent}" TextAlignment="Left" VerticalAlignment="Center" Margin="6,0,0,0" />
                           <ComboBox Grid.Column="1" ItemsSource="{Binding TypeChoices}" SelectedItem="{Binding Type}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch" />
                           <TextBox Grid.Column="2" Text="{Binding Notes}" Watermark="Note…" IsVisible="{Binding IsNote}" MinHeight="24" FontSize="12" Margin="2" />
                           <ComboBox Grid.Column="2" ItemsSource="{Binding SpotBreakChoices}" SelectedItem="{Binding SpotBreakChoice}" IsVisible="{Binding IsSpotBreak}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch">
@@ -156,8 +148,7 @@
                             <TextBox Text="{Binding BreakDurationText}" Width="56" MinHeight="24" FontSize="11" FontFamily="Consolas" ToolTip.Tip="Break length (m:ss). Blank = the event's own length." />
                           </StackPanel>
                           <TextBlock Grid.Column="2" Text="⏱ next hour starts at :00" Classes="muted" FontStyle="Italic" VerticalAlignment="Center" IsVisible="{Binding IsTimesync}" Margin="6,0" />
-                          <TextBlock Grid.Column="4" Text="{Binding Running}" Classes="mono" Foreground="{DynamicResource MdAccent}" TextAlignment="Right" VerticalAlignment="Center" />
-                          <Button Grid.Column="5" Classes="xs danger" Content="✕" HorizontalAlignment="Right" Command="{Binding $parent[ItemsControl].DataContext.RemovePositionCommand}" CommandParameter="{Binding}" />
+                          <Button Grid.Column="4" Classes="xs danger" Content="✕" HorizontalAlignment="Right" Command="{Binding $parent[ItemsControl].DataContext.RemovePositionCommand}" CommandParameter="{Binding}" />
                         </Grid>
                       </Border>
                     </DataTemplate>

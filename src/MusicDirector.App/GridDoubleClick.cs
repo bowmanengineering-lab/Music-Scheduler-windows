@@ -10,6 +10,7 @@ public static class GridDoubleClick
 {
     public static void Attach(DataGrid grid, Action<object> onRow)
     {
+        GridScrollKeeper.Attach(grid);   // after the edit, the list comes back to this row
         grid.DoubleTapped += (_, e) =>
         {
             if (e.Source is not Control c) return;

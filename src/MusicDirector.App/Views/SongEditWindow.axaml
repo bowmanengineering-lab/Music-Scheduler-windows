@@ -64,9 +64,9 @@
                   </DataTemplate></ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,4">
-                  <ComboBox ItemsSource="{Binding ArtistChoices}" SelectedItem="{Binding SecondaryToAdd}" PlaceholderText="Choose an artist to add…" Width="240" MinHeight="26">
-                    <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
-                  </ComboBox>
+                  <AutoCompleteBox ItemsSource="{Binding SecondaryChoices}" SelectedItem="{Binding SecondaryToAdd}" Text="{Binding SecondarySearch, Mode=TwoWay}" ValueMemberBinding="{Binding Label}" FilterMode="Contains" MinimumPrefixLength="1" Watermark="Type to search artists…" Width="280" MinHeight="26" MaxDropDownHeight="260">
+                    <AutoCompleteBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" MinWidth="{Binding $parent[Window].DataContext.SecondaryDropWidth}" /></DataTemplate></AutoCompleteBox.ItemTemplate>
+                  </AutoCompleteBox>
                 </StackPanel>
               </WrapPanel>
             </StackPanel>
