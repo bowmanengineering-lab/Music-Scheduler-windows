@@ -41,7 +41,7 @@
           <StackPanel Orientation="Horizontal" Spacing="4">
             <TextBox x:Name="IntroBox" AutomationProperties.Name="Intro time" Width="80" FontFamily="Consolas" Watermark="m:ss.s" LostFocus="OnIntroBoxCommit" KeyDown="OnBoxKey" />
             <Button Classes="xs" Content="Intro" MinWidth="64" Click="OnSetIntro" ToolTip.Tip="Put the intro marker at the playhead (I)" AutomationProperties.Name="Set the intro marker at the playhead" />
-            <Button Classes="xs" Click="OnPlayIntro" ToolTip.Tip="Play from 4 seconds before the intro marker" AutomationProperties.Name="Preview the intro, from 4 seconds before the marker"><StackPanel Orientation="Horizontal" Spacing="5"><ctl:TransportGlyph Kind="Play" Size="9" VerticalAlignment="Center" /><TextBlock Text="Preview Intro" VerticalAlignment="Center" /></StackPanel></Button>
+            <Button Classes="xs" Click="OnPlayIntro" ToolTip.Tip="Play from 4 seconds before the intro marker" AutomationProperties.Name="Preview the intro, from 4 seconds before the marker"><TextBlock Text="Preview Intro" VerticalAlignment="Center" /></Button>
             <Button Classes="xs" Content="✕" Click="OnClearIntro" ToolTip.Tip="Clear" />
           </StackPanel>
         </StackPanel>
@@ -51,7 +51,7 @@
           <StackPanel Orientation="Horizontal" Spacing="4">
             <TextBox x:Name="EomBox" AutomationProperties.Name="EOM time" Width="80" FontFamily="Consolas" Watermark="m:ss.s" LostFocus="OnEomBoxCommit" KeyDown="OnBoxKey" />
             <Button x:Name="EomBtn" Classes="xs" Content="EOM" MinWidth="64" Click="OnSetEom" ToolTip.Tip="Put the EOM marker at the playhead (E). Lights up when the playhead is at or past the marker." AutomationProperties.Name="Set the EOM marker at the playhead" />
-            <Button Classes="xs" Click="OnPlayEom" ToolTip.Tip="Play from 4 seconds before the EOM marker" AutomationProperties.Name="Preview the EOM, from 4 seconds before the marker"><StackPanel Orientation="Horizontal" Spacing="5"><ctl:TransportGlyph Kind="Play" Size="9" VerticalAlignment="Center" /><TextBlock Text="Preview EOM" VerticalAlignment="Center" /></StackPanel></Button>
+            <Button Classes="xs" Click="OnPlayEom" ToolTip.Tip="Play from 4 seconds before the EOM marker" AutomationProperties.Name="Preview the EOM, from 4 seconds before the marker"><TextBlock Text="Preview EOM" VerticalAlignment="Center" /></Button>
             <Button Classes="xs" Content="✕" Click="OnClearEom" ToolTip.Tip="Clear" />
           </StackPanel>
         </StackPanel>
