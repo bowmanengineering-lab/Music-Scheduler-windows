@@ -6,6 +6,12 @@
     <!-- play bar for the waveform: play / pause, stop, position and length, zoom to fit -->
     <DockPanel>
       <Button DockPanel.Dock="Right" Classes="xs" Content="Fit" Click="OnFit" ToolTip.Tip="Show the whole file" VerticalAlignment="Center" />
+      <!-- previous / next song in the list: saves this one first (Alt+Left / Alt+Right) -->
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,12,0" IsVisible="{Binding HasNav, FallbackValue=False}">
+        <Button Classes="sm" Content="‹ Back" Command="{Binding BackCommand}" IsEnabled="{Binding CanBack}" MinHeight="32" ToolTip.Tip="Save, then open the previous song (Alt+Left)" AutomationProperties.Name="Save and go to the previous song" />
+        <TextBlock Text="{Binding NavLabel}" Classes="mono" VerticalAlignment="Center" MinWidth="72" TextAlignment="Center" />
+        <Button Classes="sm" Content="Next ›" Command="{Binding NextCommand}" IsEnabled="{Binding CanNext}" MinHeight="32" ToolTip.Tip="Save, then open the next song (Alt+Right)" AutomationProperties.Name="Save and go to the next song" />
+      </StackPanel>
       <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
         <Button x:Name="PlayBtn" Classes="sm" Click="OnPlayPause" Width="44" MinHeight="32" ToolTip.Tip="Play or pause (Space)" AutomationProperties.Name="Play or pause" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
           <ctl:TransportGlyph x:Name="PlayIcon" Kind="Play" Size="16" />

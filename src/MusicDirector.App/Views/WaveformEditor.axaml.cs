@@ -32,6 +32,7 @@ public partial class WaveformEditor : UserControl
             if (e.Property == WaveformControl.EomMsProperty && Wave.EomMs != EomMs) EomMs = Wave.EomMs;
         };
         KeyDown += OnKey;
+        DataContextChanged += (_, _) => { SyncBoxes(); RefreshPlayBar(); };   // another song: no typed text of the last one stays behind
         // follow the player only while on screen (also when the editor is attached again later)
         AttachedToVisualTree += (_, _) => { AudioPlayer.Instance.PropertyChanged -= OnPlayerChanged; AudioPlayer.Instance.PropertyChanged += OnPlayerChanged; RefreshPlayBar(); };
         DetachedFromVisualTree += (_, _) => { AudioPlayer.Instance.PropertyChanged -= OnPlayerChanged; if (AudioPlayer.Instance.NowPlayingId == _playerId) AudioPlayer.Instance.Stop(); _load?.Cancel(); };
@@ -42,6 +43,8 @@ public partial class WaveformEditor : UserControl
     {
         base.OnPropertyChanged(change);
         if (change.Property == FilePathProperty) _ = LoadAsync();
+        if (change.Property == FilePathProperty && AudioPlayer.Instance.NowPlayingId == _playerId) AudioPlayer.Instance.Stop();
+        if (change.Property == FilePathProperty) SyncBoxes();
         if (change.Property == FilePathProperty) { _hasFile = !string.IsNullOrWhiteSpace(FilePath) && File.Exists(FilePath); RefreshPlayBar(); }
         if (change.Property == IntroMsProperty) { Wave.IntroMs = IntroMs; SyncBoxes(); }
         if (change.Property == EomMsProperty) { Wave.EomMs = EomMs; SyncBoxes(); }
@@ -115,6 +118,13 @@ public partial class WaveformEditor : UserControl
             total = total * 60 + v;
         }
         return (int)Math.Round(total * 1000);
+    }
+
+    /// <summary>Apply what is typed in the Intro and EOM boxes (it normally applies on Enter or when the box loses focus).</summary>
+    public void CommitBoxes()
+    {
+        OnIntroBoxCommit(this, new RoutedEventArgs());
+        OnEomBoxCommit(this, new RoutedEventArgs());
     }
 
     private void SyncBoxes()

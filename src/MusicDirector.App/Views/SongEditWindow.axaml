@@ -33,7 +33,7 @@
         </StackPanel>
       </DockPanel>
     </Border>
-    <ScrollViewer>
+    <ScrollViewer x:Name="FormScroll">
       <StackPanel Margin="16" Spacing="12">
         <TextBlock Classes="muted" Text="Loading…" IsVisible="{Binding Loading}" />
         <StackPanel IsVisible="{Binding !Loading}" Spacing="12">
@@ -71,7 +71,7 @@
 
           <TextBlock Classes="label" Text="WAVEFORM — INTRO &amp; EOM" Margin="0,6,0,0" />
           <TextBlock Classes="muted" Text="Drag the markers to set where the vocals begin (Intro) and where the next element may start (EOM)." />
-          <v:WaveformEditor FilePath="{Binding ResolvedPath}" IntroMs="{Binding IntroMsValue, Mode=TwoWay}" EomMs="{Binding EomMs, Mode=TwoWay}" />
+          <v:WaveformEditor x:Name="WaveEdit" FilePath="{Binding ResolvedPath}" IntroMs="{Binding IntroMsValue, Mode=TwoWay}" EomMs="{Binding EomMs, Mode=TwoWay}" />
           <CheckBox Content="Also write the INT and SEG timers into the file's CART chunk when saving (the audio is never altered)" IsChecked="{Binding WriteCartOnSave}" IsEnabled="{Binding CanWriteCart}" ToolTip.Tip="WAV files only; an MP3 keeps its intro and EOM in the library" />
 
           <TextBlock Classes="label" Text="KEYWORDS" Margin="0,6,0,0" />

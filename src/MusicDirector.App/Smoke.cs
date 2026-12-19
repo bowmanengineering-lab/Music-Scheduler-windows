@@ -371,11 +371,73 @@ public static class Smoke
             if (song is not null)
             {
                 var before = sink.Lines.Count;
-                var sw = new SongEditWindow(new SongEditViewModel(vm, song.Id));
+                var navSongs = state.Library.ListSongs(t).Take(3).ToList();
+                var navIds = navSongs.Select(x => x.Id).ToList();
+                var sw = new SongEditWindow(new SongEditViewModel(vm, song.Id, navIds));
                 sw.Show();
                 await Task.Delay(600);
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 Save(sw, Path.Combine(outDir, "songedit.png"));
+                // Back / Next: edit a field, press Next: it is saved and the next song is shown in the same window; Back returns
+                if (navIds.Count >= 3)
+                {
+                    var vm1 = (SongEditViewModel)sw.DataContext!;
+                    var marker = "smoke-nav-" + Guid.NewGuid().ToString("N")[..8];
+                    var origNotes = vm1.Notes; vm1.Notes = marker;
+                    var okFirst = !vm1.CanBack && vm1.CanNext && vm1.NavLabel == "1 of 3";
+                    await vm1.NextCommand.ExecuteAsync(null);
+                    for (var w = 0; w < 30 && ReferenceEquals(sw.DataContext, vm1); w++) await Task.Delay(100);
+                    await Task.Delay(500); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    var vm2 = sw.DataContext as SongEditViewModel;
+                    var savedNotes = state.Library.GetSong(t, navIds[0])?.Notes;
+                    var okNext = vm2 is not null && !ReferenceEquals(vm2, vm1) && vm2.NavLabel == "2 of 3" && vm2.Title == navSongs[1].Title && savedNotes == marker && vm2.CanBack && vm2.CanNext;
+                    Save(sw, Path.Combine(outDir, "songedit-next.png"));
+                    // an invalid field blocks the move and shows the problem
+                    var badDur = vm2!.DurationText; vm2.DurationText = "banana";
+                    await vm2.NextCommand.ExecuteAsync(null); await Task.Delay(200);
+                    var okBlock = ReferenceEquals(sw.DataContext, vm2) && vm2.Error is not null;
+                    vm2.DurationText = badDur; vm2.Error = null;
+                    await vm2.BackCommand.ExecuteAsync(null);
+                    for (var w = 0; w < 30 && ReferenceEquals(sw.DataContext, vm2); w++) await Task.Delay(100);
+                    await Task.Delay(500);
+                    var vm3 = sw.DataContext as SongEditViewModel;
+                    var okBack = vm3 is not null && vm3.NavLabel == "1 of 3" && vm3.Title == navSongs[0].Title && vm3.Notes == marker;
+                    report.AppendLine($"    back/next: first={(okFirst ? "ok" : "FAILED")} next-saves-and-moves={(okNext ? "ok" : "FAILED")} invalid-blocks={(okBlock ? "ok" : "FAILED")} back={(okBack ? "ok" : "FAILED")}");
+                    if (!okFirst || !okNext || !okBlock || !okBack) failures++;
+                    // put the song back as it was
+                    if (vm3 is not null) { vm3.Notes = origNotes; await vm3.SaveAsync(); }
+                    // unchanged song: moving does not rewrite it
+                    var vmA = (SongEditViewModel)sw.DataContext!;
+                    var stampBefore = state.Library.GetSong(t, navIds[0])?.UpdatedAt;
+                    await Task.Delay(1100);
+                    await vmA.NextCommand.ExecuteAsync(null);
+                    for (var w = 0; w < 30 && ReferenceEquals(sw.DataContext, vmA); w++) await Task.Delay(100);
+                    await Task.Delay(400);
+                    var stampAfter = state.Library.GetSong(t, navIds[0])?.UpdatedAt;
+                    var okClean = stampBefore == stampAfter && sw.DataContext is SongEditViewModel { NavLabel: "2 of 3" };
+                    // a typed intro time that was never confirmed with Enter is applied to ITS song when moving by keyboard
+                    var ed = sw.FindControl<WaveformEditor>("WaveEdit"); var box = ed?.FindControl<TextBox>("IntroBox");
+                    var vmB = (SongEditViewModel)sw.DataContext!; var introB0 = state.Library.GetSong(t, navIds[1])?.IntroDurationMs; var introC0 = state.Library.GetSong(t, navIds[2])?.IntroDurationMs;
+                    var okTyped = false;
+                    if (box is not null)
+                    {
+                        box.Text = (introB0 == 90000) ? "1:20" : "1:30"; var typedMs = introB0 == 90000 ? 80000 : 90000;
+                        box.Text = (introB0 == 90000) ? "1:20" : "1:30";
+                        var kev2 = new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Right, KeyModifiers = Avalonia.Input.KeyModifiers.Alt, Source = sw };
+                        sw.RaiseEvent(kev2);
+                        for (var w = 0; w < 30 && ReferenceEquals(sw.DataContext, vmB); w++) await Task.Delay(100);
+                        await Task.Delay(500); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                        var savedB = state.Library.GetSong(t, navIds[1])?.IntroDurationMs; var savedC = state.Library.GetSong(t, navIds[2])?.IntroDurationMs;
+                        var vmC = sw.DataContext as SongEditViewModel;
+                        var boxNow = sw.FindControl<WaveformEditor>("WaveEdit")?.FindControl<TextBox>("IntroBox")?.Text ?? "";
+                        okTyped = savedB == typedMs && savedC == introC0 && vmC is { NavLabel: "3 of 3" } && vmC.IntroMsValue == introC0 && (introC0 is null ? boxNow == "" : boxNow.Length > 0);
+                        report.AppendLine($"      typed-intro detail: typedMs={typedMs} savedB={savedB} (was {introB0}) savedC={savedC} (was {introC0}) vmC.label={vmC?.NavLabel} vmC.intro={vmC?.IntroMsValue} boxNow='{boxNow}' errB={vmB.Error}");
+                        // restore song 2's intro
+                        var restore = state.Library.GetSong(t, navIds[1]); if (restore is not null) { var orig = state.Library.GetSong(t, navIds[1])!; restore.IntroDurationMs = introB0; try { state.Library.UpdateSong(t, restore, orig); } catch { } }
+                    }
+                    report.AppendLine($"    back/next: unchanged-song-not-rewritten={(okClean ? "ok" : "FAILED")} typed-intro-applied-to-its-own-song={(okTyped ? "ok" : "FAILED")}");
+                    if (!okClean || !okTyped) failures++;
+                }
                 sw.Close();
                 var newLines = sink.Lines.Skip(before).ToList();
                 report.AppendLine($"songedit: ok bindingWarnings={newLines.Count}");

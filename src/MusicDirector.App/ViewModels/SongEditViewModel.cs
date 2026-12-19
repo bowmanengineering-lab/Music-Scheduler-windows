@@ -23,7 +23,45 @@ public sealed partial class SongEditViewModel : ViewModelBase
     private Song? _original;
     private string _origDurationText = "", _origIntroText = "";
 
-    public SongEditViewModel(MainViewModel main, string? songId) { _main = main; _songId = songId; }
+    private readonly IReadOnlyList<string> _nav;
+    public MainViewModel Main => _main;
+    public IReadOnlyList<string> NavIds => _nav;
+
+    /// <summary>navIds: the songs Back and Next walk through (the Songs list as filtered and sorted, or a log's songs).</summary>
+    public SongEditViewModel(MainViewModel main, string? songId, IReadOnlyList<string>? navIds = null)
+    {
+        _main = main; _songId = songId; _nav = navIds ?? Array.Empty<string>();
+        _navIndex = songId is null ? -1 : _nav.ToList().IndexOf(songId);
+    }
+
+    // ── Back / Next: save this song, then open the neighbour in the same window ──
+    private readonly int _navIndex;
+    public bool HasNav => _navIndex >= 0 && _nav.Count > 1;
+    public bool CanBack => _navIndex > 0;
+    public bool CanNext => _navIndex >= 0 && _navIndex < _nav.Count - 1;
+    public string NavLabel => HasNav ? $"{_navIndex + 1} of {_nav.Count}" : "";
+    /// <summary>Raised with the id of the song to show next, after this one has been saved.</summary>
+    public event Action<string>? NavigateRequested;
+    /// <summary>True once any song was saved through Back / Next (the list behind the window must refresh).</summary>
+    public bool SavedWhileNavigating { get; private set; }
+
+    [RelayCommand]
+    private Task Back() => GoAsync(_navIndex - 1);
+    [RelayCommand]
+    private Task Next() => GoAsync(_navIndex + 1);
+
+    private async Task GoAsync(int index)
+    {
+        if (!HasNav || index < 0 || index >= _nav.Count || Saving) return;
+        // Save only what was edited; a song that failed to load (deleted meanwhile) has nothing to save.
+        // A problem in the form stays on screen and nothing moves.
+        if (_original is not null && HasUnsavedChanges)
+        {
+            if (!await SaveAsync()) return;
+            SavedWhileNavigating = true;
+        }
+        NavigateRequested?.Invoke(_nav[index]);
+    }
 
     public bool IsNew => _songId is null;
     public string Heading => IsNew ? "New Song" : (Title.Length > 0 ? Title : "Edit Song");
@@ -162,7 +200,18 @@ public sealed partial class SongEditViewModel : ViewModelBase
         Keywords.Clear(); foreach (var k in s.Keywords) Keywords.Add(k);
         Dayparts = s.DaypartRestrictions.Select(d => new DaypartRestriction { Day = d.Day, Hour = d.Hour }).ToList();
         HasDayparts = Dayparts.Count > 0; OnPropertyChanged(nameof(HasKeywords)); OnPropertyChanged(nameof(Dayparts));
+        _baseline = FormSignature();
     }
+
+    // What the form held when it was loaded or last saved, so Back/Next saves only when something changed.
+    private string _baseline = "";
+    private string FormSignature() => string.Join("\u001f", new object?[]
+    {
+        Title, Artist?.Id, Category?.Id, Album, ReleaseYear, DurationText, IntroText, IntroMsValue, EomMs, CutId, AutomationCategory, FilePath,
+        Tempo, Bpm, Energy, Mood, Gender, Key, Notes, IsActive, IsHoldback, string.Join("|", Keywords),
+        string.Join("|", Dayparts.Select(d => $"{d.Day}/{d.Hour}").OrderBy(x => x)), WriteCartOnSave,
+    });
+    public bool HasUnsavedChanges => _original is not null && FormSignature() != _baseline;
 
     public void DaypartsChanged() => HasDayparts = Dayparts.Count > 0;
 
@@ -203,6 +252,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
     /// <summary>Validate and save; true when the dialog may close.</summary>
     public async Task<bool> SaveAsync()
     {
+        if (Saving) return false;      // one save at a time (Save clicked during a Back/Next save, key repeat)
         Error = null;
         int durMs; int? introMs;
         try
@@ -237,6 +287,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
                 if (!r.Eom.Item1) problems.Add("EOM (SEG): " + r.Eom.Item2);
                 if (problems.Count > 0) await Dialogs.AlertAsync("Saved to the library, but the CART timers were not written:\n" + string.Join("\n", problems), "CART chunk");
             }
+            _baseline = FormSignature();
             return true;
         }
         catch (Exception e) { Error = e.Message.Length > 0 ? e.Message : "Save failed."; return false; }

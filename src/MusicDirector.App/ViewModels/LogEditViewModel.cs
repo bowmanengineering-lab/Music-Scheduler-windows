@@ -471,8 +471,10 @@ public sealed partial class LogEditViewModel : ViewModelBase
     {
         if (!row.HasSong) return;
         var owner = MainWindow; if (owner is null) return;
-        var win = new SongEditWindow(new SongEditViewModel(_main, row.Entry.SongId!));
-        await win.ShowDialog<bool>(owner);
+        var songs = Entries.Where(e => e.HasSong).Select(e => e.Entry.SongId!).Distinct().ToList();
+        var win = new SongEditWindow(new SongEditViewModel(_main, row.Entry.SongId!, songs));
+        var edited = await win.ShowDialog<bool>(owner);
+        if (edited || win.SavedAny) await ReloadLog();
     }
 
     // ── Mix preview ───────────────────────────────────────────────────────────

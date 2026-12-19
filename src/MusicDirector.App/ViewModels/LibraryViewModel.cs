@@ -326,9 +326,9 @@ public sealed partial class LibraryViewModel : ViewModelBase
     public async Task EditSong(SongRow row)
     {
         var owner = MainWindow; if (owner is null) return;
-        var win = new SongEditWindow(new SongEditViewModel(_main, row.Song.Id));
+        var win = new SongEditWindow(new SongEditViewModel(_main, row.Song.Id, _filtered.Select(r => r.Id).ToList()));
         var saved = await win.ShowDialog<bool>(owner);
-        if (saved) await RunAsync(Load);
+        if (saved || win.SavedAny) await RunAsync(Load);
     }
 
     [RelayCommand]
