@@ -177,7 +177,8 @@ public sealed class ImportService
         if (row.IsMp3 && row.ArtistName.Length == 0) row.ParseErrors.Add(NoArtistNote);
     }
 
-    public sealed record ImportResult(string FileName, string? SongId, string? ArtistId, bool ArtistCreated, string? Error);
+    /// <param name="ExistingSongId">Set when the row was refused because this file is already a song in the library (it can be updated from the file instead).</param>
+    public sealed record ImportResult(string FileName, string? SongId, string? ArtistId, bool ArtistCreated, string? Error, string? ExistingSongId = null);
 
     /// <summary>Save the rows. Each row is its own transaction, so one failure never undoes the
     /// others. Songs without a category go to the "??" category inactive.</summary>
@@ -200,6 +201,45 @@ public sealed class ImportService
         return results;
     }
 
+    /// <summary>For rows whose file is already a song: refresh that song's title, artist, album, year and (when it has none) cut number from the
+    /// file, leaving category, markers, rotation settings and history alone. Each row is its own transaction.</summary>
+    public List<ImportResult> UpdateExisting(Tenant t, IEnumerable<ScannedRow> rows)
+    {
+        var results = new List<ImportResult>();
+        using var c = _db.Open();
+        foreach (var r in rows)
+        {
+            try
+            {
+                using var tx = c.BeginTransaction(deferred: false);
+                var path = (r.FilePath ?? "").Trim();
+                var song = path.Length == 0 ? null : LibraryService.FindSongByFilePath(c, path, groupId: t.GroupId, tx: tx);
+                if (song is null) { results.Add(new ImportResult(r.FileName, null, null, false, "This file is not in the library")); continue; }
+                bool artistCreated = false;
+                // only what the file itself says (tags, CART/SCOT) or what was typed on the row; a guess from the file name never replaces a library value
+                if (r.TagHasTitle && r.Title.Trim().Length > 0) song.Title = r.Title.Trim();
+                if (r.TagHasArtist && LibraryService.CleanArtistName(r.ArtistName).Length > 0)
+                {
+                    var artist = LibraryService.FindArtistByName(c, r.ArtistName, t.GroupId, tx);
+                    if (artist is null) { artist = new Artist { GroupId = t.GroupId, Name = LibraryService.CleanArtistName(r.ArtistName) }; Db.Insert(c, artist, tx); artistCreated = true; }
+                    song.ArtistId = artist.Id;
+                }
+                if (r.TagHasAlbum && (r.Album ?? "").Trim().Length > 0) song.Album = r.Album!.Trim();
+                if (r.ReleaseYear > 0) song.ReleaseYear = r.ReleaseYear;
+                var cut = (r.CutId ?? "").Trim();
+                if (cut.Length > 0 && string.IsNullOrWhiteSpace(song.CutId)
+                    && Db.Scalar(c, "SELECT 1 FROM songs WHERE group_id = @g AND trim(cut_id) = @cut AND id != @id", new { g = t.GroupId, cut, id = song.Id }, tx) is null)
+                    song.CutId = cut;
+                song.UpdatedAt = DateTime.UtcNow;
+                Db.Update(c, song, tx);
+                tx.Commit();
+                results.Add(new ImportResult(r.FileName, song.Id, song.ArtistId, artistCreated, null));
+            }
+            catch (Exception e) { results.Add(new ImportResult(r.FileName, null, null, false, "Could not update this song: " + e.Message)); }
+        }
+        return results;
+    }
+
     private static ImportResult ImportOne(SqliteConnection c, SqliteTransaction tx, Tenant t, ScannedRow r)
     {
         var cutId = (r.CutId ?? "").Trim();
@@ -207,16 +247,16 @@ public sealed class ImportService
         if (r.DurationMs <= 0 && filePath.Length > 0) return new ImportResult(r.FileName, null, null, false, "The file has no readable length (damaged or not audio)");
         if (!string.IsNullOrEmpty(r.CategoryId) && Db.Scalar(c, "SELECT 1 FROM categories WHERE id = @id AND group_id = @g", new { id = r.CategoryId, g = t.GroupId }, tx) is null)
             return new ImportResult(r.FileName, null, null, false, "Unknown category");
-        if (cutId.Length > 0)
-        {
-            var existing = Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE group_id = @g AND trim(cut_id) = @cut", new { g = t.GroupId, cut = cutId }, tx);
-            if (existing is not null) return new ImportResult(r.FileName, null, null, false, $"Cut # {cutId} already exists ({existing.Title})");
-        }
         if (filePath.Length > 0)
         {
             var existing = LibraryService.FindSongByFilePath(c, filePath, tx: tx);
             if (existing is not null)
-                return new ImportResult(r.FileName, null, null, false, existing.GroupId == t.GroupId ? $"File path already exists ({existing.Title})" : "File path is already used by another song");
+                return new ImportResult(r.FileName, null, null, false, existing.GroupId == t.GroupId ? $"Already in the library as \"{existing.Title}\"" : "File path is already used by another song", existing.GroupId == t.GroupId ? existing.Id : null);
+        }
+        if (cutId.Length > 0)
+        {
+            var existing = Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE group_id = @g AND trim(cut_id) = @cut", new { g = t.GroupId, cut = cutId }, tx);
+            if (existing is not null) return new ImportResult(r.FileName, null, null, false, $"Cut # {cutId} already exists ({existing.Title})");
         }
         bool artistCreated = false;
         string? artistId = null;

@@ -310,4 +310,49 @@ public class WavFilenameTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void ReImportOfAKnownFile_IsRefusedWithItsSongId_AndUpdateExistingRefreshesTagsOnly()
+    {
+        using var env = new TestEnv();
+        var imp = new ImportService(env.Db);
+        var cat = env.Cat("Cat", 1, 120);
+        var row = imp.Scan(Fx("tagged.mp3")); row.CategoryId = cat.Id;
+        var first = imp.Confirm(env.T, new[] { row }).Single();
+        Assert.Null(first.Error);
+        // the song was imported earlier with the file name as its title, and has been hand-tuned since
+        using (var c = env.Db.Open())
+            MusicDirector.Core.Data.Db.Execute(c, "UPDATE songs SET title = 'Fixture Artist - Fixture Song', intro_duration_ms = 4321, album = '' WHERE id = @id", new { id = first.SongId });
+        var again = imp.Scan(Fx("tagged.mp3")); again.CategoryId = "";
+        var refused = imp.Confirm(env.T, new[] { again }).Single();
+        Assert.Null(refused.SongId); Assert.Equal(first.SongId, refused.ExistingSongId);
+        var upd = imp.UpdateExisting(env.T, new[] { again }).Single();
+        Assert.Null(upd.Error); Assert.Equal(first.SongId, upd.SongId);
+        var song = env.GetSong(first.SongId!);
+        Assert.Equal("Fixture Song", song.Title); Assert.Equal("Fixture Album", song.Album);
+        Assert.Equal(4321, song.IntroDurationMs);          // markers untouched
+        Assert.Equal(cat.Id, song.CategoryId);             // category untouched even though the re-scan had none
+        Assert.Single(new LibraryService(env.Db).ListSongs(env.T, null).Where(x => x.Id == first.SongId));
+        // a file that is not in the library is reported, not created
+        var other = imp.Scan(Fx("untagged.mp3"));
+        Assert.Equal("This file is not in the library", imp.UpdateExisting(env.T, new[] { other }).Single().Error);
+    }
+
+    [Fact]
+    public void UpdateExisting_NeverUsesAGuessFromTheFileName_AndCutNumberDoesNotHideTheKnownFile()
+    {
+        using var env = new TestEnv();
+        var imp = new ImportService(env.Db);
+        var cat = env.Cat("Cat2", 2, 120);
+        var untagged = imp.Scan(Fx("untagged.mp3")); untagged.CategoryId = cat.Id; untagged.CutId = "CUT9"; untagged.ArtistName = "Hand Typed";
+        var first = imp.Confirm(env.T, new[] { untagged }).Single(); Assert.Null(first.Error);
+        using (var c = env.Db.Open()) MusicDirector.Core.Data.Db.Execute(c, "UPDATE songs SET title = 'Good Hand Edited Title' WHERE id = @id", new { id = first.SongId });
+        var again = imp.Scan(Fx("untagged.mp3")); again.CutId = "CUT9";          // same file, same cut number, no tags: only a file-name guess
+        var refused = imp.Confirm(env.T, new[] { again }).Single();
+        Assert.Equal(first.SongId, refused.ExistingSongId);                       // recognised as the same file even though the cut number matches too
+        Assert.Null(imp.UpdateExisting(env.T, new[] { again }).Single().Error);
+        var song = env.GetSong(first.SongId!);
+        Assert.Equal("Good Hand Edited Title", song.Title);                       // a name guess never replaces it
+        Assert.Equal(env.GetSong(first.SongId!).ArtistId, song.ArtistId);
+    }
 }

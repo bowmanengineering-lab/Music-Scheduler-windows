@@ -61,8 +61,8 @@ public sealed class ImportDetailsWindow : Window
         catBox.SelectionChanged += (_, _) => row.Category = catBox.SelectedItem as CategoryChoice;
 
         var grid = new UniformGrid { Columns = 2 };
-        grid.Children.Add(Field("Title", Text(r.Title, v => r.Title = v)));
-        grid.Children.Add(Field("Artist", Text(r.ArtistName, v => r.ArtistName = v)));
+        grid.Children.Add(Field("Title", Text(r.Title, v => { r.Title = v; r.TagHasTitle = true; })));
+        grid.Children.Add(Field("Artist", Text(r.ArtistName, v => { r.ArtistName = v; r.TagHasArtist = true; })));
         grid.Children.Add(Field("Cut #", Text(r.CutId, v => r.CutId = v, "Automation ID from SCOT/CART")));
         grid.Children.Add(Field("Automation Category", Text(r.AutomationCategory, v => row.AutomationCategory = v)));
         grid.Children.Add(Field("File Path", Text(r.FilePath, v => r.FilePath = v)));

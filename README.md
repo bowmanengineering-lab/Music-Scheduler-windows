@@ -119,3 +119,10 @@ The Commodores). Links work both ways and are direct only (not chained). The sch
 play by the artist when checking the artist-separation rule, in generation, the log editor and its candidates. Links already
 stored in the database (the column is shared with the web app, which does not enforce them yet) take effect, and one-way
 links written elsewhere show up on, and can be removed from, either card.
+
+## Re-importing files already in the library
+
+A file whose path is already a song is not imported twice. Its row shows an IN LIBRARY badge and an "Update N songs
+already in the library from these files" button refreshes those songs' title, artist, album and year from what the file
+itself says (ID3 or CART/SCOT data, or what was typed on the row). Names guessed from the file name are never used.
+Category, markers, rotation settings and history are kept.

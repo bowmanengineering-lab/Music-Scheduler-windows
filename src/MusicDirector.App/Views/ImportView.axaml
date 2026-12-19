@@ -54,6 +54,7 @@
           </StackPanel>
           <Button Classes="sm danger" Content="{Binding DeleteLabel}" Command="{Binding DeleteSelectedCommand}" IsEnabled="{Binding CanDeleteSelected}" Margin="0,0,12,4" />
           <Button Classes="sm" Content="Clear" Command="{Binding ClearCommand}" Margin="0,0,6,4" />
+          <Button Classes="sm primary" Content="{Binding UpdateExistingLabel}" Command="{Binding UpdateExistingCommand}" IsEnabled="{Binding CanUpdateExisting}" IsVisible="{Binding HasExisting}" Margin="0,0,12,4" ToolTip.Tip="These files are already songs. Refresh their title, artist, album and year from the file; category, markers and history stay as they are." />
           <Button Classes="sm primary" Content="{Binding ImportSelectedLabel}" Command="{Binding ImportSelectedCommand}" IsEnabled="{Binding CanImportSelected}" Margin="0,0,6,4" />
           <Button Classes="sm" Content="{Binding ImportLabel}" Command="{Binding ImportCommand}" IsEnabled="{Binding CanImport}" Margin="0,0,0,4" />
         </WrapPanel>
@@ -83,7 +84,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="4,0">
                   <TextBlock Text="{Binding Chunks}" FontSize="10" Classes="muted" VerticalAlignment="Center" />
                   <Border Classes="badge" Background="#e05c5c" IsVisible="{Binding HasError}" ToolTip.Tip="{Binding ErrorText}"><TextBlock Text="ERR" /></Border>
-                  <Border Classes="badge" Background="#e0a43c" IsVisible="{Binding HasImportError}" ToolTip.Tip="{Binding ImportError}"><TextBlock Text="NOT IMPORTED" /></Border>
+                  <Border Classes="badge" Background="#e0a43c" IsVisible="{Binding HasImportError}" ToolTip.Tip="{Binding ImportError}"><TextBlock Text="{Binding BadgeText}" /></Border>
                 </StackPanel>
               </DataTemplate></DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>

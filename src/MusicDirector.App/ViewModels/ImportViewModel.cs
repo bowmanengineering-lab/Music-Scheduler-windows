@@ -22,6 +22,10 @@ public sealed partial class ImportRow : ObservableObject
     /// <summary>Why the last import attempt rejected this row (it stays in the list until fixed or removed).</summary>
     [ObservableProperty] private string? _importError;
     public bool HasImportError => ImportError is not null;
+    /// <summary>The file is already a song in the library; it can be updated from the file's tags.</summary>
+    [ObservableProperty] private bool _alreadyInLibrary;
+    public string BadgeText => AlreadyInLibrary ? "IN LIBRARY" : "NOT IMPORTED";
+    partial void OnAlreadyInLibraryChanged(bool value) { OnPropertyChanged(nameof(BadgeText)); _owner.ExistingChanged(); }
     partial void OnImportErrorChanged(string? value) => OnPropertyChanged(nameof(HasImportError));
 
     public ImportRow(ImportViewModel owner, ImportService.ScannedRow row, string relativePath, string sourcePath)
@@ -110,6 +114,11 @@ public sealed partial class ImportViewModel : ViewModelBase
     public bool CanImportSelected => !Importing && !IsScanning && SelectedCount > 0;
     public bool CanCreateCat => NewCatName.Trim().Length > 0 && NewCatCode.Trim().Length > 0;
     public bool ShowIntroBar => HasResults && ImportedWithFiles > 0;
+    public int ExistingCount => Rows.Count(r => r.AlreadyInLibrary);
+    public bool HasExisting => ExistingCount > 0;
+    public bool CanUpdateExisting => !Importing && !IsScanning && HasExisting;
+    public string UpdateExistingLabel => Importing ? "Updating…" : $"Update {ExistingCount} song{(ExistingCount == 1 ? "" : "s")} already in the library from these files";
+    internal void ExistingChanged() { OnPropertyChanged(nameof(ExistingCount)); OnPropertyChanged(nameof(CanUpdateExisting)); OnPropertyChanged(nameof(HasExisting)); OnPropertyChanged(nameof(UpdateExistingLabel)); }
     public string IntroCountLabel => $"{ImportedWithFiles} song{(ImportedWithFiles == 1 ? "" : "s")} imported with file paths";
     public bool IntroIdle => IntroStatus == "idle";
     public bool IntroRunning => IntroStatus == "running";
@@ -141,7 +150,7 @@ public sealed partial class ImportViewModel : ViewModelBase
         OnPropertyChanged(nameof(CanApplyBulk));
         if (value?.Id == "__new__") { ShowNewCategory = true; BulkCategory = BulkChoices[0]; }
     }
-    partial void OnImportingChanged(bool value) { foreach (var p in new[] { nameof(ImportLabel), nameof(CanImport), nameof(ImportSelectedLabel), nameof(CanImportSelected) }) OnPropertyChanged(p); }
+    partial void OnImportingChanged(bool value) { foreach (var p in new[] { nameof(ImportLabel), nameof(CanImport), nameof(ImportSelectedLabel), nameof(CanImportSelected), nameof(CanUpdateExisting) }) OnPropertyChanged(p); ExistingChanged(); }
     partial void OnIsScanningChanged(bool value) { OnPropertyChanged(nameof(CanImport)); OnPropertyChanged(nameof(CanImportSelected)); }
     partial void OnScanDoneChanged(int value) => OnPropertyChanged(nameof(ScanLabel));
     partial void OnScanTotalChanged(int value) => OnPropertyChanged(nameof(ScanLabel));
@@ -156,6 +165,7 @@ public sealed partial class ImportViewModel : ViewModelBase
     private void RowsChanged()
     {
         foreach (var p in new[] { nameof(HasRows), nameof(ScannedLabel), nameof(SelectedCount), nameof(ApplyLabel), nameof(DeleteLabel), nameof(CanApplyBulk), nameof(CanDeleteSelected), nameof(ImportLabel), nameof(CanImport), nameof(ImportSelectedLabel), nameof(CanImportSelected) }) OnPropertyChanged(p);
+        ExistingChanged();
     }
 
     public override Task OnActivatedAsync() => RunAsync(() =>
@@ -191,6 +201,7 @@ public sealed partial class ImportViewModel : ViewModelBase
         foreach (var r in Rows)
         {
             r.Row.FilePath = BuildFilePath(r.FileName, r.RelativePath);
+            if (r.AlreadyInLibrary || r.HasImportError) { r.AlreadyInLibrary = false; r.ImportError = null; }   // the path changed: try again from scratch
             var auto = ImportService.ExtractAutoCat(r.Row.FilePath);
             if (auto.Length == 0) auto = ImportService.ExtractAutoCat(r.RelativePath);
             if (auto.Length > 0) r.AutomationCategory = auto;
@@ -411,7 +422,7 @@ public sealed partial class ImportViewModel : ViewModelBase
                 var ok = res.SongId is not null && res.Error is null;
                 Results.Add(new ImportResultRow(res.FileName, ok ? "✓ Imported" : "✗ " + res.Error, ok, res.ArtistCreated ? "+ artist created" : ""));
                 if (ok) { Rows.Remove(rows[i]); if (rows[i].Row.FilePath.Length > 0) okIds.Add((res.SongId!, rows[i].Row.FilePath, rows[i].Row.Title, rows[i].Row.Bpm > 0)); }
-                else rows[i].ImportError = res.Error ?? "not imported";
+                else { rows[i].ImportError = res.Error ?? "not imported"; rows[i].AlreadyInLibrary = res.ExistingSongId is not null; }
             }
             HasResults = true; RowsChanged();
             _importedIds = okIds.Select(x => x.Id).ToList();
@@ -425,6 +436,31 @@ public sealed partial class ImportViewModel : ViewModelBase
         }
         catch (Exception e) { await Dialogs.AlertAsync("Import failed: " + e.Message); }
         finally { Importing = false; }
+    }
+
+    /// <summary>Rows refused because the file is already a song: refresh those songs from the file's tags instead.</summary>
+    [RelayCommand]
+    private async Task UpdateExisting()
+    {
+        var rows = Rows.Where(r => r.AlreadyInLibrary).ToList();
+        if (rows.Count == 0 || Importing) return;
+        if (!await Dialogs.ConfirmAsync($"Update {rows.Count} song{(rows.Count == 1 ? "" : "s")} in the library from these files?\n\nTitle, artist, album and year are replaced with what the file itself says (its tags or CART/SCOT data). Category, markers and play history are kept. Values guessed from a file name are never used.", "Update songs", "Update")) return;
+        Importing = true; Error = null;
+        try
+        {
+            var t = _main.Tenant;
+            var results = await Task.Run(() => _main.State.Import.UpdateExisting(t, rows.Select(r => r.Row)));
+            Results.Clear();
+            for (int i = 0; i < results.Count && i < rows.Count; i++)
+            {
+                var res = results[i]; var ok = res.SongId is not null && res.Error is null;
+                Results.Add(new ImportResultRow(res.FileName, ok ? "✓ Updated from the file" : "✗ " + res.Error, ok, res.ArtistCreated ? "+ artist created" : ""));
+                if (ok) Rows.Remove(rows[i]); else { rows[i].ImportError = res.Error; rows[i].AlreadyInLibrary = false; }
+            }
+            HasResults = true; RowsChanged(); ExistingChanged();
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("Update failed: " + e.Message); }
+        finally { Importing = false; ExistingChanged(); }
     }
 
     // ── Post-import intro detection ───────────────────────────────────────────
