@@ -548,6 +548,30 @@ public sealed partial class ClocksViewModel : ViewModelBase
 
     [RelayCommand] private void RemovePosition(PositionVm p) { Positions.Remove(p); PositionsChanged(); }
 
+    private static ClockPosition? _clip;   // shared by every clock, so a line can be copied into another clock
+    public bool CanPaste => _clip is not null && Selected is not null;
+
+    /// <summary>Ctrl+C: remember this line (type, category, alternates, event, start, break length, note).</summary>
+    public void CopyPosition(PositionVm p) { var d = p.ToPosition(0); d.Id = ""; d.AlternateCategoryIds = d.AlternateCategoryIds.ToList(); _clip = d; OnPropertyChanged(nameof(CanPaste)); }
+
+    /// <summary>Ctrl+V: a new line like the copied one goes below the given line (at the end when there is none).</summary>
+    public PositionVm? PastePosition(PositionVm? after)
+    {
+        if (_clip is not { } c || Selected is null) return null;
+        var data = new ClockPosition
+        {
+            // a category that does not exist here (a clock copied from another group) is left out instead of saved dangling
+            Id = "", PositionType = c.PositionType, CategoryId = c.CategoryId is { } cid && CategoryById(cid) is not null ? cid : null,
+            AlternateCategoryIds = c.AlternateCategoryIds.Where(a => CategoryById(a) is not null).ToList(), EventId = c.EventId,
+            OffsetSeconds = c.OffsetSeconds, IsBreak = c.IsBreak, BreakDurationMs = c.BreakDurationMs, Notes = c.Notes,
+        };
+        var copy = new PositionVm(this, data);
+        var i = after is null ? -1 : Positions.IndexOf(after);
+        if (i >= 0) Positions.Insert(i + 1, copy); else Positions.Add(copy);
+        ResolveEvent(copy); PositionsChanged();
+        return copy;
+    }
+
     /// <summary>Right-click → Duplicate: an exact copy of the line goes right below it.</summary>
     [RelayCommand]
     private void DuplicatePosition(PositionVm p)

@@ -97,6 +97,13 @@ public sealed partial class CandidateRow : ObservableObject
     public string ViolationText => string.Join(", ", Candidate.Violations.Select(v => v.Label.Length > 0 ? v.Label : v.RuleName));
 }
 
+/// <summary>One line of the "In the log" strip on the candidate card: a neighbouring song, the candidate itself, or a break between songs.</summary>
+public sealed record CtxRow(string Time, string Title, string Artist, string Dur, string Detail, bool IsCandidate, bool IsBreak, string Transition)
+{
+    public bool HasTransition => Transition.Length > 0;
+    public string Mark => IsCandidate ? "▶" : IsBreak ? "⏸" : "";
+}
+
 public sealed class LibSongRow
 {
     public Song Song { get; }
@@ -126,6 +133,11 @@ public sealed partial class LogEditViewModel : ViewModelBase
     public ObservableCollection<LogRow> Logs { get; } = new();
     public ObservableCollection<EntryRow> Entries { get; } = new();
     public ObservableCollection<CandidateRow> Candidates { get; } = new();
+    /// <summary>The candidate card's "In the log" strip: at least two songs before the slot, the candidate, at least two songs after.</summary>
+    public ObservableCollection<CtxRow> BubbleContext { get; } = new();
+    public bool HasBubbleContext => BubbleContext.Count > 0;
+    private Song? _ctxPrev, _ctxCand, _ctxNext;
+    private string _ctxPrevId = "", _ctxNextId = "";
     public ObservableCollection<LibSongRow> LibrarySongs { get; } = new();
     public ObservableCollection<LibSongRow> FallbackSongs { get; } = new();
     public ObservableCollection<CategoryChoice> MusicCategories { get; } = new();
@@ -509,6 +521,7 @@ public sealed partial class LogEditViewModel : ViewModelBase
     {
         if (!row.HasSong) return Task.CompletedTask;
         _bubblePinned = true; SelectedCandidate = null;
+        BubbleContext.Clear(); _ctxPrev = _ctxNext = _ctxCand = null; OnPropertyChanged(nameof(HasBubbleContext));
         BubbleArtist = row.Artist; BubbleNote = "";
         return LoadBubble(row.Entry.Song!);
     }
@@ -527,10 +540,86 @@ public sealed partial class LogEditViewModel : ViewModelBase
         if (!pinned && _bubblePinned) return;    // a pinned map stays until closed
         _bubblePinned = pinned;
         BubbleTitle = c.Title; BubbleArtist = c.Artist; BubbleNote = c.FailsHard ? "Fails hard rules: " + c.ViolationText : c.ViolationText.Length > 0 ? "Soft: " + c.ViolationText : "";
+        BuildContext(c);
         ShowBubble = true;
         await LoadCandidateMap(c);
         if (BubbleTitle == c.Title) { BubblePlays = c.MapPlays; BubbleArtistPlays = c.MapArtistPlays; }
     }
+
+    private static string Mm(int ms) => ms <= 0 ? "—" : $"{ms / 60000}:{ms / 1000 % 60:00}";
+    private static string Info(Song s) => string.Join(" · ", new[] { s.Bpm > 0 ? s.Bpm + " BPM" : "", s.Key ?? "", s.Energy > 0 ? "E" + s.Energy : "", s.Tempo ?? "" }.Where(x => x.Length > 0));
+
+    /// <summary>How one song leads into the next, in the numbers a music director reads at a join.</summary>
+    private static string Join(Song a, Song b)
+    {
+        var parts = new List<string>();
+        if (a.Bpm > 0 && b.Bpm > 0) parts.Add($"BPM {a.Bpm} → {b.Bpm} ({b.Bpm - a.Bpm:+0;-0;0})");
+        if (!string.IsNullOrEmpty(a.Key) && !string.IsNullOrEmpty(b.Key)) parts.Add($"key {a.Key} → {b.Key}");
+        if (a.Energy > 0 && b.Energy > 0 && a.Energy != b.Energy) parts.Add($"energy {a.Energy} → {b.Energy}");
+        if (!string.IsNullOrEmpty(a.Tempo) && !string.IsNullOrEmpty(b.Tempo) && a.Tempo != b.Tempo) parts.Add($"tempo {a.Tempo} → {b.Tempo}");
+        return string.Join("  ·  ", parts);
+    }
+
+    /// <summary>Fill the card's strip for this candidate: the two songs before the selected slot and the two after (more when a break sits between),
+    /// so every join into and out of the candidate can be read, and heard with the preview buttons.</summary>
+    private void BuildContext(CandidateRow c)
+    {
+        BubbleContext.Clear(); _ctxPrev = _ctxNext = null; _ctxCand = c.Song;
+        if (SelectedEntry is null) { OnPropertyChanged(nameof(HasBubbleContext)); return; }
+        var list = Entries.ToList(); var i = list.IndexOf(SelectedEntry);
+        if (i < 0) { OnPropertyChanged(nameof(HasBubbleContext)); return; }
+        // walk outwards, keeping songs (and the spot breaks between them) until two songs are found on each side
+        var before = new List<EntryRow>(); int songs = 0;
+        for (int j = i - 1; j >= 0 && songs < 2; j--)
+        {
+            if (list[j].HasSong) { before.Insert(0, list[j]); songs++; }
+            else if (list[j].IsSpotBreak || list[j].IsUnscheduled) before.Insert(0, list[j]);
+        }
+        var after = new List<EntryRow>(); songs = 0;
+        for (int j = i + 1; j < list.Count && songs < 2; j++)
+        {
+            if (list[j].HasSong) { after.Add(list[j]); songs++; }
+            else if (list[j].IsSpotBreak || list[j].IsUnscheduled) after.Add(list[j]);
+        }
+        Song? last = null; bool afterBreak = false;
+        void AddRow(EntryRow r)
+        {
+            if (r.IsSpotBreak || r.IsUnscheduled) { BubbleContext.Add(new CtxRow(r.DisplayTime, "— " + (r.IsUnscheduled ? "empty slot" : r.View.EventTitle.Length > 0 ? r.View.EventTitle : "spot break") + " —", "", "", "", false, true, "")); afterBreak = true; return; }
+            var sg = r.Entry.Song!;
+            BubbleContext.Add(new CtxRow(r.DisplayTime, sg.Title, sg.Artist?.Name ?? "", Mm(sg.DurationMs), Info(sg), false, false, last is not null && !afterBreak ? Join(last, sg) : ""));
+            last = sg; afterBreak = false;
+        }
+        foreach (var r in before) AddRow(r);
+        var cs = c.Song;
+        BubbleContext.Add(new CtxRow(SelectedEntry.DisplayTime, cs.Title, cs.Artist?.Name ?? "", Mm(cs.DurationMs), Info(cs), true, false, last is not null && !afterBreak ? Join(last, cs) : ""));
+        _ctxPrev = last is not null && !afterBreak ? last : null; _ctxPrevId = "cand-in";
+        last = cs; afterBreak = false;
+        bool firstAfter = true;
+        foreach (var r in after)
+        {
+            if (firstAfter && r.HasSong) { _ctxNext = r.Entry.Song; _ctxNextId = "cand-out"; }
+            if (r.IsSpotBreak || r.IsUnscheduled) firstAfter = false;
+            AddRow(r); if (r.HasSong) firstAfter = false;
+        }
+        OnPropertyChanged(nameof(HasBubbleContext)); OnPropertyChanged(nameof(CanPreviewIn)); OnPropertyChanged(nameof(CanPreviewOut));
+    }
+
+    public bool CanPreviewIn => _ctxPrev is not null && _ctxCand is not null;
+    public bool CanPreviewOut => _ctxNext is not null && _ctxCand is not null;
+
+    /// <summary>Hear the join from the song before into the candidate (or from the candidate into the song after).</summary>
+    private void PreviewJoin(Song a, Song b, string id)
+    {
+        var tp = TransitionPlayer.Instance;
+        if (tp.IsPlaying) { tp.Stop(); return; }
+        var folder = _main.State.Settings.MusicFolder;
+        var pa = AudioPaths.ResolveAudioFile(a.FilePath, folder); var pb = AudioPaths.ResolveAudioFile(b.FilePath, folder);
+        if (pa is null || pb is null) { Error = "Audio file not found for the transition preview."; return; }
+        if (!tp.Start(id, pa, pb, a.DurationMs, a.SeguePointMs)) Error = tp.Error; else Flash(tp.Status, 6000);
+    }
+
+    [RelayCommand] private void PreviewCandidateIn() { if (_ctxPrev is not null && _ctxCand is not null) PreviewJoin(_ctxPrev, _ctxCand, _ctxPrevId); }
+    [RelayCommand] private void PreviewCandidateOut() { if (_ctxCand is not null && _ctxNext is not null) PreviewJoin(_ctxCand, _ctxNext, _ctxNextId); }
 
     /// <summary>The pointer left the candidate list: an unpinned map goes away.</summary>
     public void CandidatesLeft() { if (!_bubblePinned) ShowBubble = false; }

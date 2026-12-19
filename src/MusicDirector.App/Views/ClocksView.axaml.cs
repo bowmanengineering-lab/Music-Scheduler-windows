@@ -17,6 +17,8 @@ public partial class ClocksView : UserControl
         AddHandler(PointerPressedEvent, OnPositionPressedForDrag, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerMovedEvent, OnPositionMovedForDrag, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerPressedEvent, OnPositionRightClick, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, OnRowPressedMarkCurrent, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(GotFocusEvent, OnRowFocused, RoutingStrategies.Bubble, handledEventsToo: true);
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, OnPositionDragOver);
         AddHandler(DragDrop.DragLeaveEvent, (_, _) => ClearMark());
@@ -24,12 +26,55 @@ public partial class ClocksView : UserControl
     }
 
     private const string DragFormat = "md-clock-position";
+    private Border? _currentRow; private PositionVm? _currentVm;
+
+    /// <summary>The line last clicked is the "current" one: Ctrl+C copies it, Ctrl+V pastes below it.</summary>
+    private void SetCurrent(Border? row)
+    {
+        _currentRow?.Classes.Set("current", false);
+        _currentRow = row; _currentVm = row?.DataContext as PositionVm;
+        row?.Classes.Set("current", true);
+    }
+
+    /// <summary>The pasted line becomes the current one (its row exists only after the next layout pass).</summary>
+    private void HighlightPasted(PositionVm? pasted)
+    {
+        if (pasted is null) return;
+        _currentVm = pasted;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            var row = this.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("posrow") && ReferenceEquals(b.DataContext, pasted));
+            if (row is not null) SetCurrent(row);
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void OnRowFocused(object? sender, GotFocusEventArgs e)
+    {
+        if (e.Source is Control c && FindPosRow(c) is { } row) SetCurrent(row);   // Tab or click: the line you work in is the current one
+    }
+
+    private void OnRowPressedMarkCurrent(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source is Control c && FindPosRow(c) is { } row) SetCurrent(row);
+    }
     private Border? _mark;
     private void ClearMark() { _mark?.Classes.Set("droptarget", false); _mark?.Classes.Set("dropbelow", false); _mark = null; }
 
     /// <summary>Alt+Up / Alt+Down move the position that has keyboard focus (the keyboard way of dragging it).</summary>
     private void OnPositionKeyDown(object? sender, KeyEventArgs e)
     {
+        // Ctrl+C / Ctrl+V on a line copy and paste the whole line; inside a text box they stay plain text copy and paste
+        if (Vm is not null && e.KeyModifiers == KeyModifiers.Control && e.Key is Key.C or Key.V)
+        {
+            var f = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+            if (f is TextBox || f?.FindAncestorOfType<TextBox>(true) is not null) return;
+            if (Vm.Selected is null || !Vm.TabPositions) return;   // only while a clock's positions are on screen
+            if (_currentVm is not null && !Vm.Positions.Contains(_currentVm)) { _currentRow = null; _currentVm = null; }   // that line is gone (another clock, or deleted)
+            var vm = _currentVm;
+            if (e.Key == Key.C) { if (vm is not null) { Vm.CopyPosition(vm); e.Handled = true; } return; }
+            if (Vm.CanPaste) { e.Handled = true; HighlightPasted(Vm.PastePosition(vm)); }
+            return;
+        }
         if (Vm is null || e.KeyModifiers != KeyModifiers.Alt || e.Key is not (Key.Up or Key.Down)) return;
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         if (FindPosRow(focused) is not { DataContext: PositionVm p } row) return;
@@ -51,7 +96,9 @@ public partial class ClocksView : UserControl
         var insert = new MenuItem { Header = "Insert new line" }; insert.Click += (_, _) => vm.InsertPositionAboveCommand.Execute(p);
         var dup = new MenuItem { Header = "Duplicate" }; dup.Click += (_, _) => vm.DuplicatePositionCommand.Execute(p);
         var del = new MenuItem { Header = "Delete" }; del.Click += (_, _) => vm.RemovePositionCommand.Execute(p);
-        new ContextMenu { ItemsSource = new List<Control> { insert, dup, new Separator(), del } }.Open(row);
+        var copy = new MenuItem { Header = "Copy  (Ctrl+C)" }; copy.Click += (_, _) => { SetCurrent(row); vm.CopyPosition(p); };
+        var paste = new MenuItem { Header = "Paste below  (Ctrl+V)", IsEnabled = vm.CanPaste }; paste.Click += (_, _) => HighlightPasted(vm.PastePosition(p));
+        new ContextMenu { ItemsSource = new List<Control> { insert, dup, new Separator(), copy, paste, new Separator(), del } }.Open(row);
     }
 
     private Point _dragStart; private PositionVm? _dragPos; private bool _dragging;

@@ -290,6 +290,41 @@
               </StackPanel>
             </DockPanel>
             <ctl:BubbleMapControl Plays="{Binding BubblePlays}" ArtistPlays="{Binding BubbleArtistPlays}" Scale="1.9" />
+            <!-- In the log: two songs before, the candidate, two songs after, with the numbers at every join -->
+            <StackPanel Spacing="4" IsVisible="{Binding HasBubbleContext}">
+              <TextBlock Classes="label" Text="IN THE LOG — AROUND THIS SLOT" />
+              <ItemsControl ItemsSource="{Binding BubbleContext}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:CtxRow">
+                    <StackPanel>
+                      <TextBlock Text="{Binding Transition}" IsVisible="{Binding HasTransition}" Classes="muted" FontSize="11" FontFamily="Consolas" Margin="86,2,0,2" />
+                      <Border Padding="6,3" CornerRadius="4" Background="{DynamicResource MdSurface3}" IsVisible="{Binding IsCandidate}" BorderBrush="{DynamicResource MdAccent}" BorderThickness="2,0,0,0">
+                        <Grid ColumnDefinitions="20,64,*,160,52,*">
+                          <TextBlock Grid.Column="0" Text="{Binding Mark}" FontWeight="Bold" Foreground="{DynamicResource MdAccent}" />
+                          <TextBlock Grid.Column="1" Text="{Binding Time}" FontFamily="Consolas" Classes="muted" />
+                          <TextBlock Grid.Column="2" Text="{Binding Title}" FontWeight="Bold" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                          <TextBlock Grid.Column="3" Text="{Binding Artist}" Classes="muted" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                          <TextBlock Grid.Column="4" Text="{Binding Dur}" FontFamily="Consolas" />
+                          <TextBlock Grid.Column="5" Text="{Binding Detail}" Classes="muted" FontSize="11" VerticalAlignment="Center" />
+                        </Grid>
+                      </Border>
+                      <Grid ColumnDefinitions="20,64,*,160,52,*" Margin="6,3" IsVisible="{Binding !IsCandidate}">
+                        <TextBlock Grid.Column="0" Text="{Binding Mark}" />
+                        <TextBlock Grid.Column="1" Text="{Binding Time}" FontFamily="Consolas" Classes="muted" />
+                        <TextBlock Grid.Column="2" Text="{Binding Title}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" FontStyle="Normal" />
+                        <TextBlock Grid.Column="3" Text="{Binding Artist}" Classes="muted" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                        <TextBlock Grid.Column="4" Text="{Binding Dur}" FontFamily="Consolas" />
+                        <TextBlock Grid.Column="5" Text="{Binding Detail}" Classes="muted" FontSize="11" VerticalAlignment="Center" />
+                      </Grid>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                <Button Classes="sm" Content="Hear the song before → this one" Command="{Binding PreviewCandidateInCommand}" IsEnabled="{Binding CanPreviewIn}" />
+                <Button Classes="sm" Content="Hear this one → the song after" Command="{Binding PreviewCandidateOutCommand}" IsEnabled="{Binding CanPreviewOut}" />
+              </StackPanel>
+            </StackPanel>
             <TextBlock Text="{Binding BubbleNote}" Classes="danger" TextWrapping="Wrap" IsVisible="{Binding BubbleNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Classes="primary" Content="Assign this song" Command="{Binding AssignSelectedCandidateCommand}" IsVisible="{Binding HasCandidateSelected}" />

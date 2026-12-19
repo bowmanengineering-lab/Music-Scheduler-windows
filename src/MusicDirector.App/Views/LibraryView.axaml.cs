@@ -18,6 +18,7 @@ public partial class LibraryView : UserControl
         Grid.SelectionChanged += OnGridSelection;
         Grid.Sorting += OnSorting;
         Grid.DoubleTapped += OnDoubleTapped;
+        Grid.AddHandler(PointerPressedEvent, OnGridPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         GridScrollKeeper.Attach(Grid);
         Grid.KeyDown += OnKeyDown;
     }
@@ -51,6 +52,37 @@ public partial class LibraryView : UserControl
     {
         var member = e.Column.SortMemberPath;
         if (_vm is not null && !string.IsNullOrEmpty(member)) _vm.Sort(member);
+    }
+
+    /// <summary>Right-click on a song: every bulk change on the selection, including assigning a category (or making a new one).</summary>
+    private void OnGridPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_vm is null || !e.GetCurrentPoint(Grid).Properties.IsRightButtonPressed || e.Source is not Control c) return;
+        if (c.FindAncestorOfType<DataGridColumnHeader>(true) is not null) return;
+        if (c.FindAncestorOfType<DataGridRow>(true)?.DataContext is not SongRow row) return;
+        e.Handled = true; Grid.Focus();
+        var vm = _vm;
+        vm.EnsureSelected(row);
+        var n = vm.SelectedCount;
+        var title = new MenuItem { Header = $"{n} song{(n == 1 ? "" : "s")} selected", IsEnabled = false };
+        var active = new MenuItem { Header = "Make Active" }; active.Click += (_, _) => vm.MakeActiveCommand.Execute(null);
+        var inactive = new MenuItem { Header = "Make Inactive" }; inactive.Click += (_, _) => vm.MakeInactiveCommand.Execute(null);
+        var fields = new MenuItem { Header = "Edit Fields…" }; fields.Click += (_, _) => vm.EditFieldsCommand.Execute(null);
+        var assign = new MenuItem { Header = "Assign category" }; ToolTip.SetTip(assign, "Songs given a category are made active");
+        var cats = new List<Control>();
+        foreach (var cat in vm.Categories.Where(x => !x.IsUncategorized))   // same list and order as the Assign category box
+        {
+            var id = cat.Id;
+            var item = new MenuItem { Header = $"{cat.ShortCode} — {cat.Name}" }; item.Click += (_, _) => _ = vm.AssignTo(id);
+            cats.Add(item);
+        }
+        if (cats.Count > 0) cats.Add(new Separator());
+        var fresh = new MenuItem { Header = "New category…" }; fresh.Click += (_, _) => _ = vm.AssignToNewCategory();
+        cats.Add(fresh);
+        assign.ItemsSource = cats;
+        var ai = new MenuItem { Header = "AI Tools…" }; ai.Click += (_, _) => vm.OpenAiToolsCommand.Execute(null);
+        var del = new MenuItem { Header = "Delete" }; del.Click += (_, _) => _ = vm.DeleteSelected();
+        new ContextMenu { ItemsSource = new List<Control> { title, new Separator(), active, inactive, fields, assign, ai, new Separator(), del } }.Open(Grid);
     }
 
     private void OnDoubleTapped(object? sender, TappedEventArgs e)

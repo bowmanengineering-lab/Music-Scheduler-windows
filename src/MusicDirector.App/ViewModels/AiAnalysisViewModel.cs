@@ -176,8 +176,6 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     private List<Song> GenderCandidates(IEnumerable<Song> songs) => songs
         .Where(x => !string.Equals(x.Gender, "instrumental", StringComparison.OrdinalIgnoreCase) && (OptRedo || string.IsNullOrWhiteSpace(x.Gender))).ToList();
 
-    public bool ShowPaidNotice => !ScopeEmpty && (OptCategory || OptTitles || OptGender);
-    public string PaidNotice => $"Will send {ScopeSongs.Count} songs ({ScopeLabel}) to the AI service — paid API calls. You will be asked to confirm.";
     public bool CanAnalyze => !ScopeEmpty && AnyOption;
     public string AnalyzeLabel => $"Analyze {ScopeSongs.Count} songs →";
     public bool ShowHints => OptCategory && !ScopeEmpty;
@@ -197,6 +195,9 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     public bool EomRunning => EomStatus == "running";
     public string EomBarText => $"EOM detection: {EomDone} of {EomTotal} songs · {EomPct:0}%" + EomStatus switch { "running" => " — reading the end of each song", "done" => " ✓ complete", "cancelled" => " cancelled", "failed" => " ✗ failed", _ => "" };
     public double EomPct => EomTotal == 0 ? 0 : EomDone * 100.0 / EomTotal;
+    private int _analyzedCount;
+    public bool NothingToChange => Rows.Count == 0 && string.IsNullOrEmpty(PartialError);
+    public string NothingToChangeText => $"{_analyzedCount} song{(_analyzedCount == 1 ? "" : "s")} analysed: nothing to change.";
     public string StatsText => $"{Rows.Count} analyzed" + (OptCategory ? $"   ● {Rows.Count(r => r.Confidence == "high")} high  ● {Rows.Count(r => r.Confidence == "medium")} medium  ● {Rows.Count(r => r.Confidence == "low")} low" : "") + $"   |  {ApplyCount} selected to apply";
     public bool ShowBpmBar => BpmTotal > 0 && BpmStatus.Length > 0;
     public bool BpmRunning => BpmStatus == "running";
@@ -250,7 +251,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     partial void OnNewCatNameChanged(string value) => OnPropertyChanged(nameof(CanCreateCat));
     partial void OnNewCatCodeChanged(string value) => OnPropertyChanged(nameof(CanCreateCat));
 
-    private void RefreshScope() { foreach (var p in new[] { nameof(ScopeSongs), nameof(ScopeEmpty), nameof(ShowPaidNotice), nameof(PaidNotice), nameof(CanAnalyze), nameof(AnalyzeLabel), nameof(ShowHints), nameof(AnyOption), nameof(ScopeIsAll), nameof(ScopeIsFiltered), nameof(ScopeIsSelUncat), nameof(ScopeIsSelAll), nameof(BackgroundOnly), nameof(ShowAiBar), nameof(ShowRedo), nameof(ShowGenderCol) }) OnPropertyChanged(p); }
+    private void RefreshScope() { foreach (var p in new[] { nameof(ScopeSongs), nameof(ScopeEmpty), nameof(CanAnalyze), nameof(AnalyzeLabel), nameof(ShowHints), nameof(AnyOption), nameof(ScopeIsAll), nameof(ScopeIsFiltered), nameof(ScopeIsSelUncat), nameof(ScopeIsSelAll), nameof(BackgroundOnly), nameof(ShowAiBar), nameof(ShowRedo), nameof(ShowGenderCol) }) OnPropertyChanged(p); }
     private void RowsChanged() { foreach (var p in new[] { nameof(StatsText), nameof(TabAll), nameof(TabHigh), nameof(TabMedium), nameof(TabLow), nameof(TabNone), nameof(ApplyCount), nameof(ApplyLabel), nameof(CanApply) }) OnPropertyChanged(p); }
 
     public override Task OnActivatedAsync() => RunAsync(() =>
@@ -340,7 +341,6 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
         if (OptCategory || OptTitles || (OptGender && genderNeed.Count > 0))
         {
             if (!AnthropicConfigured) { Error = "Anthropic API key not configured. Add it in Settings → AI Assistant, or set the ANTHROPIC_API_KEY environment variable."; return; }
-            if (!await Dialogs.ConfirmAsync($"Send {((OptCategory || OptTitles) ? scope.Count : genderNeed.Count)} songs ({ScopeLabel}) to the AI service for analysis?\n\nThis makes paid API calls.", "AI analysis", "Send")) return;
         }
         Error = null; PartialError = null; ApplyError = null; Notes.Clear(); OnPropertyChanged(nameof(HasNotes));
         Rows.Clear(); Visible.Clear();
@@ -490,7 +490,15 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
             if (OptIntros) StartIntros(scope);
             if (OptEom) StartEom(scope);
             OnPropertyChanged(nameof(HasNotes));
-            Tab = "all"; RowsChanged();
+            // without categories, the list holds the songs that have a change (every one ticked; unticking leaves it out of Apply);
+            // with BPM the rows must stay, the detection fills them in as it goes
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);   // let the queued per-song updates land first
+            ct.ThrowIfCancellationRequested();
+            if (gen != _runGen) return;   // cancelled or restarted while the updates were landing
+            _analyzedCount = analyzed.Count;
+            if (!OptCategory && !OptBpm && !BackgroundOnly)
+                foreach (var quiet in Rows.Where(r => !HasChange(r)).ToList()) Rows.Remove(quiet);
+            Tab = "all"; ApplyTab(); RowsChanged(); OnPropertyChanged(nameof(NothingToChange)); OnPropertyChanged(nameof(NothingToChangeText));   // ApplyTab itself: the tab is "all" already, so setting it again fills nothing
             Phase = BackgroundOnly ? "loading" : "review";
             if (BackgroundOnly)
             {
@@ -753,9 +761,15 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     /// <summary>Applied: go back to the Songs list and report there, so nothing has to be closed by hand.</summary>
     private async Task Finished(string text)
     {
-        DoneText = text; Phase = "done";
+        DoneText = text;
         _main.ShowTransient(text);                                   // first, so the result is shown even if the page change fails
-        if (_main.Page == "ai") { try { await _main.Navigate("library"); } catch (Exception e) { _main.AddNotice("Could not open the Songs list: " + e.Message); } }   // only when still on this page
+        if (_main.Page == "ai")
+        {
+            try { await _main.Navigate("library"); }   // straight back to the Songs list: nothing to click
+            catch (Exception e) { _main.AddNotice("Could not open the Songs list: " + e.Message); }
+        }
+        if (_main.Page != "ai") { Phase = "setup"; Rows.Clear(); Visible.Clear(); Notes.Clear(); OnPropertyChanged(nameof(HasNotes)); RowsChanged(); return; }   // left the page: it starts clean next time
+        Phase = "done";   // only when the page could not be left does the finished panel (with its Back to Songs button) show
     }
 
     [RelayCommand] private void CancelMerge() { Collision = false; }

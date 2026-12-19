@@ -10,6 +10,10 @@
     <c:HexBrushConverter x:Key="HexBrush" />
   </UserControl.Resources>
   <UserControl.Styles>
+    <Style Selector="Border.posrow.current">
+      <Setter Property="BorderBrush" Value="{DynamicResource MdAccent}" />
+      <Setter Property="BorderThickness" Value="3,0,0,1" />
+    </Style>
     <Style Selector="Border.posrow.droptarget">
       <Setter Property="BorderBrush" Value="{DynamicResource MdInk}" />
       <Setter Property="BorderThickness" Value="0,2,0,0" />

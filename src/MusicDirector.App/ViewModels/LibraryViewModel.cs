@@ -260,10 +260,46 @@ public sealed partial class LibraryViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task Assign()
+    private Task Assign() => AssignTo(AssignChoice?.Id);
+
+    /// <summary>Right-click on a selection: the clicked row becomes the whole selection unless it already belongs to it.</summary>
+    public void EnsureSelected(SongRow row)
     {
-        if (AssignChoice?.Id is not string cid) return;
-        if (!await ConfirmHidden("Assign the category to")) return;
+        if (SelectedIds.Contains(row.Id)) return;
+        PushHistory(); SelectedIds.Clear(); SelectedIds.Add(row.Id);
+        RecountSelection(); SelectionSync?.Invoke();
+    }
+
+    /// <summary>Right-click → Assign category → New category…: ask, make the category, then put the selected songs in it. Nothing is created
+    /// unless the assignment is going ahead (the hidden-songs question comes first).</summary>
+    public async Task AssignToNewCategory()
+    {
+        var owner = MainWindow; if (owner is null || SelectedIds.Count == 0) return;
+        string name = "", code = "";
+        while (true)
+        {
+            var win = new NewCategoryWindow(SelectedCount, Categories, name, code);
+            var cat = await win.ShowDialog<Category?>(owner);
+            if (cat is null) return;
+            if (!await ConfirmHidden("Assign the new category to")) return;
+            try { await Task.Run(() => _main.State.Library.CreateCategory(_main.Tenant, cat)); }
+            catch (Microsoft.Data.Sqlite.SqliteException e) when (e.SqliteErrorCode == 19)
+            {
+                // the database keeps names and codes unique across every library, not only this one
+                await Dialogs.AlertAsync("That name or code is already used by a category (it may belong to another library). Choose a different one.");
+                name = cat.Name; code = cat.ShortCode; continue;
+            }
+            catch (Exception e) { await Dialogs.AlertAsync("The category could not be created: " + e.Message); return; }
+            await RunAsync(Load);   // the new category is in the lists from now on
+            await AssignTo(cat.Id, confirm: false);
+            return;
+        }
+    }
+
+    public async Task AssignTo(string? cid, bool confirm = true)
+    {
+        if (cid is null) return;
+        if (confirm && !await ConfirmHidden("Assign the category to")) return;
         var ids = SelectedIds.ToList();
         try { await Task.Run(() => _main.State.Library.BulkAssignCategory(_main.Tenant, ids, cid)); }
         catch (Exception e) { await Dialogs.AlertAsync("Assign failed: " + e.Message); }
