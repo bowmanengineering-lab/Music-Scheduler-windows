@@ -4,20 +4,22 @@
              xmlns:ctl="using:MusicDirector.App.Controls"
              x:Class="MusicDirector.App.Views.PlayerBar"
              x:DataType="app:AudioPlayer">
-  <Border Background="{DynamicResource MdSurface}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,1,0,0" Padding="16,10" IsVisible="{Binding HasTrack}">
+  <Border Background="{DynamicResource MdSurface}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,1,0,0" Padding="16,0" Height="72">
     <DockPanel>
       <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,14,0">
-        <Button Classes="sm" Click="OnPlayPause" Width="40" ToolTip.Tip="Play / Pause (Space)" AutomationProperties.Name="Play or pause" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"><ctl:TransportGlyph Kind="{Binding PlayKind}" Size="14" /></Button>
-        <Button Classes="sm" Click="OnStop" Width="40" ToolTip.Tip="Stop" AutomationProperties.Name="Stop" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"><ctl:TransportGlyph Kind="Stop" Size="12" /></Button>
-        <Button Classes="sm" Content="−10s" Click="OnBack" ToolTip.Tip="Back 10 seconds" />
-        <Button Classes="sm" Content="+10s" Click="OnFwd" ToolTip.Tip="Forward 10 seconds" />
+        <Button Classes="sm" Click="OnPlayPause" IsEnabled="{Binding HasTrack}" Width="40" ToolTip.Tip="Play / Pause (Space)" AutomationProperties.Name="Play or pause" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"><ctl:TransportGlyph Kind="{Binding PlayKind}" Size="14" /></Button>
+        <Button Classes="sm" Click="OnStop" IsEnabled="{Binding HasTrack}" Width="40" ToolTip.Tip="Stop" AutomationProperties.Name="Stop" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"><ctl:TransportGlyph Kind="Stop" Size="12" /></Button>
+        <Button Classes="sm" Content="−10s" Click="OnBack" IsEnabled="{Binding HasTrack}" ToolTip.Tip="Back 10 seconds" />
+        <Button Classes="sm" Content="+10s" Click="OnFwd" IsEnabled="{Binding HasTrack}" ToolTip.Tip="Forward 10 seconds" />
       </StackPanel>
       <TextBlock DockPanel.Dock="Right" Text="{Binding PositionText}" Classes="mono" VerticalAlignment="Center" Margin="14,0,0,0" MinWidth="96" TextAlignment="Right" />
-      <StackPanel VerticalAlignment="Center" Spacing="2">
-        <TextBlock Text="{Binding NowPlayingLabel}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-        <Slider x:Name="Seek" Minimum="0" Maximum="{Binding DurationSeconds}" Value="{Binding PositionSeconds, Mode=OneWay}" VerticalAlignment="Center" />
-        <TextBlock Text="{Binding Error}" Classes="danger" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
-      </StackPanel>
+      <!-- always present, so the first play does not push the page up: idle shows "Nothing playing" and disabled controls -->
+      <Grid VerticalAlignment="Center" RowDefinitions="18,Auto">
+        <TextBlock Grid.Row="0" Text="{Binding NowPlayingLabel}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasTrack}" />
+        <TextBlock Grid.Row="0" Text="Nothing playing" Classes="muted" IsVisible="{Binding !HasTrack}" />
+        <TextBlock Grid.Row="0" Text="{Binding Error}" Classes="danger" TextTrimming="CharacterEllipsis" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource MdSurface}" />
+        <Slider Grid.Row="1" x:Name="Seek" Minimum="0" Maximum="{Binding SliderMax}" Value="{Binding PositionSeconds, Mode=OneWay}" VerticalAlignment="Center" IsEnabled="{Binding HasTrack}" />
+      </Grid>
     </DockPanel>
   </Border>
 </UserControl>

@@ -43,7 +43,9 @@ public sealed partial class AudioPlayer : ObservableObject, IDisposable
     public string PositionText => $"{Fmt(PositionSeconds)} / {Fmt(DurationSeconds)}";
     private static string Fmt(double s) => s < 0 || double.IsNaN(s) ? "0:00" : $"{(int)s / 60}:{(int)s % 60:00}";
     partial void OnPositionSecondsChanged(double value) => OnPropertyChanged(nameof(PositionText));
-    partial void OnDurationSecondsChanged(double value) => OnPropertyChanged(nameof(PositionText));
+    /// <summary>The seek slider needs a range even when nothing is loaded.</summary>
+    public double SliderMax => DurationSeconds > 0 ? DurationSeconds : 1;
+    partial void OnDurationSecondsChanged(double value) { OnPropertyChanged(nameof(PositionText)); OnPropertyChanged(nameof(SliderMax)); }
 
     /// <summary>Start playing. Returns false (with Error set) when the file cannot be opened.</summary>
     public bool Play(string filePath, string id, string label, double startSeconds = 0, double? stopAtSeconds = null)

@@ -315,6 +315,28 @@ public static class Smoke
                 }
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 Save(window, Path.Combine(outDir, $"{name}.png"));
+                if (vm.Current is LibraryViewModel && name == "library")
+                {
+                    // first play must not change the layout: the grid keeps its position and size, nothing jumps
+                    var lg = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<DataGrid>().FirstOrDefault(g => g.IsVisible && g.Bounds.Height > 40);
+                    var firstSong = state.Library.ListSongs(t).Select(x => Core.Scanner.AudioPaths.ResolveAudioFile(x.FilePath, state.Settings.MusicFolder)).FirstOrDefault(pth => pth is not null);
+                    var anyWav = Environment.GetEnvironmentVariable("MD_SMOKE_WAVS") is { Length: > 0 } wd && Directory.Exists(wd) ? Directory.EnumerateFiles(wd, "*.wav").FirstOrDefault() : null;
+                    var playFile = firstSong ?? anyWav;
+                    if (lg is not null && playFile is not null)
+                    {
+                        AudioPlayer.Instance.Stop(); await Task.Delay(200); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                        Rect GridRect() => new Rect(lg.TranslatePoint(new Point(0, 0), window) ?? default, lg.Bounds.Size);
+                        var r0 = GridRect(); var bar0 = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<PlayerBar>().First().Bounds.Height;
+                        AudioPlayer.Instance.Play(playFile, "layout-probe", "Layout probe");
+                        await Task.Delay(500); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                        var r1 = GridRect(); var bar1 = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<PlayerBar>().First().Bounds.Height;
+                        var okLayout = Math.Abs(r0.Y - r1.Y) < 0.5 && Math.Abs(r0.Height - r1.Height) < 0.5 && Math.Abs(r0.Width - r1.Width) < 0.5 && Math.Abs(bar0 - bar1) < 0.5 && bar1 > 40;
+                        report.AppendLine($"    first play does not shift the page: {(okLayout ? "ok" : "FAILED")} grid {r0.Y:0},{r0.Height:0} -> {r1.Y:0},{r1.Height:0}; player bar {bar0:0} -> {bar1:0}");
+                        if (!okLayout) failures++;
+                        AudioPlayer.Instance.Stop();
+                    }
+                    else report.AppendLine("    first play does not shift the page: SKIPPED (no grid or audio file)");
+                }
                 if (vm.Current is LibraryViewModel) AudioPlayer.Instance.Stop();
                 var err = (vm.Current as ViewModelBase)?.Error;
                 var newLines = sink.Lines.Skip(before).ToList();
