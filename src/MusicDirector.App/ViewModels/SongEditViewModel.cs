@@ -77,7 +77,9 @@ public sealed partial class SongEditViewModel : ViewModelBase
     [ObservableProperty] private string? _resolvedPath;
     private bool _syncingIntro;
     public bool HasAudioFile => ResolvedPath is not null;
-    partial void OnResolvedPathChanged(string? value) => OnPropertyChanged(nameof(HasAudioFile));
+    /// <summary>Only WAV files carry a CART chunk; an MP3's intro and EOM live in the database alone.</summary>
+    public bool CanWriteCart => ResolvedPath is string p && Core.Scanner.AudioFormats.IsWav(p);
+    partial void OnResolvedPathChanged(string? value) { OnPropertyChanged(nameof(HasAudioFile)); OnPropertyChanged(nameof(CanWriteCart)); if (!CanWriteCart) WriteCartOnSave = false; }
     partial void OnIntroMsValueChanged(int? value)
     {
         if (_syncingIntro) return;
@@ -217,7 +219,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
             var t = _main.Tenant;
             if (_original is null) await Task.Run(() => _main.State.Library.CreateSong(t, song));
             else await Task.Run(() => _main.State.Library.UpdateSong(t, song, _original));
-            if (WriteCartOnSave && ResolvedPath is string path && File.Exists(path))
+            if (WriteCartOnSave && CanWriteCart && ResolvedPath is string path && File.Exists(path))
             {
                 var problems = new List<string>();
                 var r = await Task.Run(() => (Intro: introMs is int im && im > 0 ? RiffParser.WriteCartIntroMs(path, im) : (true, "skipped"),

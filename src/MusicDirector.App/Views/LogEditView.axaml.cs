@@ -21,6 +21,7 @@ public partial class LogEditView : UserControl
             if (_vm is not null) _vm.ScrollTo += OnScrollTo;
         };
         Grid.DoubleTapped += OnGridDoubleTapped;
+        Grid.AddHandler(KeyDownEvent, OnGridKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);   // the grid itself would take Alt+arrows
         Grid.AddHandler(PointerPressedEvent, OnRowPressedForDrag, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         Grid.AddHandler(PointerMovedEvent, OnRowMovedForDrag, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         DragDrop.SetAllowDrop(Grid, true);
@@ -75,10 +76,26 @@ public partial class LogEditView : UserControl
             await DragDrop.DoDragDrop(e, data, DragDropEffects.Move);
 #pragma warning restore CS0618
         }
+        catch (Exception ex) { if (_vm is not null) _vm.ReorderError = ex.Message; }
         finally { _dragging = false; ClearDropMark(); }
     }
 
-    private void ClearDropMark() { _dropMark?.Classes.Set("droptarget", false); _dropMark = null; }
+    private void ClearDropMark() { _dropMark?.Classes.Set("droptarget", false); _dropMark?.Classes.Set("dropbelow", false); _dropMark = null; }
+
+    /// <summary>Alt+Up / Alt+Down move the selected row within its hour (the keyboard way of dragging it).</summary>
+    private async void OnGridKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_vm is null || e.KeyModifiers != KeyModifiers.Alt || e.Key is not (Key.Up or Key.Down)) return;
+        if (Grid.SelectedItem is not EntryRow row) return;
+        e.Handled = true;
+        try
+        {
+            await (e.Key == Key.Up ? _vm.MoveUpCommand : _vm.MoveDownCommand).ExecuteAsync(row);
+            var moved = _vm.Entries.FirstOrDefault(x => x.Id == row.Id);
+            if (moved is not null) { Grid.SelectedItem = moved; Grid.ScrollIntoView(moved, null); Grid.Focus(); }
+        }
+        catch (Exception ex) { _vm.ReorderError = ex.Message; }
+    }
 
     private (EntryRow? Dragged, EntryRow? Target, DataGridRow? TargetRow) DropInfo(DragEventArgs e)
     {
@@ -93,7 +110,9 @@ public partial class LogEditView : UserControl
         ClearDropMark();
         if (dragged is null || target is null || target == dragged || !_vm!.CanDropOn(dragged, target)) { e.DragEffects = DragDropEffects.None; return; }
         e.DragEffects = DragDropEffects.Move;
-        targetRow!.Classes.Set("droptarget", true); _dropMark = targetRow;
+        // the row lands where the marker is: above the target when dragging up, below it when dragging down
+        var below = _vm.Entries.IndexOf(dragged) < _vm.Entries.IndexOf(target);
+        targetRow!.Classes.Set(below ? "dropbelow" : "droptarget", true); _dropMark = targetRow;
         e.Handled = true;
     }
 
@@ -103,7 +122,8 @@ public partial class LogEditView : UserControl
         ClearDropMark();
         if (dragged is null || target is null || _vm is null || !_vm.CanDropOn(dragged, target)) return;
         e.Handled = true;
-        await _vm.MoveTo(dragged, target);
+        try { await _vm.MoveTo(dragged, target); }
+        catch (Exception ex) { _vm.ReorderError = ex.Message; }
     }
 
     /// <summary>Right-click on a row: Copy, Delete (clear the position), Replace (opens the candidates panel).</summary>
@@ -130,6 +150,13 @@ public partial class LogEditView : UserControl
             var del = new MenuItem { Header = "Delete (clear this position)" };
             del.Click += (_, _) => _vm.UnscheduleCommand.Execute(row);
             items.Add(del);
+        }
+        {
+            var up = new MenuItem { Header = "Move up", InputGesture = new KeyGesture(Key.Up, KeyModifiers.Alt), IsEnabled = row.CanMoveUp };
+            up.Click += async (_, _) => await _vm.MoveUpCommand.ExecuteAsync(row);
+            var down = new MenuItem { Header = "Move down", InputGesture = new KeyGesture(Key.Down, KeyModifiers.Alt), IsEnabled = row.CanMoveDown };
+            down.Click += async (_, _) => await _vm.MoveDownCommand.ExecuteAsync(row);
+            items.Add(up); items.Add(down);
         }
         if (row.HasSong)
         {

@@ -414,9 +414,18 @@ public sealed partial class LogEditViewModel : ViewModelBase
     public bool CanDropOn(EntryRow row, EntryRow target) => row != target && row.Entry.Hour == target.Entry.Hour;
 
     /// <summary>Drag and drop: the row takes the target row's place, the rest shift by one.</summary>
+    private bool _moving;
+
     public async Task MoveTo(EntryRow row, EntryRow target)
     {
-        if (Log is null || !CanDropOn(row, target)) return;
+        if (Log is null || _moving || !CanDropOn(row, target)) return;
+        _moving = true;
+        try { await MoveToCore(row, target); } finally { _moving = false; }
+    }
+
+    private async Task MoveToCore(EntryRow row, EntryRow target)
+    {
+        row = Entries.FirstOrDefault(e => e.Id == row.Id) ?? row; target = Entries.FirstOrDefault(e => e.Id == target.Id) ?? target;
         var list = Entries.ToList();
         var i = list.IndexOf(row); var j = list.IndexOf(target);
         if (i < 0 || j < 0) return;
@@ -435,7 +444,14 @@ public sealed partial class LogEditViewModel : ViewModelBase
 
     private async Task Move(EntryRow row, int delta)
     {
-        if (Log is null) return;
+        if (Log is null || _moving) return;
+        _moving = true;
+        try { await MoveCore(row, delta); } finally { _moving = false; }
+    }
+
+    private async Task MoveCore(EntryRow row, int delta)
+    {
+        row = Entries.FirstOrDefault(e => e.Id == row.Id) ?? row;   // the grid may still hold the pre-reload object
         var list = Entries.ToList();
         var i = list.IndexOf(row); var j = i + delta;
         if (i < 0 || j < 0 || j >= list.Count || list[j].Entry.Hour != row.Entry.Hour) return;

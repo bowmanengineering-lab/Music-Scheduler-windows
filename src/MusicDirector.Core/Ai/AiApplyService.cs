@@ -235,7 +235,7 @@ public sealed class AiApplyService
                 if (row is null) { errors.Add($"Song {e.SongId} not found"); continue; }
                 var label = row.Title.Length > 0 ? row.Title : row.Id;
                 if (e.IntroMs <= 0 || (row.DurationMs > 0 && e.IntroMs >= row.DurationMs)) { errors.Add($"{label}: intro {e.IntroMs} ms is outside the song length"); continue; }
-                if (writeCart)
+                if (writeCart && AudioFormats.IsWav(row.FilePath))   // an MP3 has no CART chunk: its intro is stored in the library only
                 {
                     var (path, why) = CartWriteTarget(c, row, musicFolder);
                     if (path is null) { errors.Add($"{label}: {why} — not applied"); continue; }

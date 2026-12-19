@@ -48,7 +48,14 @@ public sealed class ImportService
         public string Notes { get; set; } = "";
         public bool Selected { get; set; } = true;
         public bool HasError => ParseErrors.Count > 0;
+        // MP3 only: which fields the ID3 tags supplied (those are never overwritten by the file name)
+        public bool IsMp3 { get; set; }
+        public bool TagHasTitle { get; set; }
+        public bool TagHasArtist { get; set; }
+        public bool TagHasAlbum { get; set; }
     }
+
+    public const string NoArtistNote = "No artist in the ID3 tags or the file name.";
 
     private static readonly Regex ThreeChar = new("^[A-Za-z0-9]{3}$", RegexOptions.Compiled);
     private static readonly Regex SpCart = new(@"^sp(\d+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -59,7 +66,8 @@ public sealed class ImportService
     {
         if (string.IsNullOrEmpty(path)) return "";
         var parts = path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-        for (int i = parts.Length - 2; i >= 0; i--) if (ThreeChar.IsMatch(parts[i])) return parts[i];
+        for (int i = parts.Length - 2; i >= 0; i--)
+            if (ThreeChar.IsMatch(parts[i]) && !parts[i].Equals("mp3", StringComparison.OrdinalIgnoreCase) && !parts[i].Equals("wav", StringComparison.OrdinalIgnoreCase)) return parts[i];
         return "";
     }
 
@@ -77,9 +85,10 @@ public sealed class ImportService
         return (auto, cutId);
     }
 
-    public ScannedRow Scan(string path)
+    public ScannedRow Scan(string path, FilenamePattern pattern = FilenamePattern.ArtistTitle)
     {
         var row = new ScannedRow { FilePath = path, FileName = Path.GetFileName(path) };
+        if (AudioFormats.IsMp3(path)) return ScanMp3(row, path, pattern);
         try
         {
             var parsed = RiffParser.ParseFile(path);
@@ -98,6 +107,53 @@ public sealed class ImportService
             row.ParseErrors = new List<string> { "Could not read this file: " + e.Message };
         }
         return row;
+    }
+
+    /// <summary>MP3: title, artist, album, genre, year and BPM come from the ID3 tags; whatever the tags lack
+    /// is read from the file name by the chosen pattern. Length comes from the decoder the player uses.
+    /// There is no cart data in an MP3, so intro and EOM start empty (set them in the song editor).</summary>
+    private static ScannedRow ScanMp3(ScannedRow row, string path, FilenamePattern pattern)
+    {
+        row.IsMp3 = true;
+        row.ChunksFound = new List<string> { "MP3" };
+        try
+        {
+            var tag = AudioTags.Read(path);
+            row.TagHasTitle = tag.Title.Length > 0; row.TagHasArtist = tag.Artist.Length > 0; row.TagHasAlbum = tag.Album.Length > 0;
+            row.Title = tag.Title; row.ArtistName = tag.Artist; row.Album = tag.Album; row.Genre = tag.Genre; row.ReleaseYear = tag.Year;
+            if (tag.Bpm > 0) { row.Bpm = tag.Bpm; row.Tempo = BpmDetector.TempoLabel(tag.Bpm); }
+            row.DurationMs = tag.DurationMs; row.SampleRate = tag.SampleRate > 0 ? tag.SampleRate : 44100;
+            row.NumChannels = tag.Channels > 0 ? tag.Channels : 2; row.BitsPerSample = 16;
+            row.ChunksFound.Add(tag.TagTypes);
+            // the tag reader estimates a variable-bitrate length; the decoder knows it exactly
+            if (AudioDecoder.Duration(path) is { } exact && exact.TotalMilliseconds > 0) row.DurationMs = (int)exact.TotalMilliseconds;
+        }
+        catch (Exception e)
+        {
+            row.ParseErrors.Add("Could not read this MP3: " + e.Message);
+            var d = AudioDecoder.Duration(path);
+            if (d is { } ts) row.DurationMs = (int)ts.TotalMilliseconds;
+        }
+        var (auto, cut) = ApplyNamingRules(row.FileName, path, "", "");
+        row.AutomationCategory = auto; row.CutId = cut;
+        ApplyFilenamePattern(row, pattern);
+        if (row.DurationMs <= 0) row.ParseErrors.Add("The file reports no length; it may be damaged.");
+        return row;
+    }
+
+    /// <summary>Fill an MP3 row's missing title, artist and album from its file name. Tag values always win.
+    /// Safe to call again when the user picks another pattern.</summary>
+    public static void ApplyFilenamePattern(ScannedRow row, FilenamePattern pattern)
+    {
+        if (!row.IsMp3) return;
+        var stem = Path.GetFileNameWithoutExtension(row.FileName);
+        var parts = FilenameParser.Parse(stem, pattern);
+        string stemTitle = FilenameParser.Clean(stem);
+        row.Title = row.TagHasTitle ? row.Title : (parts.Title.Length > 0 ? parts.Title : stemTitle);
+        if (!row.TagHasArtist) row.ArtistName = parts.Artist;
+        if (!row.TagHasAlbum) row.Album = parts.Album;
+        row.ParseErrors.RemoveAll(e => e == NoArtistNote);
+        if (row.ArtistName.Length == 0) row.ParseErrors.Add(NoArtistNote);
     }
 
     public sealed record ImportResult(string FileName, string? SongId, string? ArtistId, bool ArtistCreated, string? Error);
@@ -127,6 +183,7 @@ public sealed class ImportService
     {
         var cutId = (r.CutId ?? "").Trim();
         var filePath = (r.FilePath ?? "").Trim();
+        if (r.DurationMs <= 0 && filePath.Length > 0) return new ImportResult(r.FileName, null, null, false, "The file has no readable length (damaged or not audio)");
         if (!string.IsNullOrEmpty(r.CategoryId) && Db.Scalar(c, "SELECT 1 FROM categories WHERE id = @id AND group_id = @g", new { id = r.CategoryId, g = t.GroupId }, tx) is null)
             return new ImportResult(r.FileName, null, null, false, "Unknown category");
         if (cutId.Length > 0)

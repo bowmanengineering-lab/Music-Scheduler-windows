@@ -67,6 +67,12 @@ public static class AudioDecoder
             try { return new WaveFileReader(path); }
             catch (FormatException) { /* odd header: let MediaFoundation try */ }
         }
+        // MP3: the same reader the player uses, so length, waveform and markers agree with what is heard
+        if (ext == ".mp3" && OperatingSystem.IsWindows())
+        {
+            try { return new Mp3FileReader(path); }
+            catch (Exception) { /* odd stream: let MediaFoundation try */ }
+        }
         if (OperatingSystem.IsWindows()) return new MediaFoundationReader(path);
         return new AudioFileReader(path);
     }

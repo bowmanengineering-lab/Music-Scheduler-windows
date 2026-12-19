@@ -148,7 +148,7 @@ public sealed class ImportDetailsWindow : Window
     {
         _raw.Children.Clear();
         var raw = _row.Row.Raw;
-        if (raw is null) { _raw.Children.Add(new TextBlock { Text = "No raw chunk data available — file may need re-scanning.", Foreground = Brushes.Gray }); return; }
+        if (raw is null) { _raw.Children.Add(new TextBlock { Text = MusicDirector.Core.Scanner.AudioFormats.IsMp3(_row.Row.FilePath) ? "MP3 files carry ID3 tags (shown in the fields), not RIFF chunks." : "No raw chunk data available — file may need re-scanning.", Foreground = Brushes.Gray }); return; }
         TextBlock Line(string k, string v, bool warn = false) => new() { Text = $"{k}: {v}", FontFamily = new FontFamily("Consolas"), FontSize = 12, Foreground = warn ? Brushes.IndianRed : null };
         TextBlock Head(string t) => new() { Text = t, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 6, 0, 2) };
         if (raw.Fmt is { } f)

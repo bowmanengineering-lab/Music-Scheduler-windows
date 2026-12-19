@@ -168,6 +168,24 @@ public static class Smoke
                             && !lvm.CanDropOn(a, now.First(e => e.Entry.Hour != a.Entry.Hour));
                         report.AppendLine($"    drag-drop (log): {(okDnd ? "ok" : "FAILED")}");
                         if (!okDnd) failures++;
+                        // keyboard: a real Alt+Down key event to the grid moves the selected row down one place
+                        var grid = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<DataGrid>().FirstOrDefault(g => g.Name == "Grid");
+                        await Task.Delay(400); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                        if (grid is not null && grid.SelectedItem is null) { grid.SelectedIndex = 0; await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background); }
+                        var selK = grid?.SelectedItem as EntryRow;
+                        var curK = lvm.Entries.ToList();
+                        var iK = selK is null ? -1 : curK.FindIndex(e => e.Id == selK.Id);
+                        if (selK is null || iK < 0 || iK + 1 >= curK.Count || curK[iK + 1].Entry.Hour != selK.Entry.Hour) report.AppendLine("    keyboard move: SKIPPED (no movable selection)");
+                        else
+                        {
+                            var kev = new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Down, KeyModifiers = Avalonia.Input.KeyModifiers.Alt, Source = grid };
+                            grid!.RaiseEvent(kev);
+                            var idK = selK.Id;
+                            for (var w = 0; w < 30; w++) { await Task.Delay(100); if (lvm.Entries.ToList().FindIndex(e => e.Id == idK) != iK) break; }
+                            var okKey = kev.Handled && lvm.Entries.ToList().FindIndex(e => e.Id == idK) == iK + 1;
+                            report.AppendLine($"    keyboard move (Alt+Down): {(okKey ? "ok" : "FAILED")} handled={kev.Handled} reorderError={lvm.ReorderError} from={iK} to={lvm.Entries.ToList().FindIndex(e => e.Id == idK)}");
+                            if (!okKey) failures++;
+                        }
                     }
                 }
                 if (vm.Current is ImportViewModel ivm && Environment.GetEnvironmentVariable("MD_SMOKE_WAVS") is { Length: > 0 } wavs && Directory.Exists(wavs))
@@ -178,6 +196,31 @@ public static class Smoke
                     var nullCats = ivm.Rows.Count(r => r.Category is null);
                     report.AppendLine($"    import scanned {ivm.Rows.Count} files, selected {ivm.Rows.Count(r => r.Selected)}, rows with null category after render: {nullCats}");
                     if (nullCats > 0) failures++;
+                    // MP3: ID3 tags land in the row; import it; the saved song has them; it plays and has a waveform
+                    var mp3Row = ivm.Rows.FirstOrDefault(r => r.Row.FileName.Equals("tagged.mp3", StringComparison.OrdinalIgnoreCase));
+                    if (mp3Row is null) { report.AppendLine("    mp3: FAILED (tagged.mp3 not scanned)"); failures++; }
+                    else
+                    {
+                        var rw = mp3Row.Row;
+                        var tagsOk = rw.Title == "Fixture Song" && rw.ArtistName == "Fixture Artist" && rw.Album == "Fixture Album" && rw.Genre == "Classic Rock" && rw.ReleaseYear == 1985 && rw.Bpm == 128 && rw.DurationMs is > 2900 and < 3200;
+                        var mcat = ivm.CategoryChoices.FirstOrDefault(c => c.Id is not null); if (mcat is not null) mp3Row.Category = mcat;
+                        var mpath = rw.FilePath;
+                        await ivm.ImportRows(new List<ImportRow> { mp3Row });
+                        var ms = state.Library.ListSongs(t).FirstOrDefault(x => x.Title == "Fixture Song" && x.FilePath == mpath);
+                        var savedOk = ms is not null && ms.Album == "Fixture Album" && ms.Genre == "Classic Rock" && ms.ReleaseYear == 1985 && ms.Bpm == 128 && ms.DurationMs is > 2900 and < 3200 && ms.Artist?.Name == "Fixture Artist";
+                        var played = AudioPlayer.Instance.Play(mpath, ms?.Id ?? "mp3", "Fixture Song");
+                        await Task.Delay(900);
+                        var playOk = played && AudioPlayer.Instance.IsPlaying && AudioPlayer.Instance.PositionSeconds > 0.3 && AudioPlayer.Instance.DurationSeconds is > 2.8 and < 3.3;
+                        AudioPlayer.Instance.Stop();
+                        var peaks = await Controls.WaveformPeaks.LoadAsync(mpath);
+                        var waveOk = peaks.Max.Length > 0 && peaks.Max.Max() > 0.05f;
+                        report.AppendLine($"    mp3: tags={(tagsOk ? "ok" : "FAILED")} saved={(savedOk ? "ok" : "FAILED")} play={(playOk ? "ok" : "FAILED")} (pos={AudioPlayer.Instance.PositionSeconds:0.0}, err={AudioPlayer.Instance.Error}) waveform={(waveOk ? "ok" : "FAILED")}");
+                        if (!tagsOk || !savedOk || !playOk || !waveOk) failures++;
+                        if (ms is not null) state.Library.DeleteSong(t, ms.Id);
+                        await ivm.AddDropped(new[] { wavs });   // restore the rows
+                        await Task.Delay(300);
+                    }
+                    var startRows = ivm.Rows.Count;
                     // choose a category on the first row, import the first two, check the rows leave and the category sticks
                     var cat = ivm.CategoryChoices.FirstOrDefault(c => c.Id is not null);
                     var first = ivm.Rows[0]; var second = ivm.Rows.Count > 1 ? ivm.Rows[1] : null;
@@ -192,7 +235,7 @@ public static class Smoke
                     report.AppendLine($"    import run: results={ivm.Results.Count} ok={okCount} rowsLeft={left} savedSongs={saved.Count} categoryApplied={catOk}");
                     foreach (var res in ivm.Results) report.AppendLine($"      {res.File}: {res.Status}");
                     // imported rows leave the list, rejected rows stay (with their reason shown)
-                    if (okCount == 0 || left != 3 - okCount || !catOk || ivm.Rows.Any(r => r.ImportError is null && toImport.Contains(r))) failures++;
+                    if (okCount == 0 || left != startRows - okCount || !catOk || ivm.Rows.Any(r => r.ImportError is null && toImport.Contains(r))) failures++;
                     foreach (var s in saved) state.Library.DeleteSong(t, s.Id);
                     Save(window, Path.Combine(outDir, "import-after.png"));
                     await ivm.AddDropped(new[] { wavs });   // rows back for the page screenshot

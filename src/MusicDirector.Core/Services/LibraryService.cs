@@ -368,9 +368,9 @@ public sealed class LibraryService
         var wavMap = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         int seen = 0;
         var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System };
-        foreach (var f in Directory.EnumerateFiles(root, "*.wav", opts))
+        foreach (var f in Directory.EnumerateFiles(root, "*.*", opts))
         {
-            if (!f.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!AudioFormats.IsSupported(f)) continue;
             var name = Path.GetFileName(f);
             if (!wavMap.TryGetValue(name, out var l)) wavMap[name] = l = new List<string>();
             l.Add(f);

@@ -81,3 +81,13 @@ offers desktop and Start Menu shortcuts, upgrades in place, and leaves the datab
 
 Every push to master goes through `scripts\release.ps1`, which bumps the version, builds the installer and pushes, so each push has a matching `dist\MusicDirector-Setup-<version>.exe`.
 
+
+## MP3 files
+
+Import accepts WAV and MP3 (files, folders, drag and drop). An MP3's title, artist, album, genre, year and BPM
+come from its ID3 tags; anything a tag lacks is read from the file name with the pattern chosen on the Import
+page (Artist - Title, Title - Artist, Artist - Album - Title, whole name, or off). Tags always win over the file
+name. Length comes from the decoder the player uses. An MP3 has no CART chunk, so its intro and EOM are stored in
+the library only. Alt+Up / Alt+Down move the selected log row (or the focused clock position); rows also drag from
+anywhere. macOS `._` stub files and hidden files are skipped; a file with no readable length is listed but not ticked
+and is refused on import. TagLibSharp (LGPL-2.1) is shipped as a separate DLL.

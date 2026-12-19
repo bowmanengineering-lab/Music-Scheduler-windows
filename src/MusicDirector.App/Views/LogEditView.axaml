@@ -53,6 +53,10 @@
       <Setter Property="BorderBrush" Value="{DynamicResource MdInk}" />
       <Setter Property="BorderThickness" Value="0,2,0,0" />
     </Style>
+    <Style Selector="DataGridRow.dropbelow">
+      <Setter Property="BorderBrush" Value="{DynamicResource MdInk}" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+    </Style>
     <Style Selector="DataGridRow.selectedentry">
       <Setter Property="Background" Value="{DynamicResource MdAccentLight}" />
     </Style>

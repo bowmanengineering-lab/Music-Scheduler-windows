@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using MusicDirector.App.Views;
 using MusicDirector.Core.Ai;
 using MusicDirector.Core.Models;
+using MusicDirector.Core.Scanner;
 using MusicDirector.Core.Services;
 
 namespace MusicDirector.App.ViewModels;
@@ -26,6 +27,7 @@ public sealed partial class ImportRow : ObservableObject
     public ImportRow(ImportViewModel owner, ImportService.ScannedRow row, string relativePath, string sourcePath)
     {
         _owner = owner; Row = row; RelativePath = relativePath; SourcePath = sourcePath; _automationCategory = row.AutomationCategory;
+        _selected = row.DurationMs > 0;   // an unreadable file is listed but not ticked
         _category = owner.CategoryChoices.FirstOrDefault();
     }
 
@@ -63,6 +65,7 @@ public sealed partial class ImportViewModel : ViewModelBase
     {
         _main = main;
         BaseFolder = main.State.Preferences.ImportBaseFolder ?? "";
+        _filenamePattern = PatternChoices.First(c => c.Pattern == FilenameParser.FromKey(main.State.Preferences.FilenamePattern));
     }
 
     public ObservableCollection<ImportRow> Rows { get; } = new();
@@ -113,6 +116,24 @@ public sealed partial class ImportViewModel : ViewModelBase
     public bool IntroFinished => IntroStatus is "done" or "cancelled" or "failed";
     public string IntroProgress => $"{IntroDone}/{IntroTotal}";
     public double IntroPct => IntroTotal == 0 ? 0 : IntroDone * 100.0 / IntroTotal;
+
+    // ── File-name reading for MP3s without ID3 tags ───────────────────────────
+    public sealed record PatternChoice(FilenamePattern Pattern, string Label);
+    public List<PatternChoice> PatternChoices { get; } = FilenameParser.Choices.Select(c => new PatternChoice(c.Pattern, c.Label)).ToList();
+    [ObservableProperty] private PatternChoice? _filenamePattern;
+    public FilenamePattern FilenamePatternValue => FilenamePattern?.Pattern ?? Core.Scanner.FilenamePattern.ArtistTitle;
+    partial void OnFilenamePatternChanged(PatternChoice? oldValue, PatternChoice? newValue)
+    {
+        if (newValue is null) { if (oldValue is not null) FilenamePattern = oldValue; return; }   // a recycled ComboBox pushes null
+        _main.State.Preferences.FilenamePattern = FilenameParser.KeyOf(newValue.Pattern); _main.State.SavePrefs();
+        // re-read the names of MP3s already listed; tag values are never touched
+        foreach (var r in Rows.Where(r => r.Row.IsMp3))
+        {
+            ImportService.ApplyFilenamePattern(r.Row, newValue.Pattern);
+            r.Refresh();
+        }
+        RowsChanged();
+    }
 
     partial void OnBaseFolderChanged(string value) { _main.State.Preferences.ImportBaseFolder = value; _main.State.SavePrefs(); }
     partial void OnBulkCategoryChanged(CategoryChoice? value)
@@ -185,14 +206,14 @@ public sealed partial class ImportViewModel : ViewModelBase
     [RelayCommand]
     private async Task BrowseFiles()
     {
-        var files = await Dialogs.PickFilesAsync("Select WAV files", new[] { Dialogs.WavType }, _main.State.Settings.MusicFolder);
+        var files = await Dialogs.PickFilesAsync("Select audio files (WAV, MP3)", new[] { Dialogs.ImportAudioType }, _main.State.Settings.MusicFolder);
         await AddFiles(files.Select(f => (f, Path.GetFileName(f))).ToList());
     }
 
     [RelayCommand]
     private async Task BrowseFolder()
     {
-        var folder = await Dialogs.PickFolderAsync("Select folder of WAV files", _main.State.Settings.MusicFolder);
+        var folder = await Dialogs.PickFolderAsync("Select a folder of audio files (WAV, MP3)", _main.State.Settings.MusicFolder);
         if (folder is null) return;
         await AddFolder(folder);
     }
@@ -201,12 +222,12 @@ public sealed partial class ImportViewModel : ViewModelBase
     [RelayCommand]
     private async Task ImportFolder()
     {
-        var folder = await Dialogs.PickFolderAsync("Select a folder to import (all WAV files in it and its subfolders)", _main.State.Settings.MusicFolder);
+        var folder = await Dialogs.PickFolderAsync("Select a folder to import (all WAV and MP3 files in it and its subfolders)", _main.State.Settings.MusicFolder);
         if (folder is null) return;
         var before = Rows.ToHashSet();
         await AddFolder(folder);
         var added = Rows.Where(r => !before.Contains(r)).ToList();
-        if (added.Count == 0) { Error = "No WAV files were found in that folder."; return; }
+        if (added.Count == 0) { Error = "No WAV or MP3 files were found in that folder."; return; }
         var errors = added.Count(r => r.HasError);
         var ok = await Dialogs.ConfirmAsync($"Import {added.Count} file{(added.Count == 1 ? "" : "s")} from\n{folder}\n\n{(errors > 0 ? $"{errors} could not be fully read (they import with what was found). " : "")}Songs without a category go to \"??\" inactive; you can set categories on the review list first instead.",
             "Import folder", "Import now", "Review first");
@@ -218,7 +239,7 @@ public sealed partial class ImportViewModel : ViewModelBase
     {
         var root = Path.GetFileName(folder.TrimEnd('/', '\\'));
         List<string> files;
-        try { files = await Task.Run(() => Directory.EnumerateFiles(folder, "*.wav", SearchOption.AllDirectories).Where(f => f.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)).ToList()); }
+        try { files = await Task.Run(() => AudioFormats.EnumerateIn(folder).ToList()); }
         catch (Exception e) { Error = e.Message; return; }
         await AddFiles(files.Select(f => (f, root + "/" + Path.GetRelativePath(folder, f).Replace('\\', '/'))).ToList());
     }
@@ -229,21 +250,21 @@ public sealed partial class ImportViewModel : ViewModelBase
         foreach (var p in paths)
         {
             if (Directory.Exists(p)) { await AddFolder(p); continue; }
-            if (p.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) list.Add((p, Path.GetFileName(p)));
+            if (AudioFormats.IsSupported(p)) list.Add((p, Path.GetFileName(p)));
         }
         if (list.Count > 0) await AddFiles(list);
     }
 
     private async Task AddFiles(List<(string Path, string Rel)> files)
     {
-        files = files.Where(f => f.Path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)).ToList();
+        files = files.Where(f => AudioFormats.IsSupported(f.Path)).ToList();
         if (files.Count == 0) return;
         _scanning++; IsScanning = true; ScanTotal += files.Count;
         try
         {
             foreach (var chunk in files.Chunk(20))
             {
-                var scanned = await Task.Run(() => chunk.Select(f => (f, Row: _main.State.Import.Scan(f.Path))).ToList());
+                var scanned = await Task.Run(() => chunk.Select(f => (f, Row: _main.State.Import.Scan(f.Path, FilenamePatternValue))).ToList());
                 foreach (var (f, row) in scanned)
                 {
                     row.FilePath = f.Path;   // the file's real path on this machine; never rewritten
@@ -361,21 +382,21 @@ public sealed partial class ImportViewModel : ViewModelBase
             var t = _main.Tenant;
             var results = await Task.Run(() => _main.State.Import.Confirm(t, rows.Select(r => r.Row)));
             Results.Clear();
-            var okIds = new List<(string Id, string Path, string Title)>();
+            var okIds = new List<(string Id, string Path, string Title, bool HasBpm)>();
             for (int i = 0; i < results.Count && i < rows.Count; i++)
             {
                 var res = results[i];
                 var ok = res.SongId is not null && res.Error is null;
                 Results.Add(new ImportResultRow(res.FileName, ok ? "✓ Imported" : "✗ " + res.Error, ok, res.ArtistCreated ? "+ artist created" : ""));
-                if (ok) { Rows.Remove(rows[i]); if (rows[i].Row.FilePath.Length > 0) okIds.Add((res.SongId!, rows[i].Row.FilePath, rows[i].Row.Title)); }
+                if (ok) { Rows.Remove(rows[i]); if (rows[i].Row.FilePath.Length > 0) okIds.Add((res.SongId!, rows[i].Row.FilePath, rows[i].Row.Title, rows[i].Row.Bpm > 0)); }
                 else rows[i].ImportError = res.Error ?? "not imported";
             }
             HasResults = true; RowsChanged();
             _importedIds = okIds.Select(x => x.Id).ToList();
             ImportedWithFiles = okIds.Count; IntroStatus = "idle"; IntroResult = ""; _introJob = null;
-            if (okIds.Count > 0 && _main.State.ActiveBpmJob?.IsRunning != true)
+            if (okIds.Any(x => !x.HasBpm) && _main.State.ActiveBpmJob?.IsRunning != true)
             {
-                var job = new BpmJob(_main.State.Db, t, okIds.Select(x => (x.Id, Core.Scanner.AudioPaths.ResolveAudioFile(x.Path, _main.State.Settings.MusicFolder) ?? x.Path)).ToList(), false, "");
+                var job = new BpmJob(_main.State.Db, t, okIds.Where(x => !x.HasBpm).Select(x => (x.Id, Core.Scanner.AudioPaths.ResolveAudioFile(x.Path, _main.State.Settings.MusicFolder) ?? x.Path)).ToList(), false, "");
                 _main.State.ActiveBpmJob = job;
                 _ = job.Run();
             }

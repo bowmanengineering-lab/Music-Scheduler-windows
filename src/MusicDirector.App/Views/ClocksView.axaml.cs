@@ -13,6 +13,7 @@ public partial class ClocksView : UserControl
     public ClocksView()
     {
         InitializeComponent();
+        AddHandler(KeyDownEvent, OnPositionKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);   // before a focused ComboBox/TextBox sees it
         AddHandler(PointerPressedEvent, OnPositionPressedForDrag, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerMovedEvent, OnPositionMovedForDrag, RoutingStrategies.Tunnel, handledEventsToo: true);
         DragDrop.SetAllowDrop(this, true);
@@ -23,7 +24,19 @@ public partial class ClocksView : UserControl
 
     private const string DragFormat = "md-clock-position";
     private Border? _mark;
-    private void ClearMark() { _mark?.Classes.Set("droptarget", false); _mark = null; }
+    private void ClearMark() { _mark?.Classes.Set("droptarget", false); _mark?.Classes.Set("dropbelow", false); _mark = null; }
+
+    /// <summary>Alt+Up / Alt+Down move the position that has keyboard focus (the keyboard way of dragging it).</summary>
+    private void OnPositionKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (Vm is null || e.KeyModifiers != KeyModifiers.Alt || e.Key is not (Key.Up or Key.Down)) return;
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        if (FindPosRow(focused) is not { DataContext: PositionVm p } row) return;
+        e.Handled = true;
+        if (e.Key == Key.Up) Vm.MovePositionUpCommand.Execute(p); else Vm.MovePositionDownCommand.Execute(p);
+        // keep the focus on the moved row's control
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => (focused as InputElement)?.Focus());
+    }
 
     private Point _dragStart; private PositionVm? _dragPos; private bool _dragging;
 
@@ -52,6 +65,7 @@ public partial class ClocksView : UserControl
             await DragDrop.DoDragDrop(e, data, DragDropEffects.Move);
 #pragma warning restore CS0618
         }
+        catch (Exception) { /* a failed drag leaves the list as it was */ }
         finally { _dragging = false; ClearMark(); }
     }
 
@@ -73,7 +87,9 @@ public partial class ClocksView : UserControl
         var (from, to, row) = Info(e);
         ClearMark();
         if (from is null || to is null || from == to) { e.DragEffects = DragDropEffects.None; return; }
-        e.DragEffects = DragDropEffects.Move; row!.Classes.Set("droptarget", true); _mark = row; e.Handled = true;
+        e.DragEffects = DragDropEffects.Move;
+        var below = Vm!.Positions.IndexOf(from) < Vm.Positions.IndexOf(to);   // lands below the target when dragging down
+        row!.Classes.Set(below ? "dropbelow" : "droptarget", true); _mark = row; e.Handled = true;
     }
 
     private void OnPositionDrop(object? sender, DragEventArgs e)
