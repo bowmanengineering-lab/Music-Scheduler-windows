@@ -38,7 +38,7 @@ public sealed partial class RuleCategoryChoice : ObservableObject
 /// <summary>One row of the positions table.</summary>
 public sealed partial class PositionVm : ObservableObject
 {
-    public static readonly string[] Types = { "music", "spot_break", "liner", "news", "promo", "note", "timesync" };
+    public static readonly string[] Types = { "music", "spot_break", "liner", "jingle", "sweeper", "faai", "news", "promo", "note", "timesync" };
     private readonly ClocksViewModel _owner;
     public string? Id { get; }
     public List<string> AlternateCategoryIds { get; }
@@ -116,8 +116,8 @@ public sealed partial class PositionVm : ObservableObject
     }
     public bool IsNote => Type == "note";
     public bool IsSpotBreak => Type == "spot_break";
-    public bool IsCategoryType => Type is "music" or "liner" or "news" or "promo";
-    public bool HasEventInput => Type is "liner" or "news" or "promo";
+    public bool IsCategoryType => Type is "music" or "liner" or "jingle" or "sweeper" or "news" or "promo";
+    public bool HasEventInput => Type is "liner" or "jingle" or "sweeper" or "faai" or "news" or "promo";
 
     // The dropdown lists are stable collections updated in place. Handing a ComboBox a new list
     // while the user picks from it resets its selection to the first entry ("— select —"), which
@@ -358,7 +358,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
     {
         if (p.Type is "note" or "timesync") return 0;
         if (p.IsSpotBreak || p.IsBreak) return BreakMs(p);
-        if (p.ResolvedEvent is { DurationMs: > 0 } ev && (ev.EventType == "spot_break" || p.IsBreak)) return ev.DurationMs;
+        if (p.ResolvedEvent is { DurationMs: > 0 } ev && (ev.EventType == "spot_break" || p.Type == "faai" || p.IsBreak)) return ev.DurationMs;   // a FAAI breaknote runs as long as FAAI says
         if (p.CategoryId is not null && _stats.TryGetValue(p.CategoryId, out var avg) && avg > 0) return avg;
         return 0;
     }
@@ -437,12 +437,12 @@ public sealed partial class ClocksViewModel : ViewModelBase
 
     private static string SliceColor(PositionVm p) => p.Type switch
     {
-        "music" => p.Category?.Color ?? "#5b9bd5", "spot_break" => Converters.Ink.Warn, "liner" => Converters.Ink.Muted, "news" => "#8A2D1E", "promo" => "#8e44ad", "timesync" => "#ffffff", _ => "#aaaaaa",
+        "music" => p.Category?.Color ?? "#5b9bd5", "spot_break" => Converters.Ink.Warn, "liner" => Converters.Ink.Muted, "jingle" => "#d35400", "sweeper" => "#16a085", "faai" => "#2c7be5", "news" => "#8A2D1E", "promo" => "#8e44ad", "timesync" => "#ffffff", _ => "#aaaaaa",
     };
 
     private static string SliceLabel(PositionVm p) => p.Type switch
     {
-        "music" => p.Category?.ShortCode ?? "MUS", "spot_break" => "SB", "liner" => "LIN", "news" => "NWS", "promo" => "PRO", "timesync" => "SYNC", _ => p.Type.Length >= 3 ? p.Type[..3].ToUpperInvariant() : p.Type.ToUpperInvariant(),
+        "music" => p.Category?.ShortCode ?? "MUS", "spot_break" => "SB", "liner" => "LIN", "jingle" => "JNG", "sweeper" => "SWP", "faai" => "FAAI", "news" => "NWS", "promo" => "PRO", "timesync" => "SYNC", _ => p.Type.Length >= 3 ? p.Type[..3].ToUpperInvariant() : p.Type.ToUpperInvariant(),
     };
 
     private void RebuildChips()
@@ -604,6 +604,13 @@ public sealed partial class ClocksViewModel : ViewModelBase
     private async Task BrowseEvent(PositionVm p)
     {
         var owner = MainWindow; if (owner is null) return;
+        if (p.Type == "faai")
+        {
+            // bring the list of breaknotes up to date from FAAI before choosing (when FAAI is set up for this station)
+            var tenant = _main.Tenant;
+            try { if (tenant.StationId is { } sid && await Task.Run(() => _main.State.Faai.GetConfig(sid).Url.Length > 0)) await Task.Run(() => _main.State.Faai.SyncAsync(tenant)); }
+            catch (Exception e) { SaveError = "FAAI: " + e.Message + " Showing the breaknotes pulled earlier."; }
+        }
         var events = await Task.Run(() => _main.State.Library.ListEvents(_main.Tenant, activeOnly: true));
         var win = new EventPickerWindow(events, p.Type == "music" ? "" : p.Type);
         var ev = await win.ShowDialog<Event?>(owner);

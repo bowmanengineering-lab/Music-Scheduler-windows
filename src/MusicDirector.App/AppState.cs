@@ -88,6 +88,7 @@ public sealed class AppState : IDisposable
     public ImportService Import { get; private set; } = null!;
     public EnrichService Enrich { get; private set; } = null!;
     public AiApplyService AiApply { get; private set; } = null!;
+    public FaaiService Faai { get; private set; } = null!;
     public IntroDetector Intros { get; } = new(IntroDetector.DefaultModelDir);
     public List<string> StartupNotes { get; private set; } = new();
 
@@ -165,6 +166,7 @@ public sealed class AppState : IDisposable
         Import = new ImportService(db);
         Enrich = new EnrichService(db, settings);
         AiApply = new AiApplyService(db);
+        Faai = new FaaiService(db, settings);
         ActiveBpmJob = null; ActiveIntroJob = null;
         Preferences.DatabasePath = Db.Path;
         SavePrefs();

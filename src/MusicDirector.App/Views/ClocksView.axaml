@@ -120,6 +120,9 @@
                   <Button Classes="xs" Content="+ Music" Command="{Binding AddPositionCommand}" CommandParameter="music" />
                   <Button Classes="xs" Content="+ Break" Command="{Binding AddPositionCommand}" CommandParameter="spot_break" />
                   <Button Classes="xs" Content="+ Liner" Command="{Binding AddPositionCommand}" CommandParameter="liner" />
+                  <Button Classes="xs" Content="+ Jingle" Command="{Binding AddPositionCommand}" CommandParameter="jingle" />
+                  <Button Classes="xs" Content="+ Sweeper" Command="{Binding AddPositionCommand}" CommandParameter="sweeper" />
+                  <Button Classes="xs" Content="+ FAAI" Command="{Binding AddPositionCommand}" CommandParameter="faai" ToolTip.Tip="A FAAI (AudioAI) breaknote, chosen from the list pulled from FAAI" />
                   <Button Classes="xs" Content="+ News" Command="{Binding AddPositionCommand}" CommandParameter="news" />
                   <Button Classes="xs" Content="+ Note" Command="{Binding AddPositionCommand}" CommandParameter="note" />
                   <Button Classes="xs" Content="+ Timesync" Command="{Binding AddPositionCommand}" CommandParameter="timesync" ToolTip.Tip="Marks where the next hour takes over at :00; anything still running is cut by the automation" />

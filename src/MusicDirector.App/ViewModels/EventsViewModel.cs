@@ -14,7 +14,7 @@ public sealed class EventRow
     public string On => Event.IsActive ? "✓" : "—";
     public string TypeColor => Event.EventType switch
     {
-        "liner" => "#4f8ef7", "spot" => "#e0a43c", "news" => "#3dbf7d", "promo" => "#9b59b6", "spot_break" => "#c0392b", _ => "#7f8c8d",
+        "liner" => "#4f8ef7", "jingle" => "#d35400", "sweeper" => "#16a085", "faai" => "#2c7be5", "spot" => "#e0a43c", "news" => "#3dbf7d", "promo" => "#9b59b6", "spot_break" => "#c0392b", _ => "#7f8c8d",
     };
 }
 
@@ -51,7 +51,51 @@ public sealed partial class EventsViewModel : ViewModelBase
 
     public EventsViewModel(MainViewModel main) => _main = main;
 
-    public override Task OnActivatedAsync() => RunAsync(Load);
+    // ── FAAI (AudioAI) breaknotes ──
+    [ObservableProperty] private string _faaiUrl = "";
+    [ObservableProperty] private string _faaiNewKey = "";
+    [ObservableProperty] private bool _faaiHasKey;
+    [ObservableProperty] private string _faaiStatus = "";
+    [ObservableProperty] private bool _faaiBusy;
+    public string FaaiKeyHint => FaaiHasKey ? "Key saved. Type a new one only to replace it." : "API key for this station";
+
+    private void LoadFaai()
+    {
+        var sid = _main.Tenant.StationId; if (sid is null) return;
+        var cfg = _main.State.Faai.GetConfig(sid);
+        OnUi(() => { FaaiUrl = cfg.Url; FaaiHasKey = cfg.HasKey; FaaiNewKey = ""; OnPropertyChanged(nameof(FaaiKeyHint)); });
+    }
+
+    [RelayCommand]
+    private async Task SaveFaai()
+    {
+        if (_main.Tenant.StationId is not { } sid) return;
+        var url = FaaiUrl; var key = FaaiNewKey;
+        try { await Task.Run(() => _main.State.Faai.SetConfig(sid, url, key)); FaaiStatus = "FAAI settings saved."; await Task.Run(LoadFaai); }
+        catch (Core.Services.DomainException e) { FaaiStatus = e.Message; }
+    }
+
+    [RelayCommand]
+    private async Task SyncFaai()
+    {
+        if (_main.Tenant.StationId is not { } sid) return;
+        var url = FaaiUrl; var key = FaaiNewKey; var tenant = _main.Tenant;
+        FaaiBusy = true; FaaiStatus = "Pulling breaknotes from FAAI…";
+        try
+        {
+            // the address and key are tried first and kept only when the pull works
+            var r = await Task.Run(() => _main.State.Faai.SyncAsync(tenant, default, url, key));
+            await Task.Run(() => _main.State.Faai.SetConfig(sid, url, key));
+            FaaiStatus = $"{r.Total} breaknote{(r.Total == 1 ? "" : "s")} in FAAI: {r.Added} added, {r.Updated} updated, {r.Deactivated} no longer there (switched off, not deleted)."
+                + (r.Conflicts > 0 ? $" {r.Conflicts} left out because an event with the same id already exists." : "");
+            await Task.Run(() => { LoadFaai(); Load(); });
+        }
+        catch (Core.Services.DomainException e) { FaaiStatus = e.Message; }
+        catch (Exception e) { FaaiStatus = "FAAI sync failed: " + e.Message; }
+        finally { FaaiBusy = false; }
+    }
+
+    public override Task OnActivatedAsync() => RunAsync(() => { LoadFaai(); Load(); });
 
     private void Load()
     {

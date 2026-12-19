@@ -41,6 +41,9 @@ public sealed class Station : Entity
     [Col("market_id")] public string? MarketId { get; set; }
     [Col("is_active")] public bool IsActive { get; set; } = true;
     [Col("created_at")] public DateTime? CreatedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>FAAI (AudioAI) address and, encrypted, this station's API key: where its breaknotes are pulled from.</summary>
+    [Col("faai_url")] public string FaaiUrl { get; set; } = "";
+    [Col("faai_key_encrypted")] public string FaaiKeyEncrypted { get; set; } = "";
 }
 
 public sealed class Artist : Entity
@@ -56,7 +59,7 @@ public static class CategoryType
 {
     public const string Music = "music";
     public const string NonMusic = "non_music";
-    public static readonly string[] NonMusicTypes = { "spot", "liner", "news", "promo", "psa", "other" };
+    public static readonly string[] NonMusicTypes = { "spot", "liner", "jingle", "sweeper", "news", "promo", "psa", "other" };
 }
 
 public sealed class Category : Entity
@@ -176,9 +179,9 @@ public static class EventTypes
 {
     public static readonly Dictionary<string, string> Prefixes = new()
     {
-        ["liner"] = "LN", ["spot"] = "SP", ["news"] = "NW", ["promo"] = "PR", ["note"] = "NT", ["spot_break"] = "SB",
+        ["liner"] = "LN", ["jingle"] = "JG", ["sweeper"] = "SW", ["faai"] = "FA", ["spot"] = "SP", ["news"] = "NW", ["promo"] = "PR", ["note"] = "NT", ["spot_break"] = "SB",
     };
-    public static readonly string[] All = { "liner", "spot", "news", "promo", "note", "spot_break" };
+    public static readonly string[] All = { "liner", "jingle", "sweeper", "faai", "spot", "news", "promo", "note", "spot_break" };
 }
 
 public sealed class Event : Entity

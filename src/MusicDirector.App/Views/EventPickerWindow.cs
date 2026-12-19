@@ -10,7 +10,7 @@ namespace MusicDirector.App.Views;
 /// <summary>The Event Flyout: search and filter active events, pick one for a clock position.</summary>
 public sealed class EventPickerWindow : Window
 {
-    private static readonly (string Value, string Label)[] TypeFilters = { ("", "All Types"), ("liner", "Liner"), ("spot", "Spot"), ("news", "News"), ("promo", "Promo"), ("note", "Note"), ("spot_break", "Spot Break") };
+    private static readonly (string Value, string Label)[] TypeFilters = { ("", "All Types"), ("liner", "Liner"), ("jingle", "Jingle"), ("sweeper", "Sweeper"), ("faai", "FAAI"), ("spot", "Spot"), ("news", "News"), ("promo", "Promo"), ("note", "Note"), ("spot_break", "Spot Break") };
 
     public EventPickerWindow(List<Event> events, string initialType)
     {

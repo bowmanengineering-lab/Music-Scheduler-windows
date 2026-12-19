@@ -18,6 +18,20 @@
         <ComboBox ItemsSource="{Binding FilterChoices}" SelectedItem="{Binding FilterChoice}" Width="160"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
         <CheckBox Content="Show inactive" IsChecked="{Binding ShowInactive}" />
       </StackPanel>
+      <Expander Header="FAAI (AudioAI) breaknotes">
+        <StackPanel Spacing="8" Margin="0,6,0,0">
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Pull this station's breaknotes from FAAI. They appear here as events of type faai and can be put into a clock with + FAAI. The address and key are kept for the station that is selected now." />
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" Margin="8,0,0,0">
+              <Button Content="Save" Command="{Binding SaveFaaiCommand}" />
+              <Button Classes="primary" Content="Pull breaknotes" Command="{Binding SyncFaaiCommand}" IsEnabled="{Binding !FaaiBusy}" />
+            </StackPanel>
+            <TextBox Text="{Binding FaaiUrl}" Watermark="FAAI address, e.g. https://your-faai-host" />
+          </DockPanel>
+          <TextBox Text="{Binding FaaiNewKey}" PasswordChar="●" Watermark="{Binding FaaiKeyHint}" Width="360" HorizontalAlignment="Left" />
+          <TextBlock Text="{Binding FaaiStatus}" TextWrapping="Wrap" IsVisible="{Binding FaaiStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </Expander>
   
       <Border Classes="card" IsVisible="{Binding ShowForm}">
         <StackPanel Spacing="10">

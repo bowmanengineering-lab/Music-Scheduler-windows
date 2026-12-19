@@ -207,6 +207,8 @@ public static class Schema
         ("app_settings", "mailgun_domain", "VARCHAR DEFAULT ''"),
         ("app_settings", "app_base_url", "VARCHAR DEFAULT 'https://music.scheduleradio.com'"),
         ("stations", "market_id", "VARCHAR DEFAULT NULL"),
+        ("stations", "faai_url", "VARCHAR DEFAULT ''"),
+        ("stations", "faai_key_encrypted", "VARCHAR DEFAULT ''"),
         ("users", "scope_type", "VARCHAR DEFAULT NULL"),
         ("users", "scope_id", "VARCHAR DEFAULT NULL"),
         ("users", "invite_token", "VARCHAR DEFAULT NULL"),
