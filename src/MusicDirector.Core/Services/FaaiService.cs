@@ -7,7 +7,7 @@ namespace MusicDirector.Core.Services;
 
 public sealed record FaaiBreaknote(string Id, string Name, int EstimatedSeconds);
 public sealed record FaaiSyncResult(int Added, int Updated, int Deactivated, int Total, int Conflicts = 0);
-public sealed record FaaiConfig(string Url, bool HasKey);
+public sealed record FaaiConfig(string Url, bool HasKey, string StationIdentifier = "");
 
 /// <summary>
 /// FAAI (Futuri AudioAI) breaknotes. A station's breaknotes are pulled from its FAAI account and kept as events of type "faai"
@@ -28,23 +28,32 @@ public sealed class FaaiService
     {
         using var c = _db.Open();
         var s = Db.QueryOne<Station>(c, "SELECT * FROM stations WHERE id = @id", new { id = stationId });
-        return new(s?.FaaiUrl ?? "", !string.IsNullOrEmpty(s?.FaaiKeyEncrypted));
+        return new(s?.FaaiUrl ?? "", !string.IsNullOrEmpty(s?.FaaiKeyEncrypted), s?.FaaiStationIdentifier ?? "");
     }
 
     /// <summary>Save the address and, when <paramref name="newKey"/> is not empty, the key (empty keeps the stored one).</summary>
-    public void SetConfig(string stationId, string url, string? newKey)
+    public void SetConfig(string stationId, string url, string? newKey, string? identifier = null)
     {
         url = (url ?? "").Trim();
         if (url.Length > 0) EndpointFor(url);   // validates
+        identifier = CheckIdentifier(identifier);
         using var c = _db.Open();
-        Db.Execute(c, "UPDATE stations SET faai_url = @u WHERE id = @id", new { u = url, id = stationId });
+        Db.Execute(c, "UPDATE stations SET faai_url = @u, faai_station_identifier = @i WHERE id = @id", new { u = url, i = identifier, id = stationId });
         if (!string.IsNullOrWhiteSpace(newKey)) Db.Execute(c, "UPDATE stations SET faai_key_encrypted = @k WHERE id = @id", new { k = _settings.Secrets.Encrypt(newKey.Trim()), id = stationId });
+    }
+
+    /// <summary>The identifier is sent in the address, so it is limited to the characters an identifier has.</summary>
+    public static string CheckIdentifier(string? id)
+    {
+        id = (id ?? "").Trim();
+        if (id.Length > 80 || !id.All(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or '.' or ':')) throw new DomainException("The FAAI station identifier may only contain letters, digits and - _ . :");
+        return id;
     }
 
     public void ClearKey(string stationId) { using var c = _db.Open(); Db.Execute(c, "UPDATE stations SET faai_key_encrypted = '' WHERE id = @id", new { id = stationId }); }
 
     /// <summary>The breaknotes endpoint for what the user typed: a host address gets /api/v1/breaknotes, a full endpoint is used as it is.</summary>
-    public static Uri EndpointFor(string url)
+    public static Uri EndpointFor(string url, string? identifier = null)
     {
         url = (url ?? "").Trim();
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != Uri.UriSchemeHttps && !(u.Scheme == Uri.UriSchemeHttp && u.IsLoopback)))
@@ -52,25 +61,27 @@ public sealed class FaaiService
         if (!string.IsNullOrEmpty(u.UserInfo)) throw new DomainException("Leave user names and passwords out of the FAAI address; the API key is entered separately.");
         var path = u.AbsolutePath.TrimEnd('/');
         if (!path.Contains("/api/", StringComparison.OrdinalIgnoreCase)) path += "/api/v1/breaknotes";
-        return new UriBuilder(u) { Path = path, Query = "" }.Uri;
+        var ident = (identifier ?? "").Trim();
+        return new UriBuilder(u) { Path = path, Query = ident.Length == 0 ? "" : "station_identifier=" + Uri.EscapeDataString(ident) }.Uri;
     }
 
-    public async Task<List<FaaiBreaknote>> ListBreaknotesAsync(string stationId, CancellationToken ct = default, string? urlOverride = null, string? keyOverride = null)
+    public async Task<List<FaaiBreaknote>> ListBreaknotesAsync(string stationId, CancellationToken ct = default, string? urlOverride = null, string? keyOverride = null, string? identifierOverride = null)
     {
-        string url, key;
+        string url, key, ident;
         using (var c = _db.Open())
         {
             var s = Db.QueryOne<Station>(c, "SELECT * FROM stations WHERE id = @id", new { id = stationId }) ?? throw new NotFoundException("Station not found");
-            url = s.FaaiUrl ?? ""; key = _settings.Secrets.Decrypt(s.FaaiKeyEncrypted ?? "") ?? "";
+            ident = s.FaaiStationIdentifier ?? ""; url = s.FaaiUrl ?? ""; key = _settings.Secrets.Decrypt(s.FaaiKeyEncrypted ?? "") ?? "";
         }
         if (!string.IsNullOrWhiteSpace(urlOverride)) url = urlOverride.Trim();
         if (!string.IsNullOrWhiteSpace(keyOverride)) key = keyOverride.Trim();
+        if (identifierOverride is not null) ident = CheckIdentifier(identifierOverride);
         if (url.Length == 0 || key.Length == 0) throw new DomainException("FAAI is not set up for this station: enter its address and API key first.");
         // no redirects: the key must only ever go to the address the user typed
         using var http = _handler is null ? new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) : new HttpClient(_handler, disposeHandler: false);
         http.Timeout = TimeSpan.FromSeconds(30);
         http.MaxResponseContentBufferSize = 4 * 1024 * 1024;
-        using var req = new HttpRequestMessage(HttpMethod.Get, EndpointFor(url));
+        using var req = new HttpRequestMessage(HttpMethod.Get, EndpointFor(url, ident));
         req.Headers.TryAddWithoutValidation("X-Api-Key", key);
         req.Headers.Accept.ParseAdd("application/json");
         HttpResponseMessage resp;
@@ -124,13 +135,13 @@ public sealed class FaaiService
 
     /// <summary>Pull the station's breaknotes and bring the events up to date. An address or key given here is tried without being saved;
     /// the caller saves it once the pull has worked.</summary>
-    public async Task<FaaiSyncResult> SyncAsync(Tenant t, CancellationToken ct = default, string? urlOverride = null, string? keyOverride = null)
+    public async Task<FaaiSyncResult> SyncAsync(Tenant t, CancellationToken ct = default, string? urlOverride = null, string? keyOverride = null, string? identifierOverride = null)
     {
         var stationId = t.StationId ?? throw new DomainException("No station is selected.");
         await _one.WaitAsync(ct);
         try
         {
-            var notes = await ListBreaknotesAsync(stationId, ct, urlOverride, keyOverride);
+            var notes = await ListBreaknotesAsync(stationId, ct, urlOverride, keyOverride, identifierOverride);
             int added = 0, updated = 0, off = 0, conflicts = 0;
             using var c = _db.Open();
             using var tx = c.BeginTransaction();

@@ -28,7 +28,10 @@
             </StackPanel>
             <TextBox Text="{Binding FaaiUrl}" Watermark="FAAI address, e.g. https://your-faai-host" />
           </DockPanel>
-          <TextBox Text="{Binding FaaiNewKey}" PasswordChar="●" Watermark="{Binding FaaiKeyHint}" Width="360" HorizontalAlignment="Left" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBox Text="{Binding FaaiIdentifier}" Watermark="Station identifier" Width="220" ToolTip.Tip="The station's FAAI identifier. Needed when the key is not tied to one station." />
+            <TextBox Text="{Binding FaaiNewKey}" PasswordChar="●" Watermark="{Binding FaaiKeyHint}" Width="360" />
+          </StackPanel>
           <TextBlock Text="{Binding FaaiStatus}" TextWrapping="Wrap" IsVisible="{Binding FaaiStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
       </Expander>

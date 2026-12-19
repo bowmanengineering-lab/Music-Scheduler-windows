@@ -99,6 +99,20 @@ public class FaaiTests
     }
 
     [Fact]
+    public async Task TheStationIdentifierIsSentWithTheRequest_AndOnlyWhenSet()
+    {
+        using var env = new TestEnv();
+        var (svc, h) = Make(env);
+        await svc.SyncAsync(env.T);
+        Assert.Equal("", h.Requests.Last().RequestUri!.Query);
+        svc.SetConfig(env.T.StationId!, "https://faai.example.com", null, "dick-fm_1");
+        await svc.SyncAsync(env.T);
+        Assert.Equal("?station_identifier=dick-fm_1", h.Requests.Last().RequestUri!.Query);
+        Assert.Equal("dick-fm_1", svc.GetConfig(env.T.StationId!).StationIdentifier);
+        Assert.Throws<DomainException>(() => svc.SetConfig(env.T.StationId!, "https://faai.example.com", null, "a&key=b"));
+    }
+
+    [Fact]
     public async Task AnEventWithTheSameIdThatIsNotFaaisIsLeftAlone_AndTheRestStillSyncs()
     {
         using var env = new TestEnv();

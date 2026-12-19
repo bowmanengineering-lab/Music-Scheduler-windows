@@ -44,6 +44,8 @@ public sealed class Station : Entity
     /// <summary>FAAI (AudioAI) address and, encrypted, this station's API key: where its breaknotes are pulled from.</summary>
     [Col("faai_url")] public string FaaiUrl { get; set; } = "";
     [Col("faai_key_encrypted")] public string FaaiKeyEncrypted { get; set; } = "";
+    /// <summary>The station's FAAI identifier; sent with the request, as FAAI needs it when the key is not tied to a single station.</summary>
+    [Col("faai_station_identifier")] public string FaaiStationIdentifier { get; set; } = "";
 }
 
 public sealed class Artist : Entity
