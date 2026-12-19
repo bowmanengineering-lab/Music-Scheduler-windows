@@ -176,6 +176,19 @@ public static class Engine
         return result;
     }
 
+    /// <summary>The artist cards' protection links for a group, two-way.</summary>
+    public static Dictionary<string, HashSet<string>> LoadArtistLinks(SqliteConnection c, string? groupId)
+    {
+        var rows = Db.Rows(c, "SELECT id, linked_artist_ids FROM artists WHERE group_id = @g AND linked_artist_ids IS NOT NULL AND linked_artist_ids NOT IN ('', '[]', 'null')", new { g = groupId });
+        var list = new List<(string, IEnumerable<string>)>();
+        foreach (var r in rows)
+        {
+            try { list.Add((r[0]!.ToString()!, System.Text.Json.JsonSerializer.Deserialize<List<string>>(r[1]!.ToString()!) ?? new())); }
+            catch { /* an unreadable list protects nothing */ }
+        }
+        return History.ArtistLinkMap(list);
+    }
+
     public static Dictionary<string, DateTime> StationLastPlays(SqliteConnection c, string stationId)
     {
         var d = new Dictionary<string, DateTime>();
@@ -201,6 +214,8 @@ public static class Engine
         public Dictionary<int, HashSet<(string, int)>> SameHourByDate { get; }
         public Dictionary<string, DateTime> StationLast { get; }
         public History Hist { get; set; }
+        /// <summary>Artist cards' "protected with" links, two-way (see History.ArtistLinkMap).</summary>
+        public Dictionary<string, HashSet<string>> ArtistLinks { get; } = new();
         public List<ScheduleEntry> LogEntries { get; } = new();
         public Dictionary<string, ClockPosition> CpById { get; } = new();
         public string? DefaultClockId { get; }
@@ -224,7 +239,8 @@ public static class Engine
             }
             SameHourByDate = SameHourHistory(c, station.StationId, scheduleDate);
             StationLast = StationLastPlays(c, station.StationId);
-            Hist = new History(StationLast);
+            foreach (var kv in LoadArtistLinks(c, station.GroupId)) ArtistLinks[kv.Key] = kv.Value;
+            Hist = new History(StationLast, ArtistLinks);
 
             var adjIds = Db.Rows(c, "SELECT id FROM schedule_logs WHERE station_id = @s AND schedule_date IN (@a, @b)",
                 new { s = station.StationId, a = Db.FormatDate(scheduleDate.AddDays(-1)), b = Db.FormatDate(scheduleDate.AddDays(1)) }).Select(r => r[0]!.ToString()!).ToList();
@@ -481,7 +497,7 @@ public static class Engine
         // Existing entries keep their stored time but may move position; re-key history
         if (seqOfExisting.Count > 0 && existingOrder.Any(e => seqOfExisting[e.Id] != e.Position))
         {
-            ctx.Hist = new History(ctx.StationLast);
+            ctx.Hist = new History(ctx.StationLast, ctx.ArtistLinks);
             foreach (var e in existingOrder)
             {
                 if (e.SongId is not null && e.ScheduledTime is not null && IsMusicEntry(e, ctx.Cats))

@@ -243,6 +243,47 @@ public static class Smoke
                     report.AppendLine($"    live theme flip with a log open: dark={(darkOk ? "ok" : "FAILED")} back to light={(lightOk ? "ok" : "FAILED")}");
                     if (!darkOk || !lightOk) failures++;
                 }
+                if (vm.Current is ArtistsViewModel avm)
+                {
+                    // protected-with: add several related acts to a card through the page, save, and check both cards and the table
+                    var lib = state.Library;
+                    var band = lib.CreateArtist(t, "Smoke Band"); var m1 = lib.CreateArtist(t, "Smoke Member One"); var m2 = lib.CreateArtist(t, "Smoke Member Two"); var m3 = lib.CreateArtist(t, "Smoke Member Three");
+                    try
+                    {
+                        await avm.OnActivatedAsync(); await Task.Delay(300); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                        avm.EditCommand.Execute(avm.Artists.First(r => r.Id == band.Id));
+                        avm.LinkSearch = "Smoke Member";
+                        var sug = avm.LinkSuggestions.Select(x => x.Id).ToList();
+                        foreach (var a in avm.LinkSuggestions.ToList()) avm.AddLinkCommand.Execute(a);
+                        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                        Save(window, Path.Combine(outDir, "artists-links.png"));
+                        await avm.SaveCommand.ExecuteAsync(null); await Task.Delay(300); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                        var cards = lib.ListArtists(t).ToDictionary(a => a.Id);
+                        var okAdd = sug.Count == 3 && cards[band.Id].LinkedArtistIds.Count == 3 && new[] { m1, m2, m3 }.All(m => cards[m.Id].LinkedArtistIds.Contains(band.Id));
+                        var rowText = avm.Artists.FirstOrDefault(r => r.Id == band.Id)?.ProtectedText ?? "";
+                        var okTable = rowText.Contains("Smoke Member One") && rowText.Contains("Smoke Member Three");
+                        // remove one link through the page
+                        avm.EditCommand.Execute(avm.Artists.First(r => r.Id == band.Id));
+                        avm.RemoveLinkCommand.Execute(avm.LinkedArtists.First(x => x.Id == m2.Id));
+                        await avm.SaveCommand.ExecuteAsync(null);
+                        cards = lib.ListArtists(t).ToDictionary(a => a.Id);
+                        var okRemove = cards[band.Id].LinkedArtistIds.Count == 2 && cards[m2.Id].LinkedArtistIds.Count == 0 && cards[m1.Id].LinkedArtistIds.Contains(band.Id);
+                        // a "new" artist with the name of an existing one must not touch that artist's links
+                        avm.NewCommand.Execute(null); avm.FormName = "smoke  BAND";
+                        await avm.SaveCommand.ExecuteAsync(null);
+                        var okDup = avm.Error is not null && lib.ListArtists(t).First(a => a.Id == band.Id).LinkedArtistIds.Count == 2;
+                        avm.CancelCommand.Execute(null);
+                        report.AppendLine($"    artist protection: duplicate-name-new-artist-keeps-links={(okDup ? "ok" : "FAILED")}");
+                        if (!okDup) failures++;
+                        report.AppendLine($"    artist protection: add-3={(okAdd ? "ok" : "FAILED")} table-shows-them={(okTable ? "ok" : "FAILED")} remove-one={(okRemove ? "ok" : "FAILED")}");
+                        if (!okAdd || !okTable || !okRemove) failures++;
+                    }
+                    finally
+                    {
+                        try { lib.SetArtistLinks(t, band.Id, Array.Empty<string>()); foreach (var a in new[] { band, m1, m2, m3 }) lib.DeleteArtist(t, a.Id); } catch { }
+                        await avm.OnActivatedAsync();
+                    }
+                }
                 if (vm.Current is ImportViewModel ivm && Environment.GetEnvironmentVariable("MD_SMOKE_WAVS") is { Length: > 0 } wavs && Directory.Exists(wavs))
                 {
                     await ivm.AddDropped(new[] { wavs });

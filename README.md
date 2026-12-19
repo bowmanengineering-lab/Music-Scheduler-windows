@@ -111,3 +111,11 @@ Signing: a separate `sign` job signs the installer with the SSL.com eSigner cert
 StreaminDemon and LoginMyPC use) through CodeSignTool. Repository secrets: `ESIGNER_USERNAME`, `ESIGNER_PASSWORD`,
 `ESIGNER_CREDENTIAL_ID`, `ESIGNER_TOTP_SECRET`. Each run uses one eSigner signing; without the secrets the installer is
 published unsigned with a warning. A manual run can skip signing (`skip_signing`).
+
+## Artist protection
+
+An artist card has "Protected with": any number of related acts (The Beatles and Paul McCartney, Lionel Richie and
+The Commodores). Links work both ways and are direct only (not chained). The scheduler counts a play by a linked act as a
+play by the artist when checking the artist-separation rule, in generation, the log editor and its candidates. Links already
+stored in the database (the column is shared with the web app, which does not enforce them yet) take effect, and one-way
+links written elsewhere show up on, and can be removed from, either card.

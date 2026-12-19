@@ -65,10 +65,40 @@ public sealed class LibraryService
     public void DeleteArtist(Tenant t, string artistId)
     {
         using var c = _db.Open();
-        var cur = Db.QueryOne<Artist>(c, "SELECT * FROM artists WHERE id = @id AND group_id = @g", new { id = artistId, g = t.GroupId }) ?? throw new NotFoundException("Artist not found");
-        var songs = Db.ScalarLong(c, "SELECT COUNT(*) FROM songs WHERE artist_id = @id", new { id = artistId });
+        using var tx = c.BeginTransaction(deferred: false);
+        var cur = Db.QueryOne<Artist>(c, "SELECT * FROM artists WHERE id = @id AND group_id = @g", new { id = artistId, g = t.GroupId }, tx) ?? throw new NotFoundException("Artist not found");
+        var songs = Db.ScalarLong(c, "SELECT COUNT(*) FROM songs WHERE artist_id = @id", new { id = artistId }, tx);
         if (songs > 0) throw new DomainException($"Cannot delete this artist: still used by {songs} songs. Move or delete those first.");
-        Db.Execute(c, "DELETE FROM artists WHERE id = @id", new { id = cur.Id });
+        // nobody stays protected with an artist that no longer exists
+        foreach (var other in Db.Query<Artist>(c, "SELECT * FROM artists WHERE group_id = @g", new { g = t.GroupId }, tx).Where(a => a.LinkedArtistIds.Contains(artistId)))
+        {
+            other.LinkedArtistIds = other.LinkedArtistIds.Where(x => x != artistId).ToList();
+            Db.Update(c, other, tx);
+        }
+        Db.Execute(c, "DELETE FROM artists WHERE id = @id", new { id = cur.Id }, tx);
+        tx.Commit();
+    }
+
+    /// <summary>Set the artists this one is protected with, as many as wanted (a band and its members, a solo act and its group).
+    /// Links are two-way: the other artists' cards are updated to match, and artists no longer listed are unlinked.</summary>
+    public Artist SetArtistLinks(Tenant t, string artistId, IEnumerable<string> linkIds)
+    {
+        using var c = _db.Open();
+        using var tx = c.BeginTransaction(deferred: false);   // take the write lock first: no snapshot conflict with another writer
+        var all = Db.Query<Artist>(c, "SELECT * FROM artists WHERE group_id = @g", new { g = t.GroupId }, tx).ToDictionary(a => a.Id);
+        var me = all.GetValueOrDefault(artistId) ?? throw new NotFoundException("Artist not found");
+        var wanted = linkIds.Where(id => id != artistId && !string.IsNullOrEmpty(id)).Distinct().ToList();
+        var unknown = wanted.Where(id => !all.ContainsKey(id)).ToList();
+        if (unknown.Count > 0) throw new DomainException("One of the linked artists no longer exists. Reload the page and try again.");
+        // links written one-way elsewhere (the web API, a merge) count too: an artist whose card lists this one is protected with it
+        var before = me.LinkedArtistIds.Concat(all.Values.Where(o => o.LinkedArtistIds.Contains(artistId)).Select(o => o.Id)).ToHashSet();
+        var after = wanted.ToHashSet();
+        foreach (var id in after.Except(before)) { var o = all[id]; if (!o.LinkedArtistIds.Contains(artistId)) { o.LinkedArtistIds = o.LinkedArtistIds.Append(artistId).ToList(); Db.Update(c, o, tx); } }
+        foreach (var id in before.Except(after)) { if (all.TryGetValue(id, out var o) && o.LinkedArtistIds.Contains(artistId)) { o.LinkedArtistIds = o.LinkedArtistIds.Where(x => x != artistId).ToList(); Db.Update(c, o, tx); } }
+        me.LinkedArtistIds = wanted;
+        Db.Update(c, me, tx);
+        tx.Commit();
+        return me;
     }
 
     // ── Categories ────────────────────────────────────────────────────────────

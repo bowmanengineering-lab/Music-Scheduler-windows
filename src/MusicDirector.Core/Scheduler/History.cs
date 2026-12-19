@@ -29,7 +29,29 @@ public sealed class History
     private readonly Dictionary<string, List<DateTime>> _kwTimes = new();
     private readonly Dictionary<(string, DateOnly), int> _dayCounts = new();
 
-    public History(Dictionary<string, DateTime>? stationLast) => StationLast = stationLast;
+    private readonly Dictionary<string, HashSet<string>> _links;
+
+    /// <param name="artistLinks">artist id -> the artists protected with it (both ways, see ArtistLinkMap). A play by any of them
+    /// counts against the artist's separation, so The Beatles and Paul McCartney are kept apart like one artist.</param>
+    public History(Dictionary<string, DateTime>? stationLast, Dictionary<string, HashSet<string>>? artistLinks = null)
+    {
+        StationLast = stationLast;
+        _links = artistLinks ?? new();
+    }
+
+    /// <summary>Links as stored on each artist card, made two-way: if A lists B, B is protected with A too (one level, not chained).</summary>
+    public static Dictionary<string, HashSet<string>> ArtistLinkMap(IEnumerable<(string Id, IEnumerable<string> Links)> artists)
+    {
+        var map = new Dictionary<string, HashSet<string>>();
+        void Add(string a, string b)
+        {
+            if (a == b || string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return;
+            if (!map.TryGetValue(a, out var set)) map[a] = set = new HashSet<string>();
+            set.Add(b);
+        }
+        foreach (var (id, links) in artists) foreach (var l in links) { Add(id, l); Add(l, id); }
+        return map;
+    }
 
     private static int CompareKey((DateTime T, int Seq) a, (DateTime T, int Seq) b)
     {
@@ -117,6 +139,18 @@ public sealed class History
     public double? NearestSong(string songId, DateTime t, double windowMin) => Nearest(_songTimes.GetValueOrDefault(songId), t, windowMin);
 
     public double? NearestArtist(string artistId, string excludeSongId, DateTime t, double windowMin)
+    {
+        var best = NearestPlayBy(artistId, excludeSongId, t, windowMin);
+        if (_links.TryGetValue(artistId, out var linked))
+            foreach (var other in linked)
+            {
+                var m = NearestPlayBy(other, excludeSongId, t, windowMin);
+                if (m is not null && (best is null || m < best)) best = m;
+            }
+        return best;
+    }
+
+    private double? NearestPlayBy(string artistId, string excludeSongId, DateTime t, double windowMin)
     {
         if (!_artistPlays.TryGetValue(artistId, out var plays) || plays.Count == 0 || windowMin <= 0) return null;
         var w = TimeSpan.FromMinutes(windowMin);
