@@ -11,6 +11,17 @@ public partial class ScheduleView : UserControl
 
     private ScheduleViewModel? Vm => DataContext as ScheduleViewModel;
 
+    /// <summary>A typed time that is not a time (2400, 9:30pm) is not kept: the box goes back to the time the schedule will really use.</summary>
+    private void TimeBox_LostFocus(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not TextBox box) return;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            var t = box.Name == "StartTimeBox" ? Vm?.StartTime : Vm?.EndTime;
+            if (t is TimeSpan ts) box.Text = $"{ts.Hours:00}:{ts.Minutes:00}";
+        });
+    }
+
     /// <summary>Double-click a log in the right-hand list: open it in the editor.</summary>
     private void OnLogDoubleTapped(object? sender, TappedEventArgs e)
     {
@@ -26,7 +37,7 @@ public partial class ScheduleView : UserControl
         var vm = Vm;
         var open = new MenuItem { Header = "Open in editor" }; open.Click += (_, _) => vm.OpenLogCommand.Execute(row.Log.Id);
         var print = new MenuItem { Header = "Print / Send…" }; print.Click += (_, _) => vm.PrintSendLogCommand.Execute(row);
-        var unsched = new MenuItem { Header = "Unschedule (clear the music)" }; unsched.Click += (_, _) => vm.UnscheduleLogCommand.Execute(row);
+        var unsched = new MenuItem { Header = "Unschedule (remove the day)" }; unsched.Click += (_, _) => vm.UnscheduleLogCommand.Execute(row);
         var del = new MenuItem { Header = "Delete log" }; del.Click += (_, _) => vm.DeleteLogCommand.Execute(row);
         var menu = new ContextMenu { ItemsSource = new List<Control> { open, print, new Separator(), unsched, del } };
         menu.Open(c);

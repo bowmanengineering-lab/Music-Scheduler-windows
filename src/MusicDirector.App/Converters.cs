@@ -144,3 +144,31 @@ public static class Fmt
         return (int)Math.Round(total * 1000);
     }
 }
+
+/// <summary>DateTimeOffset? (what the view models hold) to DateTime? (what CalendarDatePicker uses) and back.</summary>
+public sealed class DayConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is DateTimeOffset d ? d.Date : null;
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is DateTime d ? new DateTimeOffset(DateTime.SpecifyKind(d.Date, DateTimeKind.Unspecified), TimeZoneInfo.Local.GetUtcOffset(d.Date)) : null;
+}
+
+/// <summary>A time of day typed as text: "9", "930", "9:30" or "23:59". Text that is not a time leaves the old value in place.</summary>
+public sealed class TimeTextConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is TimeSpan t ? $"{t.Hours:00}:{t.Minutes:00}" : "";
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        var s = (value as string ?? "").Trim();
+        if (s.Length == 0) return Avalonia.Data.BindingOperations.DoNothing;
+        int h, m = 0;
+        var parts = s.Split(':');
+        if (parts.Length == 2) { if (!int.TryParse(parts[0], out h) || !int.TryParse(parts[1], out m)) return Avalonia.Data.BindingOperations.DoNothing; }
+        else if (!int.TryParse(s, out var n)) return Avalonia.Data.BindingOperations.DoNothing;
+        else if (s.Length > 2) { h = n / 100; m = n % 100; }
+        else h = n;
+        return h is >= 0 and <= 23 && m is >= 0 and <= 59 ? new TimeSpan(h, m, 0) : Avalonia.Data.BindingOperations.DoNothing;
+    }
+}

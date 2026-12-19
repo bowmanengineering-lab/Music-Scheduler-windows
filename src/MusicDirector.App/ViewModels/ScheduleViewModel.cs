@@ -307,6 +307,12 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasResults));
     }
 
+    // quick dates: the common cases take one click instead of a calendar
+    [RelayCommand] private void StartToday() => StartDate = new DateTimeOffset(DateTime.Today);
+    [RelayCommand] private void StartTomorrow() => StartDate = new DateTimeOffset(DateTime.Today.AddDays(1));
+    [RelayCommand] private void EndSameDay() => EndDate = StartDate;
+    [RelayCommand] private void EndWeek() { if (StartDate is { } d) EndDate = d.AddDays(6); }
+
     [RelayCommand]
     private void CancelGenerate() => _cts?.Cancel();
 

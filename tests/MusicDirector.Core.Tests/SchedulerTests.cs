@@ -419,6 +419,12 @@ public class SchedulerTests
             Assert.Equal(0, song.PlayCountTotal);
             Assert.Null(song.LastScheduledAt);
         }
+
+        // regenerating after the clock changed builds the day from the NEW clock; the old log's positions are gone
+        var changed = env.Clock(new[] { ("music", (Category?)a, 0), ("spot", spots, 300), ("music", a, 900), ("spot", spots, 1200), ("music", a, 2400) });
+        var (log2, info) = env.Gen(changed);
+        Assert.Equal("created", info.Status);
+        Assert.Equal(24 * 5, env.Entries(log2!.Id).Count);
     }
 
     [Fact]

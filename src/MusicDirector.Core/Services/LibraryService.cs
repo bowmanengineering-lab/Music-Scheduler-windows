@@ -339,31 +339,92 @@ public sealed class LibraryService
         return updated;
     }
 
-    public int BulkEditFields(Tenant t, IEnumerable<string> songIds, string? artistName, string? titleFind, string? titleReplace)
+    /// <summary>The fields a bulk edit can change. A null field is left alone; everything else is written to every selected song
+    /// (a text field set to "" clears it).</summary>
+    public sealed class BulkFields
     {
-        bool doReplace = titleFind is not null || titleReplace is not null;
-        if (doReplace && string.IsNullOrEmpty(titleFind)) throw new DomainException("Enter the text to find in titles.");
+        public string? ArtistName, TitleFind, TitleReplace;
+        public string? CategoryId, Album, Genre, Decade, Tempo, Mood, Key, Gender, Language, AutomationCategory, Notes;
+        public int? ReleaseYear, Bpm, Energy, MaxPlaysPerDay, MinRestMinutes, PriorityOverride;
+        public bool? IsActive, IsHoldback;
+        public List<string>? Keywords, SoundCodes;   // replaces the song's list
+
+        public bool IsEmpty => ArtistName is null && TitleFind is null && CategoryId is null && Album is null && Genre is null && Decade is null && Tempo is null
+            && Mood is null && Key is null && Gender is null && Language is null && AutomationCategory is null && Notes is null && ReleaseYear is null && Bpm is null
+            && Energy is null && MaxPlaysPerDay is null && MinRestMinutes is null && PriorityOverride is null && IsActive is null && IsHoldback is null
+            && Keywords is null && SoundCodes is null;
+    }
+
+    public int BulkEditFields(Tenant t, IEnumerable<string> songIds, string? artistName, string? titleFind, string? titleReplace)
+        => BulkApplyFields(t, songIds, new BulkFields { ArtistName = artistName, TitleFind = titleFind, TitleReplace = titleReplace });
+
+    /// <summary>Apply the chosen fields to every song, all or nothing.</summary>
+    public int BulkApplyFields(Tenant t, IEnumerable<string> songIds, BulkFields f)
+    {
+        bool doReplace = f.TitleFind is not null || f.TitleReplace is not null;
+        if (doReplace && string.IsNullOrEmpty(f.TitleFind)) throw new DomainException("Enter the text to find in titles.");
+        if (f.Bpm is int bpm) CheckBpm(bpm);
+        if (f.Energy is int en && (en < 1 || en > 10)) throw new DomainException("Energy must be between 1 and 10.");
+        if (f.ReleaseYear is int yr && yr != 0 && (yr < 1900 || yr > 2100)) throw new DomainException("Year must be between 1900 and 2100 (or 0 for none).");
+        if ((f.MaxPlaysPerDay ?? 0) < 0 || (f.MinRestMinutes ?? 0) < 0 || (f.PriorityOverride ?? 0) < 0) throw new DomainException("Plays per day, rest minutes and priority cannot be negative.");
+        string? musicalKey = f.Key is null ? null : CheckKey(f.Key);
+        if (f.Tempo is not null && f.Tempo.Trim().Length == 0) throw new DomainException("Choose a tempo.");
+        if (f.Mood is not null && f.Mood.Trim().Length == 0) throw new DomainException("Choose a mood.");
         using var c = _db.Open();
         using var tx = c.BeginTransaction();
-        string? artistId = null;
-        var name = CleanArtistName(artistName ?? "");
-        if (name.Length > 0)
-        {
-            var artist = FindArtistByName(c, name, t.GroupId, tx);
-            if (artist is null)
-            {
-                artist = new Artist { GroupId = t.GroupId, Name = name };
-                Db.Insert(c, artist, tx);
-            }
-            artistId = artist.Id;
-        }
+        string? artistId = null;   // found or created for the first song that needs it, so a selection of unknown ids leaves no stray artist
+        var name = CleanArtistName(f.ArtistName ?? "");
+        if (f.ArtistName is not null && name.Length == 0) throw new DomainException("Enter the artist name.");
+        Category? newCategory = null;
+        if (f.CategoryId is not null)
+            newCategory = Db.QueryOne<Category>(c, "SELECT * FROM categories WHERE id = @id AND group_id = @g", new { id = f.CategoryId, g = t.GroupId }, tx) ?? throw new NotFoundException("Category not found");
         int updated = 0;
         foreach (var id in songIds)
         {
             var song = Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE id = @id AND group_id = @g", new { id, g = t.GroupId }, tx);
             if (song is null) continue;
+            if (name.Length > 0 && artistId is null)
+            {
+                var artist = FindArtistByName(c, name, t.GroupId, tx);
+                if (artist is null)
+                {
+                    artist = new Artist { GroupId = t.GroupId, Name = name };
+                    Db.Insert(c, artist, tx);
+                }
+                artistId = artist.Id;
+            }
             if (artistId is not null) song.ArtistId = artistId;
-            if (doReplace) song.Title = (song.Title ?? "").Replace(titleFind!, titleReplace ?? "");
+            if (doReplace)
+            {
+                song.Title = (song.Title ?? "").Replace(f.TitleFind!, f.TitleReplace ?? "").Trim();
+                if (song.Title.Length == 0) throw new DomainException("That replacement would leave a song without a title. Nothing was changed.");
+            }
+            if (newCategory is not null)
+            {
+                song.CategoryId = newCategory.Id;
+                // like "assign category": a song that gets a real category becomes active unless Active was chosen explicitly
+                if (f.IsActive is null && newCategory.ShortCode != "??") song.IsActive = true;
+            }
+            if (f.Album is not null) song.Album = f.Album.Trim();
+            if (f.Genre is not null) song.Genre = f.Genre.Trim();
+            if (f.Decade is not null) song.Decade = f.Decade.Trim();
+            if (f.Tempo is not null) song.Tempo = f.Tempo;
+            if (f.Mood is not null) song.Mood = f.Mood;
+            if (musicalKey is not null) song.Key = musicalKey;
+            if (f.Gender is not null) song.Gender = f.Gender;
+            if (f.Language is not null) song.Language = f.Language.Trim();
+            if (f.AutomationCategory is not null) song.AutomationCategory = f.AutomationCategory.Trim();
+            if (f.Notes is not null) song.Notes = f.Notes;
+            if (f.ReleaseYear is int y) song.ReleaseYear = y;
+            if (f.Bpm is int b) song.Bpm = b;
+            if (f.Energy is int e) song.Energy = e;
+            if (f.MaxPlaysPerDay is int mp) song.MaxPlaysPerDay = mp;
+            if (f.MinRestMinutes is int mr) song.MinRestMinutes = mr;
+            if (f.PriorityOverride is int po) song.PriorityOverride = po;
+            if (f.IsActive is bool ia) song.IsActive = ia;
+            if (f.IsHoldback is bool ih) song.IsHoldback = ih;
+            if (f.Keywords is not null) song.Keywords = f.Keywords.ToList();
+            if (f.SoundCodes is not null) song.SoundCodes = f.SoundCodes.ToList();
             song.UpdatedAt = DateTime.UtcNow;
             Db.Update(c, song, tx);
             updated++;

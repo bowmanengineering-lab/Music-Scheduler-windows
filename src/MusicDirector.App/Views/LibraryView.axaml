@@ -68,6 +68,7 @@
   
       <StackPanel Orientation="Horizontal" Spacing="12">
         <TextBlock Classes="muted" Text="{Binding CountLabel}" VerticalAlignment="Center" />
+        <Button Classes="xs" Content="{Binding SelectAllLabel}" Command="{Binding SelectAllShownCommand}" IsEnabled="{Binding CanSelectAll}" ToolTip.Tip="Select every song the search and filters show, on all pages" />
         <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasUncategorized}">
           <TextBlock Classes="warning" Text="⚠" VerticalAlignment="Center" />
           <Button Background="Transparent" Padding="0" Command="{Binding SortByCatCommand}"><TextBlock Classes="warning" Text="{Binding UncategorizedCount, StringFormat='{}{0} uncategorized'}" TextDecorations="Underline" /></Button>

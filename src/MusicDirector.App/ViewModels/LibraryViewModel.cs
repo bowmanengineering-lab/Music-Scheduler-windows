@@ -166,7 +166,7 @@ public sealed partial class LibraryViewModel : ViewModelBase
         Rows.Clear();
         var playing = AudioPlayer.Instance.NowPlayingId;
         foreach (var r in page) { r.IsPlaying = r.Id == playing; Rows.Add(r); }
-        foreach (var p in new[] { nameof(CountLabel), nameof(PageCount), nameof(HasPages), nameof(PageLabel), nameof(CanPrev), nameof(CanNext), nameof(ShowCap), nameof(CapText) }) OnPropertyChanged(p);
+        foreach (var p in new[] { nameof(SelectAllLabel), nameof(CanSelectAll), nameof(CountLabel), nameof(PageCount), nameof(HasPages), nameof(PageLabel), nameof(CanPrev), nameof(CanNext), nameof(ShowCap), nameof(CapText) }) OnPropertyChanged(p);
         RecountSelection();
         SelectionSync?.Invoke();
     }
@@ -190,7 +190,7 @@ public sealed partial class LibraryViewModel : ViewModelBase
         SelectedCount = SelectedIds.Count;
         var visible = _filtered.Select(r => r.Id).ToHashSet();
         HiddenSelected = SelectedIds.Count(id => !visible.Contains(id));
-        foreach (var p in new[] { nameof(HasSelection), nameof(CanUndo), nameof(ShowBulkBar), nameof(CanAssign) }) OnPropertyChanged(p);
+        foreach (var p in new[] { nameof(HasSelection), nameof(CanUndo), nameof(ShowBulkBar), nameof(CanAssign), nameof(CanSelectAll) }) OnPropertyChanged(p);
     }
 
     /// <summary>Called by the view when the grid's selection changes by user action.</summary>
@@ -200,6 +200,18 @@ public sealed partial class LibraryViewModel : ViewModelBase
         foreach (var r in added) SelectedIds.Add(r.Id);
         foreach (var r in removed) SelectedIds.Remove(r.Id);
         if (!before.SetEquals(SelectedIds)) { _history.Push(before); RecountSelection(); }
+    }
+
+    /// <summary>Tag every song the current search and filters show, on all pages.</summary>
+    public string SelectAllLabel => $"Select all {FilteredCount}";
+    public bool CanSelectAll => _filtered.Any(r => !SelectedIds.Contains(r.Id));
+
+    [RelayCommand]
+    private void SelectAllShown()
+    {
+        PushHistory();
+        foreach (var r in _filtered) SelectedIds.Add(r.Id);
+        RecountSelection(); SelectionSync?.Invoke();
     }
 
     [RelayCommand]
@@ -262,14 +274,14 @@ public sealed partial class LibraryViewModel : ViewModelBase
     private async Task EditFields()
     {
         var owner = MainWindow; if (owner is null) return;
-        var win = new BulkEditWindow(SelectedCount);
-        var result = await win.ShowDialog<BulkEditWindow.Result?>(owner);
+        var win = new BulkEditWindow(SelectedCount, Categories, Artists.Select(a => a.Name));
+        var result = await win.ShowDialog<Core.Services.LibraryService.BulkFields?>(owner);
         if (result is null) return;
         if (!await ConfirmHidden("Edit")) return;
         var ids = SelectedIds.ToList();
         try
         {
-            await Task.Run(() => _main.State.Library.BulkEditFields(_main.Tenant, ids, result.ArtistName, result.TitleFind, result.TitleReplace));
+            await Task.Run(() => _main.State.Library.BulkApplyFields(_main.Tenant, ids, result));
             ClearSelection(); await RunAsync(Load);
         }
         catch (Exception e) { await Dialogs.AlertAsync(e.Message.Length > 0 ? e.Message : "Save failed."); }

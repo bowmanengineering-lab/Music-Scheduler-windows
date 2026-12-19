@@ -6,6 +6,8 @@
              x:DataType="vm:ScheduleViewModel">
   <UserControl.Resources>
     <c:HexBrushConverter x:Key="HexBrush" />
+    <c:DayConverter x:Key="Day" />
+    <c:TimeTextConverter x:Key="TimeText" />
   </UserControl.Resources>
   <UserControl.Styles>
     <Style Selector="Button.tab">
@@ -41,10 +43,12 @@
               <!-- Schedule tab -->
               <StackPanel Spacing="10">
                 <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,Auto,Auto">
-                  <StackPanel Grid.Row="0" Grid.Column="0"><TextBlock Classes="label" Text="Start Date" /><DatePicker SelectedDate="{Binding StartDate}" /></StackPanel>
-                  <StackPanel Grid.Row="0" Grid.Column="2"><TextBlock Classes="label" Text="Start Time" /><TimePicker SelectedTime="{Binding StartTime}" ClockIdentifier="24HourClock" /></StackPanel>
-                  <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0"><TextBlock Classes="label" Text="End Date" /><DatePicker SelectedDate="{Binding EndDate}" /></StackPanel>
-                  <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,8,0,0"><TextBlock Classes="label" Text="End Time" /><TimePicker SelectedTime="{Binding EndTime}" ClockIdentifier="24HourClock" /></StackPanel>
+                  <StackPanel Grid.Row="0" Grid.Column="0"><TextBlock Classes="label" Text="Start Date" /><CalendarDatePicker SelectedDate="{Binding StartDate, Converter={StaticResource Day}}" HorizontalAlignment="Stretch" Watermark="m/d/yyyy" />
+                    <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,4,0,0"><Button Classes="xs" Content="Today" Command="{Binding StartTodayCommand}" /><Button Classes="xs" Content="Tomorrow" Command="{Binding StartTomorrowCommand}" /></StackPanel></StackPanel>
+                  <StackPanel Grid.Row="0" Grid.Column="2"><TextBlock Classes="label" Text="Start Time" /><TextBox x:Name="StartTimeBox" Text="{Binding StartTime, Converter={StaticResource TimeText}, UpdateSourceTrigger=LostFocus}" Watermark="HH:mm" LostFocus="TimeBox_LostFocus" /></StackPanel>
+                  <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0"><TextBlock Classes="label" Text="End Date" /><CalendarDatePicker SelectedDate="{Binding EndDate, Converter={StaticResource Day}}" HorizontalAlignment="Stretch" Watermark="m/d/yyyy" />
+                    <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,4,0,0"><Button Classes="xs" Content="Same day" Command="{Binding EndSameDayCommand}" /><Button Classes="xs" Content="+1 week" Command="{Binding EndWeekCommand}" /></StackPanel></StackPanel>
+                  <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,8,0,0"><TextBlock Classes="label" Text="End Time" /><TextBox x:Name="EndTimeBox" Text="{Binding EndTime, Converter={StaticResource TimeText}, UpdateSourceTrigger=LostFocus}" Watermark="HH:mm" LostFocus="TimeBox_LostFocus" /></StackPanel>
                   <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,8,0,0"><TextBlock Classes="label" Text="Clock" />
                     <ComboBox ItemsSource="{Binding Clocks}" SelectedItem="{Binding Clock}" HorizontalAlignment="Stretch">
                       <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
