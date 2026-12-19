@@ -191,6 +191,18 @@ public sealed class AiApplyService
                 artist.LinkedArtistIds = links;
                 Db.Update(c, artist, tx);
             }
+            // songs that listed a merged or removed artist as a secondary artist follow the merge
+            foreach (var sg in Db.Query<Song>(c, "SELECT * FROM songs WHERE group_id = @g AND secondary_artist_ids IS NOT NULL AND secondary_artist_ids NOT IN ('', '[]', 'null')", new { g = t.GroupId }, tx).Where(x => x.SecondaryArtistIds.Any(deleted.Contains)))
+            {
+                var list = new List<string>();
+                foreach (var l in sg.SecondaryArtistIds)
+                {
+                    var l2 = deleted.Contains(l) ? Final(l) : l;
+                    if (l2 is not null && l2 != sg.ArtistId && !list.Contains(l2)) list.Add(l2);
+                }
+                sg.SecondaryArtistIds = list;
+                Db.Update(c, sg, tx);
+            }
         }
         tx.Commit();
         return new NormalizeApplyResult(updatedSongs, updatedArtists, mergedArtists, orphans);

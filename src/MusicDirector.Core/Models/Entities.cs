@@ -91,6 +91,9 @@ public sealed class Song : Entity
     [Col("group_id")] public string? GroupId { get; set; }
     [Col("title")] public string Title { get; set; } = "";
     [Col("artist_id")] public string ArtistId { get; set; } = "";
+    /// <summary>Other artists on this song (a duet partner, a featured artist). The song counts as a play for each of them, so artist separation
+    /// protects every one of them.</summary>
+    [Col("secondary_artist_ids"), JsonCol] public List<string> SecondaryArtistIds { get; set; } = new();
     [Col("album")] public string Album { get; set; } = "";
     [Col("isrc")] public string Isrc { get; set; } = "";
     [Col("duration_ms")] public int DurationMs { get; set; }
@@ -132,6 +135,14 @@ public sealed class Song : Entity
     // Joined, not stored
     [NotMapped] public Artist? Artist { get; set; }
     [NotMapped] public Category? Category { get; set; }
+
+    /// <summary>The main artist and the secondary artists, each once.</summary>
+    public IEnumerable<string> AllArtistIds()
+    {
+        var seen = new HashSet<string>();
+        if (!string.IsNullOrEmpty(ArtistId) && seen.Add(ArtistId)) yield return ArtistId;
+        foreach (var a in SecondaryArtistIds) if (!string.IsNullOrEmpty(a) && seen.Add(a)) yield return a;
+    }
 
     /// <summary>Value of a song attribute by its web-app field name (used by run-limit rules).</summary>
     public object? AttributeValue(string attr) => attr switch

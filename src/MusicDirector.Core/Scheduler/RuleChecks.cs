@@ -168,9 +168,9 @@ public static class RuleChecks
                 case "artist_sep":
                 {
                     var artistSep = rule.Minutes > 0 ? rule.Minutes : Math.Max((int)(DefaultTitleSep(song) * 0.75), 30);
-                    if (!string.IsNullOrEmpty(song.ArtistId))
+                    if (song.AllArtistIds().Any())
                     {
-                        var m = hist.NearestArtist(song.ArtistId, song.Id, contextDt, artistSep);
+                        var m = hist.NearestArtistOf(song, contextDt, artistSep);
                         if (m is not null && m < artistSep) violations.Add(Violation.Of(rule, "artist_separation", "Artist Separation", isHard).With("minutes_ago", Math.Round(m.Value, 1)));
                     }
                     break;

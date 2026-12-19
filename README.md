@@ -120,6 +120,14 @@ play by the artist when checking the artist-separation rule, in generation, the 
 stored in the database (the column is shared with the web app, which does not enforce them yet) take effect, and one-way
 links written elsewhere show up on, and can be removed from, either card.
 
+### Secondary artists on a song
+
+For duets and features the song card has "Secondary artists": pick the other artists on the song and the song counts as a
+play for each of them (and for the acts they are protected with), so a duet and a solo by its partner are kept apart like
+any two songs by one artist. Edit Fields can set or clear the list for many songs by artist name (separate names with `;`
+if a name contains a comma). The list is stored in `songs.secondary_artist_ids`, a column the desktop app adds to the
+database; the web app does not know it yet and ignores it.
+
 ## Re-importing files already in the library
 
 A file whose path is already a song is not imported twice. Its row shows an IN LIBRARY badge and an "Update N songs

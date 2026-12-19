@@ -30,6 +30,8 @@ public sealed class BulkEditWindow : Window
         Add(form, "Title — find & replace", Pair(find, replace), f => { f.TitleFind = find.Text ?? ""; f.TitleReplace = replace.Text ?? ""; });
         var artist = new AutoCompleteBox { Watermark = "Artist name…", ItemsSource = artistNames.OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList(), FilterMode = AutoCompleteFilterMode.Contains, MinimumPrefixLength = 1 };
         Add(form, "Artist", artist, f => f.ArtistName = artist.Text ?? "");
+        var secondary = Text("existing artist names, separated by ; (or commas) — replaces each song's secondary artists; blank clears them");
+        Add(form, "Secondary artists (duets)", secondary, f => f.SecondaryArtistNames = SplitNames(secondary.Text));
         var cat = new ComboBox { ItemsSource = categories.OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList(), HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 0 };
         cat.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<Category>((c, _) => new TextBlock { Text = c is null ? "" : $"{c.Name} ({c.ShortCode})" });
         Add(form, "Category", cat, f => f.CategoryId = (cat.SelectedItem as Category)?.Id);
@@ -139,6 +141,10 @@ public sealed class BulkEditWindow : Window
         g.Children.Add(a); Grid.SetColumn(b, 2); g.Children.Add(b);
         return g;
     }
+
+    /// <summary>Artist names: split on ; when there is one (so "Earth, Wind & Fire" survives), else on commas.</summary>
+    private static List<string> SplitNames(string? s) =>
+        (s ?? "").Split((s ?? "").Contains(';') ? ';' : ',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     private static List<string> Split(string? s) =>
         (s ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();

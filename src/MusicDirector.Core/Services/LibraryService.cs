@@ -75,6 +75,12 @@ public sealed class LibraryService
             other.LinkedArtistIds = other.LinkedArtistIds.Where(x => x != artistId).ToList();
             Db.Update(c, other, tx);
         }
+        // ...and no song keeps an artist that no longer exists as a secondary artist
+        foreach (var sg in Db.Query<Song>(c, "SELECT * FROM songs WHERE group_id = @g AND secondary_artist_ids LIKE @p", new { g = t.GroupId, p = "%" + artistId + "%" }, tx).Where(x => x.SecondaryArtistIds.Contains(artistId)))
+        {
+            sg.SecondaryArtistIds = sg.SecondaryArtistIds.Where(x => x != artistId).ToList();
+            Db.Update(c, sg, tx);
+        }
         Db.Execute(c, "DELETE FROM artists WHERE id = @id", new { id = cur.Id }, tx);
         tx.Commit();
     }
@@ -247,6 +253,16 @@ public sealed class LibraryService
             throw new DomainException("Unknown category");
     }
 
+    /// <summary>Secondary artists must exist in this group; the main artist and repeats are dropped.</summary>
+    private static List<string> CleanSecondaryArtists(SqliteConnection c, Tenant t, Song song, SqliteTransaction? tx = null)
+    {
+        var ids = song.SecondaryArtistIds.Where(a => !string.IsNullOrEmpty(a) && a != song.ArtistId).Distinct().ToList();
+        if (ids.Count == 0) return ids;
+        var known = Db.QueryIn<Artist>(c, "SELECT * FROM artists WHERE group_id = @g AND id IN ({IN})", ids, new { g = t.GroupId }, tx).Select(a => a.Id).ToHashSet();
+        if (ids.Any(a => !known.Contains(a))) throw new DomainException("A secondary artist no longer exists. Re-open the song and choose again.");
+        return ids;
+    }
+
     public Song CreateSong(Tenant t, Song song)
     {
         CheckBpm(song.Bpm);
@@ -261,6 +277,7 @@ public sealed class LibraryService
             throw new DomainException($"Cut # {song.CutId} is already used by \"{conflict.Title}\".");
         if (song.FilePath.Length > 0 && PathConflictMessage(c, t, song.FilePath, null) is { } msg) throw new DomainException(msg);
         CheckRefs(c, t, song.ArtistId, song.CategoryId);
+        song.SecondaryArtistIds = CleanSecondaryArtists(c, t, song);
         song.GroupId = t.GroupId;
         song.CreatedAt = song.UpdatedAt = DateTime.UtcNow;
         Db.Insert(c, song);
@@ -287,6 +304,9 @@ public sealed class LibraryService
         if (song.IntroDurationMs is < 0) throw new DomainException("Intro can't be negative.");
         if (string.IsNullOrWhiteSpace(song.Title)) throw new DomainException("Title is required.");
         song.GroupId = cur.GroupId;
+        // a list left unchanged in the editor is taken fresh, so a bulk edit made meanwhile is not undone
+        if (song.SecondaryArtistIds.SequenceEqual(original.SecondaryArtistIds)) song.SecondaryArtistIds = cur.SecondaryArtistIds.ToList();
+        song.SecondaryArtistIds = CleanSecondaryArtists(c, t, song);
         // Fields the editor does not own are taken fresh from the database, so a form left open
         // can't overwrite BPM/key/intro that a background job set in the meantime
         if (song.Bpm == original.Bpm) { song.Bpm = cur.Bpm; song.Tempo = song.Tempo == original.Tempo ? cur.Tempo : song.Tempo; }
@@ -348,11 +368,13 @@ public sealed class LibraryService
         public int? ReleaseYear, Bpm, Energy, MaxPlaysPerDay, MinRestMinutes, PriorityOverride;
         public bool? IsActive, IsHoldback;
         public List<string>? Keywords, SoundCodes;   // replaces the song's list
+        /// <summary>Names of existing artists; replaces each song's secondary artists (an empty list clears them).</summary>
+        public List<string>? SecondaryArtistNames;
 
         public bool IsEmpty => ArtistName is null && TitleFind is null && CategoryId is null && Album is null && Genre is null && Decade is null && Tempo is null
             && Mood is null && Key is null && Gender is null && Language is null && AutomationCategory is null && Notes is null && ReleaseYear is null && Bpm is null
             && Energy is null && MaxPlaysPerDay is null && MinRestMinutes is null && PriorityOverride is null && IsActive is null && IsHoldback is null
-            && Keywords is null && SoundCodes is null;
+            && Keywords is null && SoundCodes is null && SecondaryArtistNames is null;
     }
 
     public int BulkEditFields(Tenant t, IEnumerable<string> songIds, string? artistName, string? titleFind, string? titleReplace)
@@ -378,6 +400,13 @@ public sealed class LibraryService
         Category? newCategory = null;
         if (f.CategoryId is not null)
             newCategory = Db.QueryOne<Category>(c, "SELECT * FROM categories WHERE id = @id AND group_id = @g", new { id = f.CategoryId, g = t.GroupId }, tx) ?? throw new NotFoundException("Category not found");
+        List<string>? secondaryIds = null;
+        if (f.SecondaryArtistNames is not null)
+        {
+            secondaryIds = new();
+            foreach (var n in f.SecondaryArtistNames.Select(CleanArtistName).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+                secondaryIds.Add((FindArtistByName(c, n, t.GroupId, tx) ?? throw new DomainException($"There is no artist named '{n}'. Add the artist first.")).Id);
+        }
         int updated = 0;
         foreach (var id in songIds)
         {
@@ -425,6 +454,7 @@ public sealed class LibraryService
             if (f.IsHoldback is bool ih) song.IsHoldback = ih;
             if (f.Keywords is not null) song.Keywords = f.Keywords.ToList();
             if (f.SoundCodes is not null) song.SoundCodes = f.SoundCodes.ToList();
+            if (secondaryIds is not null) song.SecondaryArtistIds = secondaryIds.Where(a => a != song.ArtistId).ToList();
             song.UpdatedAt = DateTime.UtcNow;
             Db.Update(c, song, tx);
             updated++;

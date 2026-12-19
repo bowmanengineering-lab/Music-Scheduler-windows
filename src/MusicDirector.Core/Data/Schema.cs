@@ -82,7 +82,7 @@ public static class Schema
             genre VARCHAR, sound_codes JSON, release_year INTEGER, decade VARCHAR, added_date DATETIME,
             tempo VARCHAR, bpm INTEGER, energy INTEGER, mood VARCHAR, "key" VARCHAR, keywords JSON,
             gender VARCHAR, language VARCHAR, is_active BOOLEAN, is_holdback BOOLEAN, max_plays_per_day INTEGER,
-            min_rest_minutes INTEGER, priority_override INTEGER, daypart_restrictions JSON,
+            min_rest_minutes INTEGER, priority_override INTEGER, daypart_restrictions JSON, secondary_artist_ids JSON,
             last_scheduled_at DATETIME, last_aired_at DATETIME, play_count_total INTEGER, play_count_30d INTEGER,
             play_count_7d INTEGER, notes VARCHAR, created_at DATETIME, updated_at DATETIME,
             PRIMARY KEY (id), FOREIGN KEY(artist_id) REFERENCES artists (id), FOREIGN KEY(category_id) REFERENCES categories (id))
@@ -145,7 +145,7 @@ public static class Schema
         """,
     };
 
-    // Same list as the web app's database._MIGRATIONS (table, column, definition)
+    // Columns added after the first release (table, column, definition). Mostly the web app's database._MIGRATIONS list; songs.secondary_artist_ids is desktop-only until the web app is ported.
     private static readonly (string Table, string Column, string Def)[] ColumnMigrations =
     {
         ("categories", "category_type", "VARCHAR DEFAULT 'music' NOT NULL"),
@@ -155,6 +155,7 @@ public static class Schema
         ("clock_positions", "event_id", "VARCHAR DEFAULT NULL"),
         ("schedule_entries", "event_id", "VARCHAR DEFAULT NULL"),
         ("songs", "bpm", "INTEGER DEFAULT 0"),
+        ("songs", "secondary_artist_ids", "JSON DEFAULT '[]'"),
         ("songs", "key", "VARCHAR DEFAULT ''"),
         ("songs", "keywords", "JSON DEFAULT '[]'"),
         ("categories", "artist_separation_minutes", "INTEGER DEFAULT 0"),

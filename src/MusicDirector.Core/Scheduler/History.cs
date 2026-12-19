@@ -93,9 +93,9 @@ public sealed class History
         _items.Insert(i, new Placed(t, seq, song, categoryId));
         if (!_songTimes.TryGetValue(song.Id, out var st)) _songTimes[song.Id] = st = new List<DateTime>();
         st.Insert(BisectRight(st, t, DtCmp), t);
-        if (!string.IsNullOrEmpty(song.ArtistId))
+        foreach (var aid in song.AllArtistIds())   // the main artist and every secondary artist: the play counts for each of them
         {
-            if (!_artistPlays.TryGetValue(song.ArtistId, out var ap)) _artistPlays[song.ArtistId] = ap = new List<(DateTime, string)>();
+            if (!_artistPlays.TryGetValue(aid, out var ap)) _artistPlays[aid] = ap = new List<(DateTime, string)>();
             ap.Insert(BisectRight(ap, (t, song.Id), ArtistCmp), (t, song.Id));
         }
         foreach (var kw in song.Keywords.Distinct())
@@ -137,6 +137,18 @@ public sealed class History
     }
 
     public double? NearestSong(string songId, DateTime t, double windowMin) => Nearest(_songTimes.GetValueOrDefault(songId), t, windowMin);
+
+    /// <summary>Closest play, in minutes, by ANY artist on this song (main or secondary, each with its protection links) other than the song itself.</summary>
+    public double? NearestArtistOf(Song song, DateTime t, double windowMin)
+    {
+        double? best = null;
+        foreach (var aid in song.AllArtistIds())
+        {
+            var m = NearestArtist(aid, song.Id, t, windowMin);
+            if (m is not null && (best is null || m < best)) best = m;
+        }
+        return best;
+    }
 
     public double? NearestArtist(string artistId, string excludeSongId, DateTime t, double windowMin)
     {

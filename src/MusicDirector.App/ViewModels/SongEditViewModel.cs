@@ -70,6 +70,10 @@ public sealed partial class SongEditViewModel : ViewModelBase
     public AudioPlayer Player => AudioPlayer.Instance;
 
     public ObservableCollection<NamedChoice> ArtistChoices { get; } = new();
+    /// <summary>Other artists on this song (duets, features). Separation protects each of them like the main artist.</summary>
+    public ObservableCollection<NamedChoice> SecondaryArtists { get; } = new();
+    public bool HasSecondaryArtists => SecondaryArtists.Count > 0;
+    [ObservableProperty] private NamedChoice? _secondaryToAdd;
     public ObservableCollection<NamedChoice> CategoryChoices { get; } = new();
     public ObservableCollection<string> Keywords { get; } = new();
     public List<DaypartRestriction> Dayparts { get; private set; } = new();
@@ -207,6 +211,9 @@ public sealed partial class SongEditViewModel : ViewModelBase
         Tempo = s.Tempo ?? "medium"; Bpm = s.Bpm; Energy = s.Energy; Mood = s.Mood ?? "neutral"; Gender = s.Gender ?? ""; Key = s.Key ?? ""; Notes = s.Notes; IsActive = s.IsActive; IsHoldback = s.IsHoldback;
         foreach (var p in new[] { nameof(TempoChoices), nameof(MoodChoices), nameof(GenderChoices), nameof(KeyChoices) }) OnPropertyChanged(p);
         Artist = ArtistChoices.FirstOrDefault(a => a.Id == s.ArtistId) ?? ArtistChoices[0];
+        SecondaryArtists.Clear();
+        foreach (var id in s.SecondaryArtistIds) if (ArtistChoices.FirstOrDefault(a => a.Id == id) is { } sec && sec.Id != s.ArtistId) SecondaryArtists.Add(sec);
+        OnPropertyChanged(nameof(HasSecondaryArtists));
         Category = CategoryChoices.FirstOrDefault(c => c.Id == s.CategoryId) ?? CategoryChoices[0];
         DurationText = _origDurationText = s.DurationMs > 0 ? DurText(s.DurationMs) : "";
         IntroText = _origIntroText = s.IntroDurationMs is int im ? DurText(im) : "";
@@ -222,7 +229,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
     private string _baseline = "";
     private string FormSignature() => string.Join("\u001f", new object?[]
     {
-        Title, Artist?.Id, Category?.Id, Album, ReleaseYear, DurationText, IntroText, IntroMsValue, EomMs, CutId, AutomationCategory, FilePath,
+        Title, Artist?.Id, string.Join("|", SecondaryArtists.Select(a => a.Id)), Category?.Id, Album, ReleaseYear, DurationText, IntroText, IntroMsValue, EomMs, CutId, AutomationCategory, FilePath,
         Tempo, Bpm, Energy, Mood, Gender, Key, Notes, IsActive, IsHoldback, string.Join("|", Keywords),
         string.Join("|", Dayparts.Select(d => $"{d.Day}/{d.Hour}").OrderBy(x => x)),
     });
@@ -239,6 +246,26 @@ public sealed partial class SongEditViewModel : ViewModelBase
         var k = NewKeyword.Trim().ToLowerInvariant();
         if (k.Length > 0 && !Keywords.Contains(k)) Keywords.Add(k);
         NewKeyword = ""; OnPropertyChanged(nameof(HasKeywords));
+    }
+
+    [RelayCommand]
+    private void AddSecondaryArtist()
+    {
+        var pick = SecondaryToAdd;
+        if (pick is null || pick.Id.Length == 0) return;
+        if (pick.Id == Artist?.Id || SecondaryArtists.Any(a => a.Id == pick.Id)) { SecondaryToAdd = null; return; }
+        SecondaryArtists.Add(pick); SecondaryToAdd = null; OnPropertyChanged(nameof(HasSecondaryArtists));
+    }
+
+    partial void OnSecondaryToAddChanged(NamedChoice? value) { if (value is not null) AddSecondaryArtist(); }   // picking an artist adds it: no extra click
+
+    [RelayCommand] private void RemoveSecondaryArtist(NamedChoice a) { SecondaryArtists.Remove(a); OnPropertyChanged(nameof(HasSecondaryArtists)); }
+
+    /// <summary>Choosing a secondary artist as the main one takes it out of the secondary list.</summary>
+    partial void OnArtistChanged(NamedChoice? value)
+    {
+        var dup = SecondaryArtists.FirstOrDefault(a => a.Id == value?.Id);
+        if (dup is not null) { SecondaryArtists.Remove(dup); OnPropertyChanged(nameof(HasSecondaryArtists)); }
     }
 
     [RelayCommand] private void RemoveKeyword(string k) { Keywords.Remove(k); OnPropertyChanged(nameof(HasKeywords)); }
@@ -281,7 +308,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
         if (EomMs is int eomCheck && durMs > 0 && eomCheck > durMs) { Error = "The EOM must be inside the song."; return false; }
         if (durMs > 0 && introMs is int i && i >= durMs) { Error = "The intro must be shorter than the song."; return false; }
         var song = _original is null ? new Song() : Copy(_original);
-        song.Title = Title.Trim(); song.ArtistId = Artist?.Id ?? ""; song.CategoryId = Category?.Id ?? ""; song.Album = Album; song.ReleaseYear = ReleaseYear;
+        song.Title = Title.Trim(); song.ArtistId = Artist?.Id ?? ""; song.SecondaryArtistIds = SecondaryArtists.Select(a => a.Id).Where(id => id != song.ArtistId).Distinct().ToList(); song.CategoryId = Category?.Id ?? ""; song.Album = Album; song.ReleaseYear = ReleaseYear;
         song.DurationMs = durMs; song.IntroDurationMs = introMs; song.CutId = CutId.Trim(); song.AutomationCategory = AutomationCategory.Trim(); song.FilePath = FilePath.Trim();
         song.Tempo = Tempo ?? _original?.Tempo ?? "medium"; song.Bpm = Math.Max(0, Bpm); song.Energy = Energy; song.Mood = Mood ?? _original?.Mood ?? "neutral";
         song.Gender = Gender ?? _original?.Gender ?? ""; song.Key = Key ?? _original?.Key ?? ""; song.Notes = Notes;
