@@ -10,6 +10,11 @@ on:
     paths:
       - 'src/MusicDirector.App/MusicDirector.App.csproj'
   workflow_dispatch:
+    inputs:
+      skip_signing:
+        description: 'Leave the installer unsigned (saves one eSigner signing when testing)'
+        type: boolean
+        default: false
 
 concurrency:
   group: publish-installer
@@ -49,13 +54,44 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: installer
+          name: installer-unsigned
           path: dist/MusicDirector-Setup-${{ steps.ver.outputs.version }}.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  # Signs with the SSL.com eSigner certificate (Bowman Engineering) in a job of its own that runs no project code:
+  # the signing credentials never share a job with the build. Each run uses one eSigner signing. Without the
+  # ESIGNER_* secrets the installer is published unsigned, with a warning.
+  sign:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-unsigned
+          path: dist
+      - name: Code-sign the installer
+        if: ${{ !inputs.skip_signing }}
+        shell: pwsh
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        run: .github/scripts/esign.ps1 "dist/MusicDirector-Setup-${{ needs.build.outputs.version }}.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/MusicDirector-Setup-${{ needs.build.outputs.version }}.exe
           if-no-files-found: error
           retention-days: 14
 
   publish:
-    needs: build
+    needs: [build, sign]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

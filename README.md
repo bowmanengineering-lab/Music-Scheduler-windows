@@ -106,3 +106,8 @@ A release commit (`scripts\release.ps1` bumps the version in the app project) tr
 `MusicDirector-Setup.exe` and `MusicDirector-latest.json` to streamindemon.com from a Linux job using pinned SSH host keys.
 Repository secrets: `LIGHTSAIL_SSH_KEY`, `LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, `LIGHTSAIL_KNOWN_HOSTS`.
 Run it by hand with `gh workflow run publish-installer.yml`. `scripts\publish-installer.ps1` does the same from this PC.
+
+Signing: a separate `sign` job signs the installer with the SSL.com eSigner certificate (Bowman Engineering, the one
+StreaminDemon and LoginMyPC use) through CodeSignTool. Repository secrets: `ESIGNER_USERNAME`, `ESIGNER_PASSWORD`,
+`ESIGNER_CREDENTIAL_ID`, `ESIGNER_TOTP_SECRET`. Each run uses one eSigner signing; without the secrets the installer is
+published unsigned with a warning. A manual run can skip signing (`skip_signing`).
