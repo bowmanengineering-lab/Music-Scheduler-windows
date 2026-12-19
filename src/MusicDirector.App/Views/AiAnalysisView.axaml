@@ -123,8 +123,8 @@
     <Border Classes="card" IsVisible="{Binding IsLoading}" MaxWidth="700" HorizontalAlignment="Left">
       <StackPanel Spacing="8">
         <TextBlock Text="{Binding LoadingMessage}" FontWeight="SemiBold" />
-        <ProgressBar Value="{Binding LoadPct}" Maximum="100" Height="8" />
-        <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding LoadPct, StringFormat='{}{0:0}%'}" Classes="muted" /><TextBlock Text="{Binding LoadText}" Classes="muted" /></DockPanel>
+        <ProgressBar Value="{Binding LoadPct}" Maximum="100" Height="8" IsVisible="{Binding !IntrosOnly}" />
+        <DockPanel IsVisible="{Binding !IntrosOnly}"><TextBlock DockPanel.Dock="Right" Text="{Binding LoadPct, StringFormat='{}{0:0}%'}" Classes="muted" /><TextBlock Text="{Binding LoadText}" Classes="muted" /></DockPanel>
         <StackPanel IsVisible="{Binding ShowIntroBar}" Spacing="4"><ProgressBar Value="{Binding IntroPct}" Maximum="100" Height="6" /><TextBlock Text="{Binding IntroBarText}" Classes="muted" /></StackPanel>
         <Button Content="Cancel" Command="{Binding CancelLoadingCommand}" HorizontalAlignment="Left" />
       </StackPanel>
