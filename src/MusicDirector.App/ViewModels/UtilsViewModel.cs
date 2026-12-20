@@ -48,6 +48,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
     public ObservableCollection<NamedChoice> ChunkCategories { get; } = new();
     [ObservableProperty] private NamedChoice? _chunkCategory;
     [ObservableProperty] private bool _chunkAllowOutside = true;
+    [ObservableProperty] private bool _chunkReplaceAll;   // every selected song, not only those missing a value
     [ObservableProperty] private bool _chunkBusy;
     [ObservableProperty] private string _chunkStatus = "";
     public ObservableCollection<string> ChunkProblems { get; } = new();
@@ -72,7 +73,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
         var progress = new Progress<MusicDirector.Core.Services.ChunkSyncProgress>(p => ChunkStatus = $"{(dryRun ? "Checking" : "Writing")}… {p.Done} of {p.Total}  {p.Title}");
         try
         {
-            var r = await _main.State.ChunkSync.RunAsync(_main.Tenant, cat, dryRun, _main.State.Settings.MusicFolder, ChunkAllowOutside, progress, _chunkCts.Token);
+            var r = await _main.State.ChunkSync.RunAsync(_main.Tenant, cat, dryRun, _main.State.Settings.MusicFolder, ChunkAllowOutside, progress, _chunkCts.Token, 8, ChunkReplaceAll);
             ChunkStatus = (r.Cancelled ? "Stopped. " : "") + (dryRun
                 ? $"{r.Checked} WAV songs looked at: {r.Complete} already complete, {r.Written} need chunk data ({r.CartChunksAdded} of them have no CART chunk), {r.Skipped} skipped, {r.Failed} with problems. Nothing was changed."
                 : $"{r.Checked} WAV songs looked at: {r.Written} files updated ({r.CartChunksAdded} got a new CART chunk), {r.Complete} already complete, {r.Skipped} skipped, {r.Failed} with problems.");

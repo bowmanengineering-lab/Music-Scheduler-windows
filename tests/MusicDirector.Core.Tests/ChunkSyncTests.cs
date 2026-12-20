@@ -120,4 +120,24 @@ public class ChunkSyncTests
         Assert.Equal(bytes, File.ReadAllBytes(f));   // not a byte changed, no second chunk
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(bytes[(bytes.Length - 2056 - 4)..]), "cart").Count);
     }
+
+    [Fact]
+    public void RunAllReplacesValuesAlreadyInTheFile_WhileTheNormalRunLeavesThemAlone()
+    {
+        using var env = new TestEnv();
+        var cat = env.Cat("Xmas", 0, 60); var art = env.Artist("A");
+        var f = Wav(env.Dir, "a.wav", 3);
+        var song = env.Song(cat, art, "A", s => { s.FilePath = f; s.IntroDurationMs = 900; s.SeguePointMs = 2000; s.DurationMs = 3000; });
+        var svc = new ChunkSyncService(env.Db);
+        Assert.Equal(1, svc.Run(env.T, null, false, env.Dir, true).Written);
+        using (var c = env.Db.Open()) Db.Execute(c, "UPDATE songs SET intro_duration_ms = 1200, segue_point_ms = 2500 WHERE id = @id", new { id = song.Id });
+        Assert.Equal(0, svc.Run(env.T, null, false, env.Dir, true).Written);                  // the normal run keeps what the file has
+        Assert.Equal(900, RiffParser.ParseFile(f).Cart!.IntroMs(44100));
+        Assert.Equal(1, svc.Run(env.T, null, true, env.Dir, true, replaceAll: true).Written);   // a dry run of "all" says it would
+        Assert.Equal(900, RiffParser.ParseFile(f).Cart!.IntroMs(44100));                        // ...and changes nothing
+        Assert.Equal(1, svc.Run(env.T, null, false, env.Dir, true, replaceAll: true).Written);
+        var p = RiffParser.ParseFile(f);
+        Assert.Equal(1200, p.Cart!.IntroMs(44100)); Assert.Equal(2500, p.Cart!.SegueMs(44100));
+        Assert.Equal(0, svc.Run(env.T, null, false, env.Dir, true, replaceAll: true).Written);  // already matching: nothing to rewrite
+    }
 }

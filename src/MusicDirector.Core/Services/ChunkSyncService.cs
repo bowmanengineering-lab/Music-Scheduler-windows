@@ -10,7 +10,7 @@ public sealed record ChunkSyncResult(int Checked, int Complete, int Written, int
 /// <summary>
 /// Brings the audio files' own chunks up to date with the library: for each WAV song, a CART chunk is added when the file has none (as CartTool does),
 /// and the library's intro and EOM are written into every chunk that lacks them (CART timers, and the SCOT chunk when the file has one).
-/// A value already in a chunk is never replaced. MP3s and files that cannot be found are skipped. With <c>dryRun</c> nothing is written and the result says what would be.
+/// A value already in a chunk is not replaced, unless <c>replaceAll</c> is set: then every selected song's chunks are made to match the library, not only those missing a value. MP3s and files that cannot be found are skipped. With <c>dryRun</c> nothing is written and the result says what would be.
 /// </summary>
 public sealed class ChunkSyncService
 {
@@ -18,11 +18,11 @@ public sealed class ChunkSyncService
     public ChunkSyncService(Db db) => _db = db;
 
     public Task<ChunkSyncResult> RunAsync(Tenant t, string? categoryId, bool dryRun, string musicFolder, bool allowOutsideMusicFolder,
-        IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default, int parallelism = 8)
-        => Task.Run(() => Run(t, categoryId, dryRun, musicFolder, allowOutsideMusicFolder, progress, ct, parallelism), ct);
+        IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default, int parallelism = 8, bool replaceAll = false)
+        => Task.Run(() => Run(t, categoryId, dryRun, musicFolder, allowOutsideMusicFolder, progress, ct, parallelism, replaceAll), ct);
 
     public ChunkSyncResult Run(Tenant t, string? categoryId, bool dryRun, string musicFolder, bool allowOutsideMusicFolder,
-        IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default, int parallelism = 8)
+        IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default, int parallelism = 8, bool replaceAll = false)
     {
         List<Song> songs; Dictionary<string, string> artists;
         using (var c = _db.Open())
@@ -64,11 +64,26 @@ public sealed class ChunkSyncService
                     // a value that does not fit the audio is not written into the file (the reader would ignore it anyway)
                     if (audioMs > 0 && intro >= audioMs) { Note(problems, $"{label}: library intro is longer than the song, not written"); intro = 0; }
                     if (audioMs > 0 && eom >= audioMs) { Note(problems, $"{label}: library EOM is past the end of the song, not written"); eom = 0; }
-                    bool cartIntroMissing = intro > 0 && (cartNow?.IntroMs(sr ?? 44100) ?? 0) <= 0;
-                    bool cartEomMissing = eom > 0 && (cartNow?.SegueMs(sr ?? 44100) ?? 0) <= 0;
-                    bool scotIntroMissing = intro >= 500 && intro < 99500 && hasScot && RiffParser.ScotTimerMs(path, "INT") is 0;   // the SCOT chunk holds whole seconds, 1 to 99
-                    bool scotEomMissing = eom >= 50 && hasScot && RiffParser.ScotTimerMs(path, "SEG") is 0;
-                    if (hasCart && !cartIntroMissing && !cartEomMissing && !scotIntroMissing && !scotEomMissing) { Interlocked.Increment(ref complete); return; }
+                    int cartIntro = cartNow?.IntroMs(sr ?? 44100) ?? 0, cartEom = cartNow?.SegueMs(sr ?? 44100) ?? 0;
+                int? scotIntroNow = hasScot ? RiffParser.ScotTimerMs(path, "INT") : null, scotEomNow = hasScot ? RiffParser.ScotTimerMs(path, "SEG") : null;
+                bool scotIntroFits = intro >= 500 && intro < 99500 && hasScot, scotEomFits = eom >= 50 && hasScot;   // the SCOT chunk holds whole seconds, 1 to 99
+                bool cartIntroMissing, cartEomMissing, scotIntroMissing, scotEomMissing;
+                if (replaceAll)
+                {
+                    // every selected song is made to match the library: a chunk whose value already agrees is left alone
+                    cartIntroMissing = intro > 0 && Math.Abs(cartIntro - intro) > 2;
+                    cartEomMissing = eom > 0 && Math.Abs(cartEom - eom) > 2;
+                    scotIntroMissing = scotIntroFits && scotIntroNow != (int)Math.Round(intro / 1000.0, MidpointRounding.AwayFromZero) * 1000;
+                    scotEomMissing = scotEomFits && scotEomNow != (int)Math.Round(eom / 100.0, MidpointRounding.AwayFromZero) * 100;
+                }
+                else
+                {
+                    cartIntroMissing = intro > 0 && cartIntro <= 0;
+                    cartEomMissing = eom > 0 && cartEom <= 0;
+                    scotIntroMissing = scotIntroFits && scotIntroNow is 0;
+                    scotEomMissing = scotEomFits && scotEomNow is 0;
+                }
+                if (hasCart && !cartIntroMissing && !cartEomMissing && !scotIntroMissing && !scotEomMissing) { Interlocked.Increment(ref complete); return; }
                     if (dryRun) { Interlocked.Increment(ref written); if (!hasCart) Interlocked.Increment(ref added); return; }
 
                     var seed = new RiffParser.CartSeed(s.Title ?? "", artists.GetValueOrDefault(s.ArtistId ?? "") ?? "", s.CutId ?? "");
@@ -81,11 +96,11 @@ public sealed class ChunkSyncService
                     }
                     if (hasCart || touched)
                     {
-                        if (cartIntroMissing) Step(RiffParser.WriteCartTimerMs(path, "INT", 'e', intro, onlyIfEmpty: true, seed: seed, cartOnly: true), "intro (CART)", errs, ref touched);
-                        if (cartEomMissing) Step(RiffParser.WriteCartTimerMs(path, "SEG", 's', eom, onlyIfEmpty: true, seed: seed, cartOnly: true), "EOM (CART)", errs, ref touched);
+                        if (cartIntroMissing) Step(RiffParser.WriteCartTimerMs(path, "INT", 'e', intro, onlyIfEmpty: !replaceAll, seed: seed, cartOnly: true), "intro (CART)", errs, ref touched);
+                        if (cartEomMissing) Step(RiffParser.WriteCartTimerMs(path, "SEG", 's', eom, onlyIfEmpty: !replaceAll, seed: seed, cartOnly: true), "EOM (CART)", errs, ref touched);
                     }
-                    if (scotIntroMissing) Step(RiffParser.WriteScotTimerMs(path, "INT", intro, onlyIfEmpty: true), "intro (SCOT)", errs, ref touched);
-                    if (scotEomMissing) Step(RiffParser.WriteScotTimerMs(path, "SEG", eom, onlyIfEmpty: true), "EOM (SCOT)", errs, ref touched);
+                    if (scotIntroMissing) Step(RiffParser.WriteScotTimerMs(path, "INT", intro, onlyIfEmpty: !replaceAll), "intro (SCOT)", errs, ref touched);
+                    if (scotEomMissing) Step(RiffParser.WriteScotTimerMs(path, "SEG", eom, onlyIfEmpty: !replaceAll), "EOM (SCOT)", errs, ref touched);
                     if (errs.Count > 0) { Interlocked.Increment(ref failed); Note(problems, $"{label}: " + string.Join("; ", errs)); }
                     if (touched) Interlocked.Increment(ref written);
                     else if (errs.Count == 0) Interlocked.Increment(ref complete);

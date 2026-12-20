@@ -19,6 +19,7 @@
             </ComboBox>
             <CheckBox IsChecked="{Binding ChunkAllowOutside}" Content="Include files outside the music folder" VerticalAlignment="Center" />
           </StackPanel>
+          <CheckBox IsChecked="{Binding ChunkReplaceAll}" Content="Run ALL selected songs, replacing intro and EOM already in the files, not only those that are missing them" />
           <StackPanel Orientation="Horizontal" Spacing="10">
             <Button Content="Check (changes nothing)" Command="{Binding CheckChunksCommand}" IsEnabled="{Binding !ChunkBusy}" />
             <Button Classes="primary" Content="Write missing chunk data" Command="{Binding WriteChunksCommand}" IsEnabled="{Binding !ChunkBusy}" />

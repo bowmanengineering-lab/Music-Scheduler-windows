@@ -53,6 +53,8 @@ Name: "startmenuicon"; Description: "Create a &Start Menu shortcut"; GroupDescri
 [Files]
 ; Self-contained publish output (no .NET install needed on the target machine)
 Source: "..\dist\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Fetches the Whisper speech model (intro detection) after the install; see the script for when it downloads
+Source: "fetch-whisper-model.ps1"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: startmenuicon
@@ -60,6 +62,8 @@ Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"; Tasks: start
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
+; The speech model is about 148 MB: downloaded on the first install, and later only when a newer one is published. A failure here never stops the install.
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{tmp}\fetch-whisper-model.ps1"" -Dir ""{localappdata}\MusicDirector\models"" -Name ggml-base.bin"; StatusMsg: "Checking the Whisper speech model (downloads the first time only)..."; Flags: runhidden waituntilterminated
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
