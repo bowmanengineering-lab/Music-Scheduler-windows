@@ -148,7 +148,7 @@ public class FaaiTests
         await svc.SyncAsync(env.T);
         var mus = env.Cat("MUS", 0, 60);
         env.Song(mus, env.Artist("a"), "s1", s => s.CutId = "1001");
-        var clk = env.Clock(new[] { ("faai", (Category?)null, 180), ("music", (Category?)mus, 0), ("timesync", (Category?)null, 3450) });
+        var clk = env.Clock(new[] { ("faai", (Category?)null, 180), ("music", (Category?)mus, 0), ("timesync", (Category?)null, 1800), ("timesync", (Category?)null, 3450) });
         using (var c = env.Db.Open()) Db.Execute(c, "UPDATE clock_positions SET event_id = 'FA12' WHERE clock_id = @c AND position_type = 'faai'", new { c = clk.Id });
         var (log, _) = env.Gen(clk);
         var view = new ScheduleService(env.Db, new SettingsService(env.Db)).GetLog(env.T, log!.Id);
@@ -160,6 +160,7 @@ public class FaaiTests
         Assert.Contains("00:03:00||Futuri AudioAI Breaknote: BreaknoteName=\"Break_07SM\"; PlaceholderDuration=27s|", text);
         Assert.Contains("|1001||", text);
         Assert.Contains("00:57:30||Fixed Time Marker: Type=Soft; TargetTime=57m30s|", text);
+        Assert.Contains("00:30:00||Fixed Time Marker: Type=Soft; TargetTime=30m0s|", text);   // several syncs in one hour, each with its own target
         Assert.DoesNotContain(ScheduleService.BuildExportEntries(view), e => e.TimeMarker);
     }
 
