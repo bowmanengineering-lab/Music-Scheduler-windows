@@ -34,19 +34,42 @@
           </StackPanel>
         </DockPanel>
         <StackPanel Orientation="Horizontal" Spacing="2">
-          <Button Classes="nav" Classes.active="{Binding IsSchedule}" Content="Schedule" Command="{Binding NavigateToCommand}" CommandParameter="schedule" />
-          <Button Classes="nav" Classes.active="{Binding IsGrid}" Content="Log Grid" Command="{Binding NavigateToCommand}" CommandParameter="grid" />
-          <Rectangle Width="1" Height="20" Fill="{DynamicResource MdBorder}" Margin="6,0" />
-          <Button Classes="nav" Classes.active="{Binding IsLibrary}" Content="Songs" Command="{Binding NavigateToCommand}" CommandParameter="library" />
-          <Button Classes="nav" Classes.active="{Binding IsClocks}" Content="Clocks" Command="{Binding NavigateToCommand}" CommandParameter="clocks" />
-          <Button Classes="nav" Classes.active="{Binding IsEvents}" Content="Events" Command="{Binding NavigateToCommand}" CommandParameter="events" />
-          <Button Classes="nav" Classes.active="{Binding IsRules}" Content="Rules" Command="{Binding NavigateToCommand}" CommandParameter="rules" />
-          <Button Classes="nav" Classes.active="{Binding IsCategories}" Content="Categories" Command="{Binding NavigateToCommand}" CommandParameter="categories" />
-          <Button Classes="nav" Classes.active="{Binding IsArtists}" Content="Artists" Command="{Binding NavigateToCommand}" CommandParameter="artists" />
-          <Button Classes="nav" Classes.active="{Binding IsImport}" Content="Import" Command="{Binding NavigateToCommand}" CommandParameter="import" />
-          <Rectangle Width="1" Height="20" Fill="{DynamicResource MdBorder}" Margin="6,0" />
-          <Button Classes="nav" Classes.active="{Binding IsAi}" Content="AI Tools" Command="{Binding NavigateToCommand}" CommandParameter="ai" />
-          <Button Classes="nav" Classes.active="{Binding IsUtils}" Content="Utils" Command="{Binding NavigateToCommand}" CommandParameter="utils" />
+          <Button Classes="nav" Classes.active="{Binding IsScheduleGroup}" Content="Schedule ▾">
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedLeft">
+              <MenuItem Header="Schedule" Tag="schedule" Click="OnNavMenuClick" />
+              <MenuItem Header="Edit Log" Tag="log" Click="OnNavMenuClick" />
+              <MenuItem Header="Log Grid" Tag="grid" Click="OnNavMenuClick" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+          <Button Classes="nav" Classes.active="{Binding IsLibraryGroup}" Content="Library ▾">
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedLeft">
+              <MenuItem Header="Songs" Tag="library" Click="OnNavMenuClick" />
+              <MenuItem Header="Artists" Tag="artists" Click="OnNavMenuClick" />
+              <MenuItem Header="Categories" Tag="categories" Click="OnNavMenuClick" />
+              <MenuItem Header="Events" Tag="events" Click="OnNavMenuClick" />
+              <MenuItem Header="Import" Tag="import" Click="OnNavMenuClick" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+          <Button Classes="nav" Classes.active="{Binding IsSetupGroup}" Content="Setup ▾">
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedLeft">
+              <MenuItem Header="Clocks" Tag="clocks" Click="OnNavMenuClick" />
+              <MenuItem Header="Rules" Tag="rules" Click="OnNavMenuClick" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+          <Button Classes="nav" Classes.active="{Binding IsToolsGroup}" Content="Tools ▾">
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedLeft">
+              <MenuItem Header="AI Tools" Tag="ai" Click="OnNavMenuClick" />
+              <MenuItem Header="Utils" Tag="utils" Click="OnNavMenuClick" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
         </StackPanel>
       </StackPanel>
     </Border>

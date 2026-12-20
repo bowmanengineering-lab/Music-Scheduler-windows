@@ -6,6 +6,12 @@ namespace MusicDirector.App.Views;
 
 public partial class MainWindow : Window
 {
+    /// <summary>An item in one of the top bar menus: go to the page named in its Tag.</summary>
+    private void OnNavMenuClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string page } && DataContext is MainViewModel vm) vm.NavigateToCommand.Execute(page);
+    }
+
     public MainWindow()
     {
         InitializeComponent();
