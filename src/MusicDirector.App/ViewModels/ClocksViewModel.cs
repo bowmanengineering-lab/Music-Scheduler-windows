@@ -170,15 +170,24 @@ public sealed partial class PositionVm : ObservableObject
     partial void OnTypeChanged(string? oldValue, string newValue)
     {
         if (newValue is null) { Type = oldValue ?? "music"; return; }
-        SyncChoices();
+        if (oldValue is not null && oldValue != newValue)
+        {
+            // the second column belongs to the type: a music category does not fit a liner (nor the reverse), and an event is of its own type
+            bool wasMusic = oldValue == "music", isMusic = newValue == "music";
+            if (wasMusic != isMusic || newValue is not ("music" or "liner" or "jingle" or "sweeper" or "news" or "promo")) CategoryId = null;
+            if (!string.IsNullOrEmpty(EventId)) EventId = "";
+        }
+        SyncChoicesLater();
         foreach (var p in new[] { nameof(IsNote), nameof(IsFaai), nameof(IsSpotBreak), nameof(IsTimesync), nameof(IsCategoryType), nameof(HasEventInput), nameof(TintColor), nameof(TintOpacity) }) OnPropertyChanged(p);
         _owner.PositionsChanged();
     }
-    partial void OnCategoryIdChanged(string? value) { SyncChoices(); OnPropertyChanged(nameof(Category)); OnPropertyChanged(nameof(TintColor)); OnPropertyChanged(nameof(TintOpacity)); _owner.PositionsChanged(); }
+    /// <summary>The dropdown lists are refilled after the selection that caused the change has finished: clearing a list while its own ComboBox is still handling a selection crashed the program.</summary>
+    private void SyncChoicesLater() => Avalonia.Threading.Dispatcher.UIThread.Post(SyncChoices);
+    partial void OnCategoryIdChanged(string? value) { SyncChoicesLater(); OnPropertyChanged(nameof(Category)); OnPropertyChanged(nameof(TintColor)); OnPropertyChanged(nameof(TintOpacity)); _owner.PositionsChanged(); }
     partial void OnEventIdChanged(string? oldValue, string newValue)
     {
         if (newValue is null) { EventId = oldValue ?? ""; return; }
-        SyncChoices(); _owner.ResolveEvent(this); _owner.PositionsChanged();
+        SyncChoicesLater(); _owner.ResolveEvent(this); _owner.PositionsChanged();
     }
     partial void OnNotesChanged(string value) => _owner.PositionsChanged();
     partial void OnResolvedEventChanged(Event? value) { OnPropertyChanged(nameof(EventBorder)); OnPropertyChanged(nameof(EventTitle)); OnPropertyChanged(nameof(SpotBreakInfo)); OnPropertyChanged(nameof(StartsAtText)); OnPropertyChanged(nameof(EffectiveStartSeconds)); OnPropertyChanged(nameof(BreakDurationText)); }
