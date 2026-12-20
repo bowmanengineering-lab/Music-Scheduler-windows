@@ -116,16 +116,23 @@ public sealed partial class PositionVm : ObservableObject
         get => SpotBreakChoices.FirstOrDefault(c => c.EventId == EventId);
         set { if (value is null) return; if (EventId != value.EventId) EventId = value.EventId; }
     }
+    public EventChoice? FaaiChoice
+    {
+        get => FaaiChoices.FirstOrDefault(c => c.EventId == EventId);
+        set { if (value is null) return; if (EventId != value.EventId) EventId = value.EventId; }
+    }
     public bool IsNote => Type == "note";
+    public bool IsFaai => Type == "faai";
     public bool IsSpotBreak => Type == "spot_break";
     public bool IsCategoryType => Type is "music" or "liner" or "jingle" or "sweeper" or "news" or "promo";
-    public bool HasEventInput => Type is "liner" or "jingle" or "sweeper" or "faai" or "news" or "promo";
+    public bool HasEventInput => Type is "liner" or "jingle" or "sweeper" or "news" or "promo";   // FAAI has its own dropdown of breaknote names
 
     // The dropdown lists are stable collections updated in place. Handing a ComboBox a new list
     // while the user picks from it resets its selection to the first entry ("— select —"), which
     // was writing an empty event back into the position.
     public ObservableCollection<CategoryChoice> CategoryChoices { get; } = new();
     public ObservableCollection<EventChoice> SpotBreakChoices { get; } = new();
+    public ObservableCollection<EventChoice> FaaiChoices { get; } = new();
 
     /// <summary>Refill the lists from the owner's current categories and spot-break events, keeping
     /// an entry for the row's own value if it is not in them.</summary>
@@ -141,7 +148,10 @@ public sealed partial class PositionVm : ObservableObject
         var evs = _owner.SpotBreakChoices.ToList();
         if (EventId.Length > 0 && evs.All(c => c.EventId != EventId)) evs.Add(new EventChoice(EventId, EventId));
         ReplaceAll(SpotBreakChoices, evs);
-        OnPropertyChanged(nameof(CategoryChoice)); OnPropertyChanged(nameof(SpotBreakChoice));
+        var fa = _owner.FaaiChoices.ToList();
+        if (EventId.Length > 0 && Type == "faai" && fa.All(c => c.EventId != EventId)) fa.Add(new EventChoice(EventId, _owner.EventTitleOf(EventId) ?? EventId));
+        ReplaceAll(FaaiChoices, fa);
+        OnPropertyChanged(nameof(CategoryChoice)); OnPropertyChanged(nameof(SpotBreakChoice)); OnPropertyChanged(nameof(FaaiChoice));
     }
 
     private static void ReplaceAll<T>(ObservableCollection<T> target, List<T> items)
@@ -161,7 +171,7 @@ public sealed partial class PositionVm : ObservableObject
     {
         if (newValue is null) { Type = oldValue ?? "music"; return; }
         SyncChoices();
-        foreach (var p in new[] { nameof(IsNote), nameof(IsSpotBreak), nameof(IsTimesync), nameof(IsCategoryType), nameof(HasEventInput), nameof(TintColor), nameof(TintOpacity) }) OnPropertyChanged(p);
+        foreach (var p in new[] { nameof(IsNote), nameof(IsFaai), nameof(IsSpotBreak), nameof(IsTimesync), nameof(IsCategoryType), nameof(HasEventInput), nameof(TintColor), nameof(TintOpacity) }) OnPropertyChanged(p);
         _owner.PositionsChanged();
     }
     partial void OnCategoryIdChanged(string? value) { SyncChoices(); OnPropertyChanged(nameof(Category)); OnPropertyChanged(nameof(TintColor)); OnPropertyChanged(nameof(TintOpacity)); _owner.PositionsChanged(); }
@@ -198,6 +208,8 @@ public sealed partial class ClocksViewModel : ViewModelBase
     public ObservableCollection<CategoryChoice> MusicChoices { get; } = new();
     public ObservableCollection<CategoryChoice> NonMusicChoices { get; } = new();
     public ObservableCollection<EventChoice> SpotBreakChoices { get; } = new();
+    public ObservableCollection<EventChoice> FaaiChoices { get; } = new();
+    public string? EventTitleOf(string eventId) => _eventCache.TryGetValue(eventId, out var e) ? e?.Title : null;
     public ObservableCollection<Category> Chips { get; } = new();
     public ObservableCollection<CatCheck> AllowedMusic { get; } = new();
     public ObservableCollection<CatCheck> AllowedNonMusic { get; } = new();
@@ -259,12 +271,15 @@ public sealed partial class ClocksViewModel : ViewModelBase
     private async Task LoadAsync(bool keepSelection)
     {
         var t = _main.Tenant;
-        var (clocks, cats, stats, breaks) = await Task.Run(() => (
+        var (clocks, cats, stats, breaks, faai) = await Task.Run(() => (
             _main.State.Clocks.ListClocks(t), _main.State.Library.ListCategories(t), _main.State.Library.CategoryStats(t),
-            _main.State.Library.ListEvents(t, "spot_break", activeOnly: true)));
+            _main.State.Library.ListEvents(t, "spot_break", activeOnly: true), _main.State.Library.ListEvents(t, "faai", activeOnly: true)));
         {
             _categories = cats; _stats = stats;
             foreach (var e in breaks) _eventCache[e.EventId] = e;
+            foreach (var e in faai) _eventCache[e.EventId] = e;
+            FaaiChoices.Clear(); FaaiChoices.Add(new EventChoice("", "— select breaknote —"));
+            foreach (var e in faai.OrderBy(x => x.Title, StringComparer.OrdinalIgnoreCase)) FaaiChoices.Add(new EventChoice(e.EventId, e.Title));
             MusicChoices.Clear(); MusicChoices.Add(new CategoryChoice(null, "— none —"));
             foreach (var c in cats.Where(c => c.IsMusic && !c.IsUncategorized)) MusicChoices.Add(new CategoryChoice(c.Id, $"{c.ShortCode} — {c.Name}"));
             NonMusicChoices.Clear(); NonMusicChoices.Add(new CategoryChoice(null, "— none —"));
@@ -601,6 +616,22 @@ public sealed partial class ClocksViewModel : ViewModelBase
 
     [RelayCommand] private void MovePositionUp(PositionVm p) { var i = Positions.IndexOf(p); if (i > 0) { Positions.Move(i, i - 1); PositionsChanged(); } }
     [RelayCommand] private void MovePositionDown(PositionVm p) { var i = Positions.IndexOf(p); if (i >= 0 && i < Positions.Count - 1) { Positions.Move(i, i + 1); PositionsChanged(); } }
+
+    /// <summary>Pull the station's breaknotes from FAAI and refresh the FAAI dropdowns.</summary>
+    [RelayCommand]
+    private async Task RefreshFaai()
+    {
+        var tenant = _main.Tenant;
+        try
+        {
+            if (tenant.StationId is not { } sid || !await Task.Run(() => _main.State.Faai.GetConfig(sid).Url.Length > 0)) { SaveError = "FAAI is not set up for this station yet (Events page, FAAI panel)."; return; }
+            await Task.Run(() => _main.State.Faai.SyncAsync(tenant));
+            SaveError = null;
+        }
+        catch (Exception e) { SaveError = "FAAI: " + e.Message; }
+        _eventCache.Clear();
+        await LoadAsync(keepSelection: true);
+    }
 
     [RelayCommand]
     private async Task BrowseEvent(PositionVm p)

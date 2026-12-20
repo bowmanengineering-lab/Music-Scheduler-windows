@@ -141,6 +141,13 @@
                           <ComboBox Grid.Column="2" ItemsSource="{Binding SpotBreakChoices}" SelectedItem="{Binding SpotBreakChoice}" IsVisible="{Binding IsSpotBreak}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch">
                             <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
                           </ComboBox>
+                          <ComboBox Grid.Column="2" ItemsSource="{Binding FaaiChoices}" SelectedItem="{Binding FaaiChoice}" IsVisible="{Binding IsFaai}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch" ToolTip.Tip="The FAAI breaknote for this line">
+                            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                          </ComboBox>
+                          <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" IsVisible="{Binding IsFaai}" Margin="4,0">
+                            <TextBlock Text="{Binding SpotBreakInfo}" Classes="muted" VerticalAlignment="Center" />
+                            <Button Classes="xs" Content="⟳" ToolTip.Tip="Pull the latest breaknotes from FAAI" Command="{Binding $parent[ItemsControl].DataContext.RefreshFaaiCommand}" />
+                          </StackPanel>
                           <ComboBox Grid.Column="2" ItemsSource="{Binding CategoryChoices}" SelectedItem="{Binding CategoryChoice}" IsVisible="{Binding IsCategoryType}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch">
                             <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
                           </ComboBox>
