@@ -16,9 +16,9 @@ public partial class LogEditView : UserControl
         InitializeComponent();
         DataContextChanged += (_, _) =>
         {
-            if (_vm is not null) _vm.ScrollTo -= OnScrollTo;
+            if (_vm is not null) { _vm.ScrollTo -= OnScrollTo; _vm.ScrollToTop -= OnScrollToTop; }
             _vm = DataContext as LogEditViewModel;
-            if (_vm is not null) _vm.ScrollTo += OnScrollTo;
+            if (_vm is not null) { _vm.ScrollTo += OnScrollTo; _vm.ScrollToTop += OnScrollToTop; }
         };
         Grid.DoubleTapped += OnGridDoubleTapped;
         Grid.AddHandler(KeyDownEvent, OnGridKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);   // the grid itself would take Alt+arrows
@@ -45,6 +45,14 @@ public partial class LogEditView : UserControl
     }
 
     private void OnScrollTo(EntryRow row) => Grid.ScrollIntoView(row, null);
+
+    /// <summary>Put a row at the top of the grid: scroll to the very end first, then back up to the row, so it lands at the top edge.</summary>
+    private void OnScrollToTop(EntryRow row)
+    {
+        if (_vm is null || _vm.Entries.Count == 0) return;
+        Grid.ScrollIntoView(_vm.Entries[^1], null);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => { Grid.ScrollIntoView(row, null); Grid.SelectedItem = row; }, Avalonia.Threading.DispatcherPriority.Background);
+    }
 
     // ── drag a row's grip to move it within its hour ──
     private const string DragFormat = "md-entry-row";

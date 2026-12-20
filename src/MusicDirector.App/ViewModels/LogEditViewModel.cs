@@ -178,6 +178,19 @@ public sealed partial class LogEditViewModel : ViewModelBase
     private List<Song> _libraryAll = new();
     private int _unschedIndex = -1;
     public event Action<EntryRow>? ScrollTo;
+    /// <summary>Raised to bring a row to the top of the grid (the hour shortcuts).</summary>
+    public event Action<EntryRow>? ScrollToTop;
+    /// <summary>The hours this log has entries for, for the shortcut strip.</summary>
+    public ObservableCollection<int> Hours { get; } = new();
+
+    [RelayCommand]
+    private void GoToHour(int hour)
+    {
+        var row = Entries.FirstOrDefault(e => e.Entry.Hour == hour);
+        if (row is null) return;
+        SelectedEntry = row;
+        ScrollToTop?.Invoke(row);
+    }
 
     public bool HasLog => Log is not null;
     public bool HasLogs => Logs.Count > 0;
@@ -334,6 +347,7 @@ public sealed partial class LogEditViewModel : ViewModelBase
                 if (rows[j].IsSpotBreak || rows[j].HasSong) { rows[i].HasMixNext = true; break; }
             }
         }
+        Hours.Clear(); foreach (var h in rows.Select(r => r.Entry.Hour).Distinct().OrderBy(h => h)) Hours.Add(h);
         Entries.Clear();
         foreach (var r in rows) { r.MixPlaying = TransitionPlayer.Instance.PlayingEntryId == r.Id; Entries.Add(r); }
         UnscheduledRows.Clear(); foreach (var r in rows.Where(r => r.IsUnscheduled)) UnscheduledRows.Add(r);
