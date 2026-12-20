@@ -28,7 +28,8 @@ public sealed class EventPickerWindow : Window
             list.ItemsSource = rows;
             empty.IsVisible = rows.Count == 0;
         }
-        list.ItemTemplate = new FuncDataTemplate<Event>((e, _) => new DockPanel
+        // Avalonia builds the row with a null item while it recycles rows (the list was refilled or scrolled): that must give an empty row, not a crash
+        list.ItemTemplate = new FuncDataTemplate<Event>((e, _) => e is null ? new Panel() : new DockPanel
         {
             Margin = new Thickness(2),
             Children =
