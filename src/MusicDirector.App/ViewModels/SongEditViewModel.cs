@@ -149,6 +149,8 @@ public sealed partial class SongEditViewModel : ViewModelBase
         if (eomMs is int em && em > 0) { var r = RiffParser.WriteCartSegueMs(path, em, seed: seed); if (!r.Ok && !r.Detail.Contains("no CART chunk")) problems.Add("EOM (SEG): " + r.Detail); }
         if (text)
         {
+            var ens = RiffParser.EnsureChunks(path, seed);   // a file with no CART or SCOT chunk gets one
+            if (ens.Problem is not null) problems.Add(ens.Problem);
             var artistName = MusicDirector.Core.Data.Db.Rows(c, "SELECT name FROM artists WHERE id = @id", new { id = song.ArtistId }).FirstOrDefault()?[0]?.ToString() ?? "";
             var r = RiffParser.WriteTextFields(path, song.Title, artistName, song.CutId, song.ReleaseYear);
             if (!r.Ok && !r.Detail.Contains("no CART or SCOT")) problems.Add("title / artist: " + r.Detail);

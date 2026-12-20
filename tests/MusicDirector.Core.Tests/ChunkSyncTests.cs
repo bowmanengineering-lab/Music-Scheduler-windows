@@ -32,13 +32,14 @@ public class ChunkSyncTests
         var svc = new ChunkSyncService(env.Db);
 
         var dry = svc.Run(env.T, null, dryRun: true, env.Dir, true);
-        Assert.Equal(1, dry.Written); Assert.Null(RiffParser.FindCartChunk(plain));   // a dry run writes nothing
+        Assert.Equal(2, dry.Written); Assert.Null(RiffParser.FindCartChunk(plain));   // a dry run writes nothing (the plain file and the one with a CART chunk but no SCOT chunk both need work)
 
         var r = svc.Run(env.T, null, dryRun: false, env.Dir, true);
         Assert.Equal(0, r.Failed); Assert.True(r.Written >= 1);
         var p = RiffParser.ParseFile(plain);
         Assert.Equal(900, p.Cart!.IntroMs(44100)); Assert.Equal(2000, p.Cart!.SegueMs(44100));
         Assert.Equal("Plain", p.Cart!.Title); Assert.Equal("Some Artist", p.Cart!.Artist); Assert.Equal("X001", p.Cart!.CutId);
+        Assert.NotNull(RiffParser.FindChunk(plain, "scot")); Assert.NotNull(RiffParser.FindChunk(withCart, "scot"));   // a file with no SCOT chunk is given one
         var after = RiffParser.ParseFile(withCart);
         Assert.Equal(before.Cart!.IntroMs(44100), after.Cart!.IntroMs(44100));   // values the file had are not replaced
         Assert.Equal(before.Cart!.SegueMs(44100), after.Cart!.SegueMs(44100));
@@ -118,7 +119,7 @@ public class ChunkSyncTests
         var second = svc.Run(env.T, null, false, env.Dir, true);
         Assert.Equal(0, second.Written); Assert.Equal(0, second.CartChunksAdded);
         Assert.Equal(bytes, File.ReadAllBytes(f));   // not a byte changed, no second chunk
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(bytes[(bytes.Length - 2056 - 4)..]), "cart").Count);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(bytes[(bytes.Length - 2056 - 432 - 4)..]), "cart").Count);
     }
 
     [Fact]

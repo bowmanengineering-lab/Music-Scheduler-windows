@@ -539,6 +539,8 @@ public static class RiffParser
                 var v = new byte[4]; BinaryPrimitives.WriteInt32LittleEndian(v, tenths);
                 f.Seek(off + ScotEomOffset, SeekOrigin.Begin);
                 f.Write(v, 0, 4);
+                var lenShort = new byte[2]; ReadFully(f, lenShort);   // bytes 88..89: Scott files hold zeros here once an EOM is set
+                if (lenShort[0] == (byte)' ' && lenShort[1] == (byte)' ') { f.Seek(off + ScotEomOffset + 4, SeekOrigin.Begin); f.Write(new byte[2], 0, 2); }
             }
             f.Flush(true);
             return (true, "SCOT updated");
@@ -551,7 +553,7 @@ public static class RiffParser
     /// SCOT (title, cut id of up to 4 characters, artist and year, space padded as Scott's own files are). A blank value, or one that does not fit, is left as it is.
     /// No chunk is created here. Returns what was done, or why nothing was.
     /// </summary>
-    public static (bool Ok, string Detail) WriteTextFields(string path, string? title, string? artist, string? cutId, int year = 0)
+    public static (bool Ok, string Detail) WriteTextFields(string path, string? title, string? artist, string? cutId, int year = 0, bool onlyIfEmpty = false)
     {
         try
         {
@@ -563,7 +565,7 @@ public static class RiffParser
             {
                 var body = new byte[192];
                 f.Seek(c.Offset + 4, SeekOrigin.Begin); ReadFully(f, body);
-                PutText(body, 0, 64, title); PutText(body, 64, 64, artist); PutText(body, 128, 64, cutId);
+                PutText(body, 0, 64, onlyIfEmpty && body[0] != 0 ? null : title); PutText(body, 64, 64, onlyIfEmpty && body[64] != 0 ? null : artist); PutText(body, 128, 64, onlyIfEmpty && body[128] != 0 ? null : cutId);
                 f.Seek(c.Offset + 4, SeekOrigin.Begin); f.Write(body, 0, body.Length);
                 done.Add("CART");
             }
@@ -573,6 +575,11 @@ public static class RiffParser
                 void Put(int offset, int length, string? text, bool digits = false, bool cutShort = false)
                 {
                     if (string.IsNullOrWhiteSpace(text) || s.Size < offset + length) return;
+                    if (onlyIfEmpty)
+                    {
+                        var held = new byte[length]; f.Seek(s.Offset + offset, SeekOrigin.Begin); ReadFully(f, held);
+                        if (held.Any(b => b != 0 && b != (byte)' ')) return;   // the file's own value stays
+                    }
                     var raw = text.Trim();
                     if (digits && (raw.Length != length || !raw.All(char.IsAsciiDigit))) return;
                     // a value that does not fit whole (too long, or letters Latin-1 cannot hold) is not written cut short: the field is blanked instead, so the old
@@ -621,7 +628,7 @@ public static class RiffParser
     public static (bool Ok, string Detail) WriteCartIntro(string path, uint introSamples) => WriteCartTimer(path, "INT", 'e', introSamples);
 
     /// <summary>What a new CART chunk is filled with, so the automation system sees the song's own title, artist and cut.</summary>
-    public sealed record CartSeed(string Title, string Artist, string CutId);
+    public sealed record CartSeed(string Title, string Artist, string CutId, int Year = 0, int DurationMs = 0, int IntroMs = 0, int EomMs = 0);
 
     private const int CartChunkSize = 2048;   // AES46-2002 fixed part: header, 8 post timers, reserved bytes, URL
 
@@ -665,7 +672,7 @@ public static class RiffParser
             }
             if (walked >= 1000) return (false, "too many WAV chunks");
             if (pos > len + 1) return (false, "a WAV chunk runs past the end of the file");
-            if (pos < len - 1) return (false, "the file has extra data after the end of the WAV");
+            if (pos < len) return (false, "the file has extra data after the end of the WAV");
             if (riff + 8 != len && riff + 8 != len - 1 && riff + 8 != len + 1) return (false, "the file's size does not match its header");
             if (len + 8 + CartChunkSize + 1 > uint.MaxValue) return (false, "the file is too large for a RIFF WAV");
             var body = new byte[CartChunkSize];
@@ -714,6 +721,113 @@ public static class RiffParser
                 f.Flush(true);
             }
             return (true, "CART chunk added");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (false, "the file is in use or read-only (" + e.Message + ")"); }
+    }
+
+    private const int ScotChunkSize = 424;   // the size of Scott's own SCOT chunks
+
+    /// <summary>Make sure the file carries both a CART and a SCOT chunk, adding whichever is missing (filled from the seed). Existing chunks are not touched.
+    /// Returns what was added, or why something could not be.</summary>
+    public static (bool CartAdded, bool ScotAdded, string? Problem) EnsureChunks(string path, CartSeed seed)
+    {
+        bool cartAdded = false, scotAdded = false; string? problem = null;
+        try
+        {
+            if (FindChunk(path, "cart") is null)
+            {
+                var r = AppendCartChunk(path, seed);
+                if (r.Ok) cartAdded = true; else problem = "no CART chunk added: " + r.Detail;
+            }
+            if (FindChunk(path, "scot") is null)
+            {
+                // the new SCOT chunk must agree with the CART chunk: the reader prefers SCOT, and a SCOT with a length but no EOM reads as an EOM at the very end
+                int intro = seed.IntroMs, eom = seed.EomMs;
+                try
+                {
+                    var cartNow = ReadCartChunk(path); var sr = ReadSampleRate(path) ?? 44100;
+                    if (cartNow?.IntroMs(sr) is > 0 and var ci) intro = ci;
+                    if (cartNow?.SegueMs(sr) is > 0 and var cs) eom = cs;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                var r = AppendScotChunk(path, seed with { IntroMs = intro, EomMs = eom });
+                if (r.Ok) scotAdded = true; else problem = (problem is null ? "" : problem + "; ") + "no SCOT chunk added: " + r.Detail;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { problem = "the file is in use or read-only (" + e.Message + ")"; }
+        return (cartAdded, scotAdded, problem);
+    }
+
+    /// <summary>Add a SCOT chunk to the end of a WAV, laid out as Scott's own: 424 bytes, space filled, with the title, cut id (4 characters), length, artist and year.
+    /// Intro and EOM are written afterwards by the timer writers. The same safety checks as the CART append: only a plain WAV whose chunks end exactly at the end of the file.</summary>
+    public static (bool Ok, string Detail) AppendScotChunk(string path, CartSeed seed)
+    {
+        try
+        {
+            using var f = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+            var hdr = new byte[12];
+            if (ReadFully(f, hdr) < 12 || Encoding.ASCII.GetString(hdr, 0, 4) != "RIFF" || Encoding.ASCII.GetString(hdr, 8, 4) != "WAVE") return (false, "not a plain RIFF/WAVE file");
+            long riff = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(4));
+            long len = f.Length;
+            long pos = 12; var ch = new byte[8]; int walked = 0;
+            while (pos + 8 <= len && walked++ < 1000)
+            {
+                f.Seek(pos, SeekOrigin.Begin);
+                if (ReadFully(f, ch) < 8) break;
+                long csz = BinaryPrimitives.ReadUInt32LittleEndian(ch.AsSpan(4));
+                pos += 8 + csz + (csz % 2);
+            }
+            if (walked >= 1000) return (false, "too many WAV chunks");
+            if (pos > len + 1) return (false, "a WAV chunk runs past the end of the file");
+            if (pos < len) return (false, "the file has extra data after the end of the WAV");
+            if (riff + 8 != len && riff + 8 != len - 1 && riff + 8 != len + 1) return (false, "the file's size does not match its header");
+            if (len + 8 + ScotChunkSize + 1 > uint.MaxValue) return (false, "the file is too large for a RIFF WAV");
+            var body = Enumerable.Repeat((byte)' ', ScotChunkSize).ToArray();
+            body[0] = 0; body[1] = 0;
+            void Text(int offset, int length, string? text)
+            {
+                if (string.IsNullOrWhiteSpace(text)) return;
+                var raw = text.Trim();
+                var bytes = Encoding.Latin1.GetBytes(raw.Length > length ? raw[..length] : raw);
+                Array.Copy(bytes, 0, body, offset, bytes.Length);
+            }
+            Text(4, 43, seed.Title); Text(267, 34, seed.Artist);
+            if ((seed.CutId ?? "").Trim().Length is > 0 and <= 4) Text(47, 4, seed.CutId);
+            if (seed.Year is >= 1000 and <= 9999) Text(338, 4, seed.Year.ToString());
+            // 57..65: start and end times (seconds and hundredths, little-endian shorts); the length text sits just before them
+            for (int i = 57; i < 65; i++) body[i] = 0;
+            // the length is only written when an EOM goes in beside it: a reader that finds a length and no EOM takes the length for the EOM
+            if (seed.DurationMs > 0 && seed.EomMs >= 50 && seed.DurationMs / 60000 < 100)
+            {
+                int secs = seed.DurationMs / 1000, hund = seed.DurationMs % 1000 / 10;
+                var asclen = Encoding.ASCII.GetBytes($"{secs / 60}:{secs % 60:00}".PadLeft(5));   // right aligned, as Scott's own files hold it
+                Array.Copy(asclen, 0, body, 52, 5);
+                if (secs <= short.MaxValue) { BinaryPrimitives.WriteInt16LittleEndian(body.AsSpan(61), (short)secs); BinaryPrimitives.WriteInt16LittleEndian(body.AsSpan(63), (short)hund); }
+            }
+            if (seed.EomMs >= 50) { BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(84), (int)Math.Round(seed.EomMs / 100.0, MidpointRounding.AwayFromZero)); body[88] = 0; body[89] = 0; }
+            if (seed.IntroMs >= 500 && seed.IntroMs < 99500) Text(335, 2, ((int)Math.Round(seed.IntroMs / 1000.0, MidpointRounding.AwayFromZero)).ToString("00"));
+            var chunk = new byte[8 + ScotChunkSize];
+            Encoding.ASCII.GetBytes("scot").CopyTo(chunk, 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(chunk.AsSpan(4), ScotChunkSize);
+            body.CopyTo(chunk, 8);
+            try
+            {
+                f.Seek(0, SeekOrigin.End);
+                if (f.Length % 2 != 0) f.WriteByte(0);
+                f.Write(chunk, 0, chunk.Length);
+                f.Flush(true);
+                var size = new byte[4];
+                BinaryPrimitives.WriteUInt32LittleEndian(size, (uint)(f.Length - 8));
+                f.Seek(4, SeekOrigin.Begin);
+                f.Write(size, 0, 4);   // the new size goes in last: until then the file reads as before
+                f.Flush(true);
+            }
+            catch
+            {
+                try { f.SetLength(len); } catch { }
+                throw;
+            }
+            return (true, "SCOT chunk added");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (false, "the file is in use or read-only (" + e.Message + ")"); }
     }
@@ -809,6 +923,7 @@ public static class RiffParser
     /// With <paramref name="onlyIfEmpty"/> a value already in either chunk is kept (Detail = TimerAlreadySet).</summary>
     public static (bool Ok, string Detail) WriteCartTimerMs(string path, string prefix, char preferred, int ms, bool onlyIfEmpty = false, CartSeed? seed = null, bool cartOnly = false)
     {
+        if (!cartOnly && seed is not null) EnsureChunks(path, seed);   // a file without a CART or SCOT chunk gets one first
         int? sr;
         try { sr = ReadSampleRate(path); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (false, "the file is in use or unreadable (" + e.Message + ")"); }

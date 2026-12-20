@@ -76,4 +76,59 @@ public class CartTimerTests
         }
         finally { File.Delete(tmp); }
     }
+
+    [Fact]
+    public void AFileWithNeitherChunkGetsBothAndASecondCallChangesNothing()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), $"md-ensure-{Guid.NewGuid():N}.wav");
+        try
+        {
+            var data = new byte[44100 * 2 * 3];   // three seconds of 16-bit mono silence
+            using (var ms = new MemoryStream())
+            using (var w = new BinaryWriter(ms))
+            {
+                w.Write(System.Text.Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + data.Length); w.Write(System.Text.Encoding.ASCII.GetBytes("WAVEfmt "));
+                w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(44100); w.Write(44100 * 2); w.Write((short)2); w.Write((short)16);
+                w.Write(System.Text.Encoding.ASCII.GetBytes("data")); w.Write(data.Length); w.Write(data);
+                File.WriteAllBytes(tmp, ms.ToArray());
+            }
+            var seed = new RiffParser.CartSeed("Plain Song", "Plain Artist", "7001", 2001, 3000);
+            var r = RiffParser.EnsureChunks(tmp, seed);
+            Assert.True(r.CartAdded); Assert.True(r.ScotAdded); Assert.Null(r.Problem);
+            var parsed = RiffParser.ParseFile(tmp);
+            Assert.Equal("Plain Song", parsed.Cart!.Title);
+            Assert.Equal("Plain Song", parsed.Scot!.Title); Assert.Equal("Plain Artist", parsed.Scot.Artist);
+            Assert.Equal("7001", parsed.Scot.CutId); Assert.Equal("2001", parsed.Scot.Year);
+            Assert.Equal(3000, parsed.DurationMs);   // the audio is untouched
+            Assert.True(RiffParser.WriteScotTimerMs(tmp, "INT", 4000).Ok);
+            Assert.Equal(4000, RiffParser.ScotTimerMs(tmp, "INT"));
+            var bytes = File.ReadAllBytes(tmp);
+            var again = RiffParser.EnsureChunks(tmp, seed);
+            Assert.False(again.CartAdded); Assert.False(again.ScotAdded);
+            Assert.Equal(bytes, File.ReadAllBytes(tmp));
+        }
+        finally { File.Delete(tmp); }
+    }
+
+    [Fact]
+    public void ANewScotChunkCarriesTheCartsIntroAndEom_SoItNeverReadsTheSongLengthAsTheEom()
+    {
+        var src = Path.Combine(AppContext.BaseDirectory, "Fixtures", "cart_head.wav");
+        var tmp = Path.Combine(Path.GetTempPath(), $"md-scotnew-{Guid.NewGuid():N}.wav");
+        File.Copy(src, tmp);
+        try
+        {
+            var before = RiffParser.ParseFile(tmp);
+            int sr = before.Fmt!.SampleRate;
+            int cartEom = before.Cart!.SegueMs(sr) ?? 0, cartIntro = before.Cart!.IntroMs(sr) ?? 0;
+            Assert.Null(RiffParser.FindChunk(tmp, "scot"));
+            var r = RiffParser.EnsureChunks(tmp, new RiffParser.CartSeed("T", "A", "123", 2000, before.DurationMs));
+            Assert.True(r.ScotAdded, r.Problem);
+            if (cartEom > 0) Assert.InRange(RiffParser.ScotTimerMs(tmp, "SEG") ?? 0, cartEom - 100, cartEom + 100);
+            if (cartIntro >= 500) Assert.InRange(RiffParser.ScotTimerMs(tmp, "INT") ?? 0, cartIntro - 500, cartIntro + 500);
+            Assert.Equal(cartEom, RiffParser.ReadCartChunk(tmp)!.SegueMs(sr) ?? 0);   // the CART chunk is as it was
+            if (cartEom <= 0) Assert.Null(RiffParser.ScotTimerMs(tmp, "SEG") is > 0 ? 1 : (int?)null);   // no EOM known: none is invented from the length
+        }
+        finally { File.Delete(tmp); }
+    }
 }

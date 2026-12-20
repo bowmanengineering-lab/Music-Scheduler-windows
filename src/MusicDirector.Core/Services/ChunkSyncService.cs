@@ -83,22 +83,30 @@ public sealed class ChunkSyncService
                     scotIntroMissing = scotIntroFits && scotIntroNow is 0;
                     scotEomMissing = scotEomFits && scotEomNow is 0;
                 }
-                if (hasCart && !cartIntroMissing && !cartEomMissing && !scotIntroMissing && !scotEomMissing) { Interlocked.Increment(ref complete); return; }
+                // title, artist and cut id: missing from a chunk (or, with replace-all, different from the library)
+                var libArtist = artists.GetValueOrDefault(s.ArtistId ?? "") ?? "";
+                bool Need(string lib, string? held, int room) => lib.Trim().Length > 0 && lib.Trim().Length <= room && (replaceAll ? !string.Equals(lib.Trim(), (held ?? "").Trim(), StringComparison.Ordinal) : string.IsNullOrWhiteSpace(held));
+                bool textMissing = (cartNow is not null && (Need(s.Title ?? "", cartNow.Title, 64) || Need(libArtist, cartNow.Artist, 64) || Need(s.CutId ?? "", cartNow.CutId, 64)))
+                                   || (parsed.Scot is not null && (Need(s.Title ?? "", parsed.Scot.Title, 43) || Need(libArtist, parsed.Scot.Artist, 34) || Need(s.CutId ?? "", parsed.Scot.CutId, 4)));
+                if (hasCart && hasScot && !textMissing && !cartIntroMissing && !cartEomMissing && !scotIntroMissing && !scotEomMissing) { Interlocked.Increment(ref complete); return; }
                     if (dryRun) { Interlocked.Increment(ref written); if (!hasCart) Interlocked.Increment(ref added); return; }
 
                     var seed = new RiffParser.CartSeed(s.Title ?? "", artists.GetValueOrDefault(s.ArtistId ?? "") ?? "", s.CutId ?? "");
-                    var errs = new List<string>(); bool touched = false;
-                    if (!hasCart)
-                    {
-                        var add = RiffParser.AppendCartChunk(path, seed);
-                        if (add.Ok) { Interlocked.Increment(ref added); touched = true; cartIntroMissing = intro > 0; cartEomMissing = eom > 0; }
-                        else errs.Add("no CART chunk added: " + add.Detail);
-                    }
+                    var errs = new List<string>(); bool touched = false; bool textWritten = false;
+                    var hadCart = hasCart;
+                    var ens = RiffParser.EnsureChunks(path, seed with { Year = s.ReleaseYear, DurationMs = audioMs, IntroMs = intro, EomMs = eom });
+                    if (ens.CartAdded) { Interlocked.Increment(ref added); touched = true; hasCart = true; cartIntroMissing = intro > 0; cartEomMissing = eom > 0; }
+                    if (ens.ScotAdded) { touched = true; hasScot = true; scotIntroMissing = intro >= 500 && intro < 99500; scotEomMissing = eom >= 50; }
+                    if (ens.Problem is not null) { if (hadCart && ens.Problem.StartsWith("no SCOT")) Note(problems, $"{label}: {ens.Problem}"); else errs.Add(ens.Problem); }
                     if (hasCart || touched)
                     {
                         if (cartIntroMissing) Step(RiffParser.WriteCartTimerMs(path, "INT", 'e', intro, onlyIfEmpty: !replaceAll, seed: seed, cartOnly: true), "intro (CART)", errs, ref touched);
                         if (cartEomMissing) Step(RiffParser.WriteCartTimerMs(path, "SEG", 's', eom, onlyIfEmpty: !replaceAll, seed: seed, cartOnly: true), "EOM (CART)", errs, ref touched);
                     }
+                    // title, artist and cut id: the chunks get the library's when they hold nothing (every selected song's, with replace-all)
+                    var tx = RiffParser.WriteTextFields(path, s.Title, artists.GetValueOrDefault(s.ArtistId ?? "") ?? "", s.CutId, s.ReleaseYear, onlyIfEmpty: !replaceAll);
+                    if (tx.Ok) touched = true;
+                    else if (!tx.Detail.Contains("no CART or SCOT")) errs.Add("title / artist: " + tx.Detail);
                     if (scotIntroMissing) Step(RiffParser.WriteScotTimerMs(path, "INT", intro, onlyIfEmpty: !replaceAll), "intro (SCOT)", errs, ref touched);
                     if (scotEomMissing) Step(RiffParser.WriteScotTimerMs(path, "SEG", eom, onlyIfEmpty: !replaceAll), "EOM (SCOT)", errs, ref touched);
                     if (errs.Count > 0) { Interlocked.Increment(ref failed); Note(problems, $"{label}: " + string.Join("; ", errs)); }

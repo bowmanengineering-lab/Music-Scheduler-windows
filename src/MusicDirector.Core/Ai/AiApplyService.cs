@@ -281,7 +281,7 @@ public sealed class AiApplyService
     public static RiffParser.CartSeed SeedFor(SqliteConnection c, Song row)
     {
         var artist = Db.Scalar(c, "SELECT name FROM artists WHERE id = @id", new { id = row.ArtistId })?.ToString() ?? "";
-        return new RiffParser.CartSeed(row.Title ?? "", artist, row.CutId ?? "");
+        return new RiffParser.CartSeed(row.Title ?? "", artist, row.CutId ?? "", row.ReleaseYear, row.DurationMs, row.IntroDurationMs ?? 0, row.SeguePointMs);
     }
 
     public static (string? Path, string Reason) CartWriteTarget(SqliteConnection c, Song row, string musicFolder)
