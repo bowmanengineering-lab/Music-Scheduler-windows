@@ -224,6 +224,14 @@ public sealed partial class ScheduleViewModel : ViewModelBase
     [RelayCommand]
     private Task PrintSendLog(LogRow r) => PrintSend.ShowAsync(_main.State, _main.Tenant, r.Log.Id);
 
+    /// <summary>Print / send every ticked day together (oldest first).</summary>
+    [RelayCommand]
+    private Task PrintSendSelected()
+    {
+        var ids = Logs.Where(l => l.IsSelected).OrderBy(l => l.Log.ScheduleDate).Select(l => l.Log.Id).ToList();
+        return ids.Count == 0 ? Task.CompletedTask : PrintSend.ShowAsync(_main.State, _main.Tenant, ids, null);
+    }
+
     /// <summary>Right-click → Unschedule: clear every song from this one log (the log itself is removed if nothing is left).</summary>
     [RelayCommand]
     private async Task UnscheduleLog(LogRow r)

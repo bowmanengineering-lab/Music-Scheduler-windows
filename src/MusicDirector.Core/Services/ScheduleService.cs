@@ -711,6 +711,20 @@ public sealed class ScheduleService
     }
 
     /// <summary>The log as print-formatted HTML using the configured print settings.</summary>
+    /// <summary>Several logs as one printable document, each starting on a new page (the first log's page set-up is used).</summary>
+    public string PrintHtmlMany(Tenant t, IReadOnlyList<string> logIds)
+    {
+        if (logIds.Count == 0) throw new DomainException("No logs to print");
+        var docs = logIds.Select(id => PrintHtml(t, id)).ToList();
+        if (docs.Count == 1) return docs[0];
+        static string Body(string d) { var a = d.IndexOf("<body>", StringComparison.Ordinal); var b = d.LastIndexOf("</body>", StringComparison.Ordinal); return a < 0 || b < a ? d : d[(a + 6)..b]; }
+        var first = docs[0]; var cut = first.IndexOf("<body>", StringComparison.Ordinal);
+        if (cut < 0) return string.Join(Environment.NewLine, docs);
+        var sb = new System.Text.StringBuilder(first[..(cut + 6)]);
+        for (int i = 0; i < docs.Count; i++) sb.Append(i == 0 ? "<div>" : "<div style=\"page-break-before: always; break-before: page;\">").Append(Body(docs[i])).Append("</div>");
+        return sb.Append("</body></html>").ToString();
+    }
+
     public string PrintHtml(Tenant t, string logId)
     {
         var s = _settings.Get();

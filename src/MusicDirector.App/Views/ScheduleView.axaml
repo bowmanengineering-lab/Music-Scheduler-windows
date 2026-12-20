@@ -159,14 +159,15 @@
       <Border Grid.Column="2" Classes="card" VerticalAlignment="Top">
         <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Logs" />
-          <TextBlock Classes="muted" Text="Double-click a log to edit it. Right-click for Unschedule or Delete. Tick days to unschedule several at once." TextWrapping="Wrap" />
+          <TextBlock Classes="muted" Text="Double-click a log to edit it. Right-click for Unschedule or Delete. Tick days to unschedule, or to print / send several at once." TextWrapping="Wrap" />
           <TextBlock Classes="muted" Text="No scheduled logs." IsVisible="{Binding !HasLogs}" />
           <DockPanel IsVisible="{Binding HasLogs}">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
               <Button Classes="xs" Content="All" Command="{Binding SelectAllLogsCommand}" />
               <Button Classes="xs" Content="None" Command="{Binding SelectNoLogsCommand}" />
+              <Button Classes="xs primary" Content="Print / Send ticked" Command="{Binding PrintSendSelectedCommand}" IsEnabled="{Binding AnySelected}" ToolTip.Tip="Send the ticked days to the export file and/or print them together" />
             </StackPanel>
-            <TextBlock Classes="label" Text="Tick to unschedule in bulk" VerticalAlignment="Center" />
+            <TextBlock Classes="label" Text="Tick days to unschedule, print or send in bulk" VerticalAlignment="Center" />
           </DockPanel>
           <ScrollViewer MaxHeight="420" IsVisible="{Binding HasLogs}">
             <ItemsControl ItemsSource="{Binding Logs}">
