@@ -194,7 +194,19 @@ public partial class ClocksView : UserControl
 
     private void OnClockPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is Border b && b.DataContext is ClockItem item) Vm?.SelectClockCommand.Execute(item);
+        if (sender is not Border b || b.DataContext is not ClockItem item) return;
+        if (e.GetCurrentPoint(b).Properties.IsRightButtonPressed)
+        {
+            // right-click on a clock in the list: Rename, Copy, Delete
+            e.Handled = true;
+            var vm = Vm; if (vm is null) return;
+            var rename = new MenuItem { Header = "Rename\u2026" }; rename.Click += async (_, _) => await vm.RenameClockItemAsync(item);
+            var copy = new MenuItem { Header = "Copy\u2026" }; copy.Click += async (_, _) => await vm.CopyClockItemAsync(item);
+            var del = new MenuItem { Header = "Delete" }; del.Click += async (_, _) => await vm.DeleteClockItemAsync(item);
+            new ContextMenu { ItemsSource = new List<Control> { rename, copy, new Separator(), del } }.Open(b);
+            return;
+        }
+        Vm?.SelectClockCommand.Execute(item);
     }
 
     private void OnNameLostFocus(object? sender, RoutedEventArgs e) => Vm?.RenameCommand.Execute(null);

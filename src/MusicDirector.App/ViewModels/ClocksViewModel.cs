@@ -86,6 +86,7 @@ public sealed partial class PositionVm : ObservableObject
     [ObservableProperty] private Event? _resolvedEvent;
     [ObservableProperty] private bool _eventLookedUp;
     [ObservableProperty] private int _index;
+    [ObservableProperty] private string _length = "";   // the line's approximate length, shown in the clock
     [ObservableProperty] private bool _hardSync;   // Timesync: exported as a Hard instead of a Soft Fixed Time Marker
     partial void OnHardSyncChanged(bool value) => _owner.PositionsChanged();
 
@@ -238,6 +239,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
     [ObservableProperty] private string _newDescription = "";
     [ObservableProperty] private string _clockName = "";
     [ObservableProperty] private bool _positionsDirty;
+    [ObservableProperty] private string _totalNote = "";
     [ObservableProperty] private bool _rulesDirty;
     [ObservableProperty] private bool _saving;
     [ObservableProperty] private string? _saveError;
@@ -405,6 +407,10 @@ public sealed partial class ClocksViewModel : ViewModelBase
             total += PosAvgMs(p);
         }
         TotalText = FmtMs(total);
+        // each line's own approximate length: these are what the estimated total adds up
+        foreach (var p in Positions)
+            p.Length = p.Type is "note" or "timesync" ? "" : PosAvgMs(p) is var lm && lm > 0 ? (p.IsSpotBreak && !IncludeBreaks ? $"({FmtMs(lm)})" : FmtMs(lm)) : "—";   // a break left out of the total is shown in brackets
+        bool squeezed = false;
         var slices = new List<DialSlice>();
         var queue = new List<(PositionVm p, double ms)>();
         double windowStart = 0;
@@ -414,6 +420,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
             var avail = Math.Max(0, end - windowStart);
             var sum = queue.Sum(q => q.ms);
             var scale = sum > avail && sum > 0 ? avail / sum : 1;
+            if (scale < 0.999) squeezed = true;
             var cur = windowStart;
             foreach (var (p, ms) in queue)
             {
@@ -457,6 +464,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
             if (ms > 0) queue.Add((p, ms)); else p.Running = "—";
         }
         PlaceWindow(Hour);
+        TotalNote = squeezed ? "The lines (breaks included, even when left out of the total) add up to more than the time available, so the start times are squeezed to fit: each line starts earlier than the sum of the lengths before it." : "";
         Slices = slices;
         OnPropertyChanged(nameof(HasPositions));
     }
@@ -553,6 +561,50 @@ public sealed partial class ClocksViewModel : ViewModelBase
             await Task.Run(() => _main.State.Clocks.DeleteClock(_main.Tenant, id));
             Selected = null; Positions.Clear(); PositionsDirty = false; RulesDirty = false;
             await LoadAsync(keepSelection: false);
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("Delete failed: " + e.Message); }
+    }
+
+    // ── Right-click on a clock in the list: Rename, Copy, Delete ──
+
+    public async Task RenameClockItemAsync(ClockItem item)
+    {
+        var name = await Dialogs.PromptAsync("New name for the clock:", "Rename clock", item.Name);
+        if (name is null || name.Trim().Length == 0 || name.Trim() == item.Name) return;
+        try
+        {
+            var id = item.Clock.Id; var newName = name.Trim();
+            await Task.Run(() => _main.State.Clocks.UpdateClock(_main.Tenant, id, new ClockService.ClockUpdate { Name = newName }));
+            if (Selected?.Id == id) { var typed = ClockName != Selected.Name; Selected.Name = newName; if (!typed) ClockName = newName; }   // a name being typed in the box is not overwritten
+            await LoadAsync(keepSelection: true);
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("Could not rename clock: " + e.Message); }
+    }
+
+    public async Task CopyClockItemAsync(ClockItem item)
+    {
+        var name = await Dialogs.PromptAsync("Name for the copy:", "Copy clock", "Copy of " + item.Name);
+        if (name is null || name.Trim().Length == 0) return;
+        try
+        {
+            var id = item.Clock.Id; var newName = name.Trim();
+            var copy = await Task.Run(() => _main.State.Clocks.CopyClock(_main.Tenant, id, newName));
+            await LoadAsync(keepSelection: true);
+            var created = Clocks.FirstOrDefault(c => c.Clock.Id == copy.Id);
+            if (created is not null) await SelectClock(created);   // asks first when the clock now open has unsaved changes
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("Could not copy clock: " + e.Message); }
+    }
+
+    public async Task DeleteClockItemAsync(ClockItem item)
+    {
+        if (!await Dialogs.ConfirmAsync($"Delete the clock \"{item.Name}\"?", "Delete clock", "Delete")) return;
+        try
+        {
+            var id = item.Clock.Id;
+            await Task.Run(() => _main.State.Clocks.DeleteClock(_main.Tenant, id));
+            if (Selected?.Id == id) { Selected = null; Positions.Clear(); PositionsDirty = false; RulesDirty = false; }
+            await LoadAsync(keepSelection: Selected is not null);
         }
         catch (Exception e) { await Dialogs.AlertAsync("Delete failed: " + e.Message); }
     }

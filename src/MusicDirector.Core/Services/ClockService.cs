@@ -96,6 +96,34 @@ public sealed class ClockService
         return LoadClocks(c, t.StationId, new[] { clock.Id }).First();
     }
 
+    /// <summary>A new clock that is a full copy of an existing one: its positions (new ids), rules, per-category rules and allowed categories.</summary>
+    public Clock CopyClock(Tenant t, string clockId, string newName)
+    {
+        if (string.IsNullOrWhiteSpace(newName)) throw new DomainException("Clock name is required.");
+        using var c = _db.Open();
+        var src = LoadClocks(c, t.StationId, new[] { clockId }).FirstOrDefault() ?? throw new NotFoundException("Clock not found");
+        var clock = new Clock
+        {
+            StationId = t.StationId, Name = newName.Trim(), Description = src.Description, IsActive = src.IsActive,
+            Rules = src.Rules is null ? null : (System.Text.Json.Nodes.JsonArray)src.Rules.DeepClone(),
+            CategoryRules = src.CategoryRules is null ? null : (System.Text.Json.Nodes.JsonObject)src.CategoryRules.DeepClone(),
+            AllowedCategoryIds = src.AllowedCategoryIds?.ToList(),
+        };
+        using var tx = c.BeginTransaction();
+        Db.Insert(c, clock, tx);
+        foreach (var p in src.Positions.OrderBy(x => x.OrderIndex))
+        {
+            Db.Insert(c, new ClockPosition
+            {
+                Id = Guid.NewGuid().ToString(), ClockId = clock.Id, OrderIndex = p.OrderIndex, PositionType = p.PositionType, CategoryId = p.CategoryId,
+                AlternateCategoryIds = p.AlternateCategoryIds.ToList(), EventId = p.EventId, OffsetSeconds = p.OffsetSeconds, IsBreak = p.IsBreak,
+                BreakDurationMs = p.BreakDurationMs, Notes = p.Notes, HardSync = p.HardSync,
+            }, tx);
+        }
+        tx.Commit();
+        return LoadClocks(c, t.StationId, new[] { clock.Id }).First();
+    }
+
     public sealed class ClockUpdate
     {
         public string? Name { get; set; }

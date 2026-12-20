@@ -127,14 +127,14 @@
                   <Button Classes="xs" Content="+ Note" Command="{Binding AddPositionCommand}" CommandParameter="note" />
                   <Button Classes="xs" Content="+ Timesync" Command="{Binding AddPositionCommand}" CommandParameter="timesync" ToolTip.Tip="Marks where the next hour takes over at :00; anything still running is cut by the automation" />
                 </StackPanel>
-                <Grid ColumnDefinitions="84,104,*,200,36" Margin="6,0">
-                  <TextBlock Grid.Column="0" Classes="label" Margin="6,0,0,0" Text="START TIME" ToolTip.Tip="When the line starts, in minutes:seconds into the hour. A spot break starts at its own start time; the line after it starts when the break ends." /><TextBlock Grid.Column="1" Classes="label" Text="TYPE" /><TextBlock Grid.Column="2" Classes="label" Text="CONTENT" /><TextBlock Grid.Column="3" Classes="label" Text="EVENT / BREAK" />
+                <Grid ColumnDefinitions="84,104,*,200,60,36" Margin="6,0">
+                  <TextBlock Grid.Column="0" Classes="label" Margin="6,0,0,0" Text="START TIME" ToolTip.Tip="When the line starts, in minutes:seconds into the hour. A spot break starts at its own start time; the line after it starts when the break ends." /><TextBlock Grid.Column="1" Classes="label" Text="TYPE" /><TextBlock Grid.Column="2" Classes="label" Text="CONTENT" /><TextBlock Grid.Column="3" Classes="label" Text="EVENT / BREAK" /><TextBlock Grid.Column="4" Classes="label" Text="LENGTH" HorizontalAlignment="Right" Margin="0,0,6,0" ToolTip.Tip="The approximate length of each line: the average song length of its category, the length of its event, or its break length. These are what the estimated total adds up." />
                 </Grid>
                 <ItemsControl ItemsSource="{Binding Positions}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:PositionVm">
                       <Border Classes="posrow" Background="{Binding TintColor, Converter={StaticResource HexBrush}, ConverterParameter=0.12}" Opacity="1">
-                        <Grid ColumnDefinitions="84,104,*,200,36">
+                        <Grid ColumnDefinitions="84,104,*,200,60,36">
                           <TextBlock Grid.Column="0" Text="{Binding Running}" Classes="mono" Foreground="{DynamicResource MdAccent}" TextAlignment="Left" VerticalAlignment="Center" Margin="6,0,0,0" />
                           <ComboBox Grid.Column="1" ItemsSource="{Binding TypeChoices}" SelectedItem="{Binding Type}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch" />
                           <TextBox Grid.Column="2" Text="{Binding Notes}" Watermark="Note…" IsVisible="{Binding IsNote}" MinHeight="24" FontSize="12" Margin="2" />
@@ -145,7 +145,6 @@
                             <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
                           </ComboBox>
                           <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" IsVisible="{Binding IsFaai}" Margin="4,0">
-                            <TextBlock Text="{Binding SpotBreakInfo}" Classes="muted" VerticalAlignment="Center" />
                             <Button Classes="xs" Content="⟳" ToolTip.Tip="Pull the latest breaknotes from FAAI" Command="{Binding $parent[ItemsControl].DataContext.RefreshFaaiCommand}" />
                           </StackPanel>
                           <ComboBox Grid.Column="2" ItemsSource="{Binding CategoryChoices}" SelectedItem="{Binding CategoryChoice}" IsVisible="{Binding IsCategoryType}" MinHeight="24" FontSize="11" Margin="2" HorizontalAlignment="Stretch">
@@ -168,7 +167,8 @@
                             <TextBox Text="{Binding StartsAtText}" Width="52" MinHeight="24" FontSize="11" FontFamily="Consolas" Watermark="0:00" ToolTip.Tip="The time into the hour this sync aims at (m:ss), written to the FAAI log as the Fixed Time Marker's TargetTime. Blank = 0:00." />
                             <CheckBox IsChecked="{Binding HardSync}" Content="Hard" ToolTip.Tip="Write this sync as a Hard Fixed Time Marker (otherwise Soft)." />
                           </StackPanel>
-                          <Button Grid.Column="4" Classes="xs danger" Content="✕" HorizontalAlignment="Right" Command="{Binding $parent[ItemsControl].DataContext.RemovePositionCommand}" CommandParameter="{Binding}" />
+                          <TextBlock Grid.Column="4" Text="{Binding Length}" Classes="mono muted" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0" />
+                          <Button Grid.Column="5" Classes="xs danger" Content="✕" HorizontalAlignment="Right" Command="{Binding $parent[ItemsControl].DataContext.RemovePositionCommand}" CommandParameter="{Binding}" />
                         </Grid>
                       </Border>
                     </DataTemplate>
@@ -179,6 +179,7 @@
                     <TextBlock Classes="muted" Text="Estimated total" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding TotalText}" FontWeight="Bold" VerticalAlignment="Center" />
                   </StackPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{Binding TotalNote}" IsVisible="{Binding TotalNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Margin="0,4,0,0" />
                   <CheckBox Content="incl. breaks" IsChecked="{Binding IncludeBreaks}" />
                 </DockPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding PositionsDirty}">
