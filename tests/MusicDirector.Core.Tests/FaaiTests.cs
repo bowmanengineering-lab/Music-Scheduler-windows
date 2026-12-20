@@ -146,5 +146,9 @@ public class FaaiTests
         Assert.Equal(new[] { "1", "2" }, list.Select(b => b.Id));
         Assert.Equal("Breaknote 1", list[0].Name); Assert.Equal(0, list[1].EstimatedSeconds);
         Assert.Equal("https://h.example/x/api/v2/breaknotes", FaaiService.EndpointFor("https://h.example/x/api/v2/breaknotes/").ToString());
+        Assert.Equal("https://radiogpt.futurimedia.com/api/v1/breaknotes", FaaiService.EndpointFor("https://radiogpt.futurimedia.com/api/v1").ToString());
+        Assert.Equal("https://radiogpt.futurimedia.com/api/v1/breaknotes", FaaiService.EndpointFor("https://radiogpt.futurimedia.com/api/v1/").ToString());
+        Assert.Equal("https://radiogpt.futurimedia.com/api/v1/breaknotes", FaaiService.EndpointFor("https://radiogpt.futurimedia.com").ToString());
+        Assert.Equal("https://radiogpt.futurimedia.com/api/v1/breaknotes", FaaiService.EndpointFor("https://radiogpt.futurimedia.com/api").ToString());
     }
 }

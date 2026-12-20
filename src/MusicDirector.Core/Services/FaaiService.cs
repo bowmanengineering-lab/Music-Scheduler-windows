@@ -60,7 +60,12 @@ public sealed class FaaiService
             throw new DomainException("The FAAI address must be a full https:// address.");
         if (!string.IsNullOrEmpty(u.UserInfo)) throw new DomainException("Leave user names and passwords out of the FAAI address; the API key is entered separately.");
         var path = u.AbsolutePath.TrimEnd('/');
-        if (!path.Contains("/api/", StringComparison.OrdinalIgnoreCase)) path += "/api/v1/breaknotes";
+        // a host gets the whole path; an address that already ends at the API version (https://host/api/v1) gets the last part; a full endpoint is kept
+        if (path.EndsWith("/breaknotes", StringComparison.OrdinalIgnoreCase)) { }
+        else if (System.Text.RegularExpressions.Regex.IsMatch(path, "/api/v[0-9]+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) path += "/breaknotes";
+        else if (path.EndsWith("/api", StringComparison.OrdinalIgnoreCase)) path += "/v1/breaknotes";
+        else if (!path.Contains("/api/", StringComparison.OrdinalIgnoreCase)) path += "/api/v1/breaknotes";
+        else path += "/breaknotes";
         var ident = (identifier ?? "").Trim();
         return new UriBuilder(u) { Path = path, Query = ident.Length == 0 ? "" : "station_identifier=" + Uri.EscapeDataString(ident) }.Uri;
     }
@@ -93,7 +98,11 @@ public sealed class FaaiService
         {
             if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new DomainException("FAAI did not accept the API key for this station.");
             if ((int)resp.StatusCode is >= 300 and < 400) throw new DomainException("FAAI redirected the request; enter the address it redirects to.");
-            if (!resp.IsSuccessStatusCode) throw new DomainException($"FAAI answered {(int)resp.StatusCode} {resp.ReasonPhrase}.");
+            if (!resp.IsSuccessStatusCode)
+            {
+                var asked = EndpointFor(url, ident); var shown = asked.GetLeftPart(UriPartial.Path);
+                throw new DomainException($"FAAI answered {(int)resp.StatusCode} {resp.ReasonPhrase} for {shown}" + (resp.StatusCode == HttpStatusCode.NotFound ? ". Check the address: it should be the FAAI host, for example https://radiogpt.futurimedia.com" : "."));
+            }
             string text;
             try { text = await resp.Content.ReadAsStringAsync(ct); }
             catch (Exception e) when (e is HttpRequestException or IOException) { throw new DomainException("Could not read FAAI's answer: " + e.Message); }
