@@ -51,6 +51,7 @@ public sealed class AutoScheduleManager : IDisposable
         if (_disposed || !p.AutoScheduleEnabled || !_allowed() || Busy || _state.Schedule is null) return;
         if (!TryParseTime(p.AutoScheduleTime, out var at)) return;
         var today = DateOnly.FromDateTime(now); var key = today.ToString("yyyy-MM-dd");
+        if (!AutoScheduler.RunsOn(p.AutoScheduleWeekdays, now.DayOfWeek)) return;   // not a day it runs on
         if (p.AutoScheduleLastRun == key) return;
         var due = today.ToDateTime(at);
         if (now < due) return;

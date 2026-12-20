@@ -73,6 +73,16 @@ public class AutoSchedulerTests
         Assert.Equal(cleared, env.Entries(log.Id).Select(e => (e.Id, e.SongId)).ToList());   // the cleared slot was not refilled
     }
 
+    [Fact]
+    public void TheWeekdayMaskPicksTheDaysItRunsOn()
+    {
+        int weekdays = (1 << (int)DayOfWeek.Monday) | (1 << (int)DayOfWeek.Friday);
+        Assert.True(AutoScheduler.RunsOn(weekdays, DayOfWeek.Friday));
+        Assert.False(AutoScheduler.RunsOn(weekdays, DayOfWeek.Sunday));
+        Assert.True(AutoScheduler.RunsOn(127, DayOfWeek.Sunday));
+        Assert.True(AutoScheduler.RunsOn(0, DayOfWeek.Wednesday));   // an empty mask never stops the schedule
+    }
+
     [Theory]
     [InlineData("02:00", true)] [InlineData("2:05", true)] [InlineData("23:59", true)] [InlineData("24:00", false)] [InlineData("7pm", false)] [InlineData("", false)]
     public void TheTimeIsHHMM(string text, bool ok)

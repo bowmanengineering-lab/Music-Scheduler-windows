@@ -69,6 +69,22 @@ public sealed partial class UtilsViewModel : ViewModelBase
         }
     }
     public decimal AutoDays { get => AutoPrefs.AutoScheduleDays; set { var d = (int)Math.Clamp(value, 1, 31); if (AutoPrefs.AutoScheduleDays == d) return; AutoPrefs.AutoScheduleDays = d; _main.State.SavePrefs(); OnPropertyChanged(); OnPropertyChanged(nameof(AutoStatus)); } }
+    public bool AutoMon { get => AutoDay(1); set => SetAutoDay(1, value, nameof(AutoMon)); }
+    public bool AutoTue { get => AutoDay(2); set => SetAutoDay(2, value, nameof(AutoTue)); }
+    public bool AutoWed { get => AutoDay(3); set => SetAutoDay(3, value, nameof(AutoWed)); }
+    public bool AutoThu { get => AutoDay(4); set => SetAutoDay(4, value, nameof(AutoThu)); }
+    public bool AutoFri { get => AutoDay(5); set => SetAutoDay(5, value, nameof(AutoFri)); }
+    public bool AutoSat { get => AutoDay(6); set => SetAutoDay(6, value, nameof(AutoSat)); }
+    public bool AutoSun { get => AutoDay(0); set => SetAutoDay(0, value, nameof(AutoSun)); }
+    private bool AutoDay(int d) => (AutoPrefs.AutoScheduleWeekdays & 127) == 0 || (AutoPrefs.AutoScheduleWeekdays & (1 << d)) != 0;
+    private void SetAutoDay(int d, bool on, string name)
+    {
+        var mask = (AutoPrefs.AutoScheduleWeekdays & 127) == 0 ? 127 : AutoPrefs.AutoScheduleWeekdays & 127;
+        var next = on ? mask | (1 << d) : mask & ~(1 << d);
+        if (next == 0) { OnPropertyChanged(name); return; }   // at least one day stays on (untick the main box to stop it)
+        if (next == mask) return;
+        AutoPrefs.AutoScheduleWeekdays = next; _main.State.SavePrefs(); OnPropertyChanged(name);
+    }
     public bool AutoCatchUp { get => AutoPrefs.AutoScheduleCatchUp; set { if (AutoPrefs.AutoScheduleCatchUp == value) return; AutoPrefs.AutoScheduleCatchUp = value; _main.State.SavePrefs(); OnPropertyChanged(); } }
     [ObservableProperty] private string? _autoError;
     public bool AutoBusy => Auto.Busy;

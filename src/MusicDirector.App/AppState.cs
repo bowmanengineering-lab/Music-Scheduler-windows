@@ -55,6 +55,8 @@ public sealed class AppState : IDisposable
         public bool AutoScheduleEnabled { get; set; }
         public string AutoScheduleTime { get; set; } = "02:00";
         public int AutoScheduleDays { get; set; } = 1;
+        /// <summary>The days of the week it runs (and exports): bit n is set for DayOfWeek n (Sunday = bit 0). All seven by default.</summary>
+        public int AutoScheduleWeekdays { get; set; } = 127;
         /// <summary>When the program was not open at the time, still run once when it starts (the same rule: days that have a log are skipped).</summary>
         public bool AutoScheduleCatchUp { get; set; } = true;
         public string AutoScheduleLastRun { get; set; } = "";      // yyyy-MM-dd of the day it last ran (or was skipped)

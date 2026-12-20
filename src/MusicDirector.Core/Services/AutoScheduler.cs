@@ -60,6 +60,9 @@ public sealed class AutoScheduler
     }
 
     /// <summary>One line for the status display.</summary>
+    /// <summary>Does the weekday mask (bit n = DayOfWeek n) include this day? A mask with no day set is treated as every day so a bad value never silently stops the schedule.</summary>
+    public static bool RunsOn(int mask, DayOfWeek day) => (mask & 127) == 0 || (mask & (1 << (int)day)) != 0;
+
     public static string Summarize(IReadOnlyList<AutoScheduleOutcome> o)
     {
         if (o.Count == 0) return "no stations to schedule";

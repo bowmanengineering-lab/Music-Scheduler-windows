@@ -17,9 +17,19 @@
           <StackPanel Orientation="Horizontal" Spacing="10" IsEnabled="{Binding AutoEnabled}">
             <TextBlock Text="At" VerticalAlignment="Center" />
             <TextBox Text="{Binding AutoTime}" Width="70" FontFamily="Consolas" ToolTip.Tip="Time of day, HH:MM (24 hour)" />
-            <TextBlock Text="every day, the next" VerticalAlignment="Center" />
+            <TextBlock Text="on the days below, the next" VerticalAlignment="Center" />
             <NumericUpDown Value="{Binding AutoDays}" Minimum="1" Maximum="31" Increment="1" FormatString="0" Width="110" />
             <TextBlock Text="day(s) from tomorrow" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="12" IsEnabled="{Binding AutoEnabled}">
+            <TextBlock Text="Run on" VerticalAlignment="Center" />
+            <CheckBox IsChecked="{Binding AutoMon}" Content="Mon" />
+            <CheckBox IsChecked="{Binding AutoTue}" Content="Tue" />
+            <CheckBox IsChecked="{Binding AutoWed}" Content="Wed" />
+            <CheckBox IsChecked="{Binding AutoThu}" Content="Thu" />
+            <CheckBox IsChecked="{Binding AutoFri}" Content="Fri" />
+            <CheckBox IsChecked="{Binding AutoSat}" Content="Sat" />
+            <CheckBox IsChecked="{Binding AutoSun}" Content="Sun" />
           </StackPanel>
           <CheckBox IsChecked="{Binding AutoCatchUp}" IsEnabled="{Binding AutoEnabled}" Content="If Music Director was not open at that time, schedule when it next starts" />
           <TextBlock Classes="danger" Text="{Binding AutoError}" IsVisible="{Binding AutoError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
