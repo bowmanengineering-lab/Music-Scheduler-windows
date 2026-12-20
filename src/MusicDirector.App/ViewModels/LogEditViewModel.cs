@@ -270,8 +270,35 @@ public sealed partial class LogEditViewModel : ViewModelBase
         catch (Exception e) { Error = "Error: " + e.Message; }
     }
 
+    // ── Which clock built this log ──
+    private Dictionary<string, string> _clockNames = new();
+    private Dictionary<string, string> _entryClock = new();
+    private string? _mainClock;
+    [ObservableProperty] private string _clockLabel = "";
+    public IReadOnlyList<(string Id, string Name)> UsedClocks => _clockNames.Select(k => (k.Key, k.Value)).OrderBy(x => x.Item1 == _mainClock ? 0 : 1).ThenBy(x => x.Item2, StringComparer.OrdinalIgnoreCase).ToList();
+    /// <summary>The clock a position came from (the log's own clock when the position no longer points at one).</summary>
+    public (string Id, string Name)? ClockOf(EntryRow row)
+    {
+        if (!_entryClock.TryGetValue(row.Id, out var id))
+        {
+            if (!string.IsNullOrEmpty(row.Entry.ClockPositionId)) return null;   // its position is gone: do not guess
+            id = _mainClock;
+        }
+        return id is not null && _clockNames.TryGetValue(id, out var n) ? (id, n) : null;
+    }
+    private void LoadClocks(ScheduleService.LogView view)
+    {
+        try { (_clockNames, _entryClock, _mainClock) = _main.State.Schedule.LogClocks(_main.Tenant, view.Log.Id); }
+        catch { _clockNames = new(); _entryClock = new(); _mainClock = null; }
+        var list = UsedClocks;
+        ClockLabel = list.Count == 0 ? "" : list.Count == 1 ? $"Clock: {list[0].Name}" : $"Clocks: {string.Join(", ", list.Select(c => c.Name))} (by hour)";
+    }
+    /// <summary>Open a clock in the clock editor (asks first when this log has unsaved work).</summary>
+    public Task OpenClock(string clockId) => _main.Navigate("clocks", clockId);
+
     private void BuildRows(ScheduleService.LogView view)
     {
+        LoadClocks(view);
         var selectedId = SelectedEntry?.Id;
         var ordered = view.Entries.OrderBy(e => e.Entry.Position).ToList();
         var rows = ordered.Select(e => new EntryRow(e, e.Entry.CategoryId is string cid ? view.Categories.GetValueOrDefault(cid) : null)).ToList();

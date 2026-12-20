@@ -232,9 +232,12 @@ public sealed record EventChoice(string EventId, string Label);
 public sealed partial class ClocksViewModel : ViewModelBase
 {
     private readonly MainViewModel _main;
-    public ClocksViewModel(MainViewModel main)
+    private string? _openClockId;   // a clock another page asked to have open (the Log Editor's right-click)
+
+    public ClocksViewModel(MainViewModel main, string? openClockId = null)
     {
         _main = main;
+        _openClockId = openClockId;
         RuleEditor = new RuleListViewModel(showColor: false, offerAutomationCategory: false);
         RuleEditor.EstimateProvider = RuleEstimateFor;
         RuleEditor.Changed += () => { if (RuleCategory is not null) { _pendingRules[RuleCategory.Category.Id] = RuleEditor.ToRules(); RulesDirty = true; RuleCategory.HasRules = RuleEditor.Rules.Count > 0; } };
@@ -302,7 +305,12 @@ public sealed partial class ClocksViewModel : ViewModelBase
 
     public Category? CategoryById(string id) => _categories.FirstOrDefault(c => c.Id == id);
 
-    public override Task OnActivatedAsync() => RunAsync(() => LoadAsync(keepSelection: true));
+    public override Task OnActivatedAsync() => RunAsync(async () =>
+    {
+        await LoadAsync(keepSelection: true);
+        var open = _openClockId; _openClockId = null;   // only the first time: coming back later keeps whatever the user chose
+        if (open is not null && Clocks.FirstOrDefault(c => c.Clock.Id == open) is { } item) await SelectClock(item);
+    });
 
     /// <summary>Fetch off the UI thread, then apply on it. Callers await this, so the lists are
     /// up to date on the next line (a posted OnUi update would not be).</summary>

@@ -74,6 +74,39 @@ public class AutoSchedulerTests
     }
 
     [Fact]
+    public async Task AutomaticRunsFillWhatTheRulesLeftEmptyWithTheBestFit_AndExportAfterwards()
+    {
+        using var env = new TestEnv();
+        var mus = env.Cat("MUS", 0, 60);
+        var one = env.Artist("only");
+        for (int i = 0; i < 3; i++) env.Song(mus, one, "song " + i);   // a three-song library for a clock that needs more plays than that
+        var clk = env.Clock(new[] { ("music", (Category?)mus, 0), ("music", (Category?)mus, 0), ("music", (Category?)mus, 0), ("music", (Category?)mus, 0), ("music", (Category?)mus, 0) });
+        var svc = new ScheduleService(env.Db, new SettingsService(env.Db));
+        var plain = (await svc.GenerateAsync(env.T, new ScheduleService.GenerateRequest { ScheduleDate = TestEnv.Day, EndDate = TestEnv.Day, CreateOnly = true }, null, null, default)).Single();
+        Assert.True(plain.Unscheduled > 0, "the setup must leave positions empty without best fit");
+        var withFit = (await new AutoScheduler(svc, () => new List<Tenant> { env.T }).RunAsync(TestEnv.Day.AddDays(-2), 1)).Single();
+        Assert.Equal("created", withFit.Status);
+        var log = svc.ListLogs(env.T).Single(l => l.ScheduleDate == TestEnv.Day.AddDays(-1));
+        Assert.Empty(svc.Unscheduled(env.T, log.Id));   // nothing is left empty
+    }
+
+    [Fact]
+    public void ALogKnowsWhichClockEachPositionCameFrom()
+    {
+        using var env = new TestEnv();
+        var mus = env.Cat("MUS", 0, 60);
+        for (int i = 0; i < 10; i++) env.Song(mus, env.Artist("a" + i), "s" + i);
+        var clk = env.Clock(new[] { ("music", (Category?)mus, 0) }, name: "Morning Drive");
+        var log = env.Gen(clk, TestEnv.Day).Log!;
+        var svc = new ScheduleService(env.Db, new SettingsService(env.Db));
+        var (names, byEntry, main) = svc.LogClocks(env.T, log.Id);
+        Assert.Equal(clk.Id, main);
+        Assert.Equal("Morning Drive", names[clk.Id]);
+        Assert.NotEmpty(byEntry);
+        Assert.All(byEntry.Values, v => Assert.Equal(clk.Id, v));
+    }
+
+    [Fact]
     public void TheWeekdayMaskPicksTheDaysItRunsOn()
     {
         int weekdays = (1 << (int)DayOfWeek.Monday) | (1 << (int)DayOfWeek.Friday);

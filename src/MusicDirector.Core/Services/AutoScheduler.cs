@@ -31,7 +31,7 @@ public sealed class AutoScheduler
                 if (have.Contains(d)) { outcomes.Add(new(t.StationName, d, "skipped", "already scheduled")); continue; }
                 try
                 {
-                    var res = (await _schedule.GenerateAsync(t, new ScheduleService.GenerateRequest { ScheduleDate = d, EndDate = d, CreateOnly = true }, null, null, ct)).FirstOrDefault();
+                    var res = (await _schedule.GenerateAsync(t, new ScheduleService.GenerateRequest { ScheduleDate = d, EndDate = d, CreateOnly = true, FillBestFit = true }, null, null, ct)).FirstOrDefault();
                     if (res is null) outcomes.Add(new(t.StationName, d, "error", "nothing was generated"));
                     else if (res.Status == "created")
                     {
@@ -47,7 +47,7 @@ public sealed class AutoScheduler
                             continue;
                         }
                         outcomes.Add(new(t.StationName, d, "created",
-                            (res.Songs.Count + " songs") + (res.Unscheduled > 0 ? $", {res.Unscheduled} unscheduled" : "") + (exportProblems.Count > 0 ? "; export problem: " + string.Join(" | ", exportProblems) : "")));
+                            (res.Songs.Count + " songs") + (res.Unscheduled > 0 ? $", {res.Unscheduled} unscheduled" : "") + (res.BestFit > 0 ? $", {res.BestFit} filled by best fit" + (res.BestFitBroken > 0 ? $" ({res.BestFitBroken} still break a rule)" : "") : "") + (exportProblems.Count > 0 ? "; export problem: " + string.Join(" | ", exportProblems) : "")));
                     }
                     else if (res.Status == "skipped") outcomes.Add(new(t.StationName, d, "skipped", res.Message));
                     else outcomes.Add(new(t.StationName, d, "error", res.Error ?? "failed"));

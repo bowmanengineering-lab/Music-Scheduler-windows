@@ -111,6 +111,7 @@
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
               <TextBlock Text="{Binding LogDate}" FontWeight="Bold" FontSize="15" />
               <Border Background="{DynamicResource MdSurface3}" CornerRadius="10" Padding="8,1"><TextBlock Text="{Binding LogStation}" Classes="muted" /></Border>
+              <Border x:Name="ClockBadge" Background="{DynamicResource MdSurface3}" CornerRadius="10" Padding="8,1" IsVisible="{Binding ClockLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" PointerPressed="OnClockBadgePressed" ToolTip.Tip="Right-click to edit the clock"><TextBlock Text="{Binding ClockLabel}" Classes="muted" /></Border>
             </StackPanel>
           </DockPanel>
           <Border Classes="banner-error" IsVisible="{Binding SendWarning, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="danger" Text="{Binding SendWarning}" /></Border>

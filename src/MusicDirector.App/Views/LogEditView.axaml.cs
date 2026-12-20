@@ -126,6 +126,23 @@ public partial class LogEditView : UserControl
         catch (Exception ex) { _vm.ReorderError = ex.Message; }
     }
 
+    /// <summary>Right-click on the clock name in the header: edit any clock the log was built from.</summary>
+    private void OnClockBadgePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_vm is null || sender is not Control badge || !e.GetCurrentPoint(badge).Properties.IsRightButtonPressed) return;
+        e.Handled = true;
+        var items = new List<Control>();
+        foreach (var (id, name) in _vm.UsedClocks)
+        {
+            var item = new MenuItem { Header = $"Edit clock \"{name}\"…" };
+            var clockId = id;
+            item.Click += async (_, _) => await _vm.OpenClock(clockId);
+            items.Add(item);
+        }
+        if (items.Count == 0) return;
+        new ContextMenu { ItemsSource = items }.Open(badge);
+    }
+
     /// <summary>Right-click on a row: Copy, Delete (clear the position), Replace (opens the candidates panel).</summary>
     private void OnGridRightClick(object? sender, PointerPressedEventArgs e)
     {
@@ -167,6 +184,13 @@ public partial class LogEditView : UserControl
             var map = new MenuItem { Header = "Schedule map" };
             map.Click += async (_, _) => await _vm.ShowEntryBubble(row);
             items.Add(map);
+        }
+        if (_vm.ClockOf(row) is { } clk)
+        {
+            if (items.Count > 0) items.Add(new Separator());
+            var editClock = new MenuItem { Header = $"Edit clock \"{clk.Name}\"…" };
+            editClock.Click += async (_, _) => await _vm.OpenClock(clk.Id);
+            items.Add(editClock);
         }
         if (items.Count == 0) return;
         menu.ItemsSource = items;

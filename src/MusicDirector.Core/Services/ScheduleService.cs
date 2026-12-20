@@ -196,6 +196,8 @@ public sealed class ScheduleService
         public string ClockId { get; set; } = "";
         /// <summary>Only create a log for a day that has none: a day that already has one is skipped and never extended or re-exported (used by automatic scheduling).</summary>
         public bool CreateOnly { get; set; }
+        /// <summary>After generating, fill every position the rules left empty with the song that fits best (fewest broken rules), before exporting.</summary>
+        public bool FillBestFit { get; set; }
     }
 
     public sealed class DayResult
@@ -209,6 +211,9 @@ public sealed class ScheduleService
         public List<ExportOutcome> Exports { get; init; } = new();
         /// <summary>Music positions of the log that no song could be found for.</summary>
         public int Unscheduled { get; init; }
+        /// <summary>Positions filled by best fit, and how many of those still break a rule.</summary>
+        public int BestFit { get; init; }
+        public int BestFitBroken { get; init; }
     }
 
     public sealed record ExportOutcome(string Format, bool Ok, string FileName, string? Error);
@@ -233,7 +238,7 @@ public sealed class ScheduleService
         {
             ct.ThrowIfCancellationRequested();
             var day = d;
-            var result = await Task.Run(() => GenerateOneDay(t, day, req.ClockId, rangeStart, rangeEnd, req.CreateOnly), ct);
+            var result = await Task.Run(() => GenerateOneDay(t, day, req.ClockId, rangeStart, rangeEnd, req.CreateOnly, req.FillBestFit), ct);
             results.Add(result);
             done++;
             onDay?.Invoke(result);
@@ -242,7 +247,7 @@ public sealed class ScheduleService
         return results;
     }
 
-    private DayResult GenerateOneDay(Tenant t, DateOnly d, string clockIdOverride, DateTime rangeStart, DateTime rangeEnd, bool createOnly = false)
+    private DayResult GenerateOneDay(Tenant t, DateOnly d, string clockIdOverride, DateTime rangeStart, DateTime rangeEnd, bool createOnly = false, bool fillBestFit = false)
     {
         try
         {
@@ -266,6 +271,8 @@ public sealed class ScheduleService
             var (log, info) = Engine.GenerateDay(_db, t, d, clockId, rangeStart, rangeEnd, hourMap);
             if (info.Status == "skipped" || (createOnly && info.Status == "extended"))
                 return new DayResult { Date = d, Status = "skipped", LogId = log?.Id, Message = info.Message };   // an existing log is never exported here
+            int bestFit = 0, bestFitBroken = 0;
+            if (fillBestFit) { try { (bestFit, bestFitBroken) = FillBestFit(t, log!.Id); } catch { /* the log is made: leave any gaps and still export it */ } }
             var exports = AutoExport(t, log!.Id);
             var songs = new List<(string, string, string, string)>();
             var view = GetLog(t, log.Id);
@@ -275,7 +282,7 @@ public sealed class ScheduleService
                 songs.Add((e.ScheduledTime?.ToString("HH:mm") ?? "", e.Song?.Title ?? "", e.Song?.Artist?.Name ?? "", e.Category?.ShortCode ?? ""));
             }
             int empty = view.Entries.Count(x => x.Entry.SongId is null && x.IsMusic);
-            return new DayResult { Date = d, Status = "created", LogId = log.Id, Message = info.Message, Songs = songs, Exports = exports, Unscheduled = empty };
+            return new DayResult { Date = d, Status = "created", LogId = log.Id, Message = info.Message, Songs = songs, Exports = exports, Unscheduled = empty, BestFit = bestFit, BestFitBroken = bestFitBroken };
         }
         catch (DomainException e) { return new DayResult { Date = d, Status = "error", Error = e.Message }; }
         catch (Exception e) { return new DayResult { Date = d, Status = "error", Error = "Schedule generation failed: " + e.Message }; }
@@ -411,6 +418,38 @@ public sealed class ScheduleService
         return (entries.Count, cleared);
     }
 
+    /// <summary>For every empty music position, in order, take the song that fits best: the fewest hard rules broken, then the fewest soft ones, then the best rotation score.
+    /// Each fill is seen by the next, so a song is not put in twice in a row. Returns how many were filled and how many of those still break a rule.</summary>
+    public (int Filled, int Broken) FillBestFit(Tenant t, string logId)
+    {
+        int filled = 0, broken = 0;
+        foreach (var u in Unscheduled(t, logId))
+        {
+            var ranked = Candidates(t, logId, u.Id)
+                .OrderBy(x => x.Violations.Count(v => v.IsHard)).ThenBy(x => x.Violations.Count).ThenByDescending(x => x.RotationScore);
+            foreach (var cand in ranked)
+            {
+                try
+                {
+                    using var c = _db.Open();
+                    using var tx = c.BeginTransaction();
+                    var entry = ScopedEntry(c, t, logId, u.Id);
+                    if (entry.SongId is not null) break;
+                    ValidateManualSong(c, t, entry, cand.Song.Id, tx);
+                    entry.SongId = cand.Song.Id; entry.WasManual = false; entry.RotationScore = RuleChecks.ScoreString(cand.RotationScore);
+                    entry.RuleViolations = new JsonArray(cand.Violations.Select(v => (JsonNode)v.ToJson()).ToArray());
+                    Db.Update(c, entry, tx);
+                    Engine.RecomputeSongHistory(c, new[] { cand.Song.Id }, keepLaterLast: true, tx: tx);
+                    tx.Commit();
+                    filled++; if (cand.Violations.Count > 0) broken++;
+                    break;
+                }
+                catch (DomainException) { }   // not usable here (inactive, held back): the next best
+            }
+        }
+        return (filled, broken);
+    }
+
     /// <summary>Fill every empty music slot in the log.</summary>
     public (int Filled, List<ExportOutcome> Exports) ScheduleMusic(Tenant t, string logId)
     {
@@ -465,6 +504,19 @@ public sealed class ScheduleService
             });
         }
         return list.OrderBy(x => x.PassesHard ? 0 : 1).ThenByDescending(x => x.RotationScore).ToList();
+    }
+
+    /// <summary>The clocks a log was built from: the log's own clock, and for each entry the clock its position belongs to (hours can run different clocks).</summary>
+    public (Dictionary<string, string> NameById, Dictionary<string, string> ClockByEntryId, string? MainClockId) LogClocks(Tenant t, string logId)
+    {
+        using var c = _db.Open();
+        var log = ScopedLog(c, t, logId);
+        var names = new Dictionary<string, string>(); var byEntry = new Dictionary<string, string>();
+        foreach (var r in Db.Rows(c, "SELECT e.id, cp.clock_id, k.name FROM schedule_entries e JOIN clock_positions cp ON cp.id = e.clock_position_id JOIN clocks k ON k.id = cp.clock_id WHERE e.log_id = @l AND k.station_id = @s", new { l = logId, s = t.StationId }))
+        { var cid = r[1]!.ToString()!; byEntry[r[0]!.ToString()!] = cid; names[cid] = r[2]?.ToString() ?? ""; }
+        if (!string.IsNullOrEmpty(log.ClockId) && !names.ContainsKey(log.ClockId))
+            if (Db.Scalar(c, "SELECT name FROM clocks WHERE id = @id AND station_id = @s", new { id = log.ClockId, s = t.StationId }) is string n) names[log.ClockId] = n;
+        return (names, byEntry, log.ClockId);
     }
 
     public sealed record UnscheduledPosition(string Id, int Position, int Hour, string ScheduledTime, string CategoryCode, string CategoryName, string Reason);
