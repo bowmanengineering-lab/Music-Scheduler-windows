@@ -21,6 +21,21 @@ public partial class LibraryView : UserControl
         Grid.AddHandler(PointerPressedEvent, OnGridPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         GridScrollKeeper.Attach(Grid);
         Grid.KeyDown += OnKeyDown;
+        Grid.PointerMoved += OnGridMoved;
+        Grid.PointerExited += (_, _) => { _hoverRow = null; _hoverTimer.Stop(); _vm?.HideHover(); };
+        _hoverTimer.Tick += (_, _) => { _hoverTimer.Stop(); if (_hoverRow is { } r && _vm is not null) _ = _vm.HoverSong(r); };
+    }
+
+    private readonly Avalonia.Threading.DispatcherTimer _hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private SongRow? _hoverRow;
+
+    private void OnGridMoved(object? sender, PointerEventArgs e)
+    {
+        if (_vm is null || !_vm.HoverMapEnabled) return;
+        var row = (e.Source as Control)?.FindAncestorOfType<DataGridRow>(true)?.DataContext as SongRow;
+        if (ReferenceEquals(row, _hoverRow)) return;
+        _hoverRow = row; _hoverTimer.Stop(); _vm.HideHover();
+        if (row is not null) _hoverTimer.Start();   // only once the pointer rests on a song
     }
 
     private void Bind()

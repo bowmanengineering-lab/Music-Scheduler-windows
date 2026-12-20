@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:MusicDirector.App.ViewModels"
              xmlns:c="using:MusicDirector.App.Converters"
+             xmlns:ctl="using:MusicDirector.App.Controls"
              x:Class="MusicDirector.App.Views.LibraryView"
              x:DataType="vm:LibraryViewModel">
   <UserControl.Resources>
@@ -9,6 +10,15 @@
   </UserControl.Resources>
   <DockPanel>
     <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,10">
+      <Popup IsOpen="{Binding ShowHover}" Placement="Pointer" IsLightDismissEnabled="False" PlacementAnchor="BottomRight" IsHitTestVisible="False">
+        <Border Padding="14" CornerRadius="8" Background="{DynamicResource MdOverlay}" BorderBrush="{DynamicResource MdInk}" BorderThickness="1,1,1,3">
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding HoverTitle}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="560" />
+            <TextBlock Text="{Binding HoverArtist}" Classes="muted" FontSize="12" />
+            <ctl:BubbleMapControl Plays="{Binding HoverPlays}" ArtistPlays="{Binding HoverArtistPlays}" ProjectedPlays="{Binding HoverProjected}" Scale="1.3" />
+          </StackPanel>
+        </Border>
+      </Popup>
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
           <Button Content="{Binding AiToolsLabel}" Command="{Binding OpenAiToolsCommand}" />
@@ -62,6 +72,7 @@
           <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
         </ComboBox>
         <CheckBox Content="Show inactive" IsChecked="{Binding ShowInactive}" Margin="0,0,8,6" />
+        <CheckBox Content="Hover play history" IsChecked="{Binding HoverMapEnabled}" Margin="0,0,8,6" ToolTip.Tip="Rest the pointer on a song to see when it played and when it is projected to play (red = twice in one hour)" />
         <ComboBox ItemsSource="{Binding PageSizes}" SelectedItem="{Binding PageSize}" Width="120" Margin="0,0,8,6">
           <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
         </ComboBox>

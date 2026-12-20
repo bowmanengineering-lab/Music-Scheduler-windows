@@ -65,6 +65,34 @@ public sealed partial class LibraryViewModel : ViewModelBase
     public List<Category> Categories { get; private set; } = new();
     public List<Artist> Artists { get; private set; } = new();
 
+    // ── Hover play history (the bubble map of the song under the pointer, when the box is ticked) ──
+    public bool HoverMapEnabled
+    {
+        get => _main.State.Preferences.LibraryHoverMap;
+        set { if (_main.State.Preferences.LibraryHoverMap == value) return; _main.State.Preferences.LibraryHoverMap = value; _main.State.SavePrefs(); OnPropertyChanged(); if (!value) HideHover(); }
+    }
+    [ObservableProperty] private bool _showHover;
+    [ObservableProperty] private string _hoverTitle = "";
+    [ObservableProperty] private string _hoverArtist = "";
+    [ObservableProperty] private IReadOnlyList<MusicDirector.App.Controls.BubblePlay> _hoverPlays = Array.Empty<MusicDirector.App.Controls.BubblePlay>();
+    [ObservableProperty] private IReadOnlyList<MusicDirector.App.Controls.BubblePlay> _hoverArtistPlays = Array.Empty<MusicDirector.App.Controls.BubblePlay>();
+    [ObservableProperty] private IReadOnlyList<MusicDirector.App.Controls.BubbleProjection> _hoverProjected = Array.Empty<MusicDirector.App.Controls.BubbleProjection>();
+    private int _hoverTicket;
+
+    /// <summary>The pointer rests on a song: load its map and show it (a later hover or leaving cancels an earlier load).</summary>
+    public async Task HoverSong(SongRow row)
+    {
+        if (!HoverMapEnabled) return;
+        var ticket = ++_hoverTicket;
+        var (plays, artist, projected) = await SongMaps.LoadAsync(_main, row.Song);
+        if (ticket != _hoverTicket || !HoverMapEnabled) return;
+        HoverTitle = row.Title; HoverArtist = row.ArtistName;
+        HoverPlays = plays; HoverArtistPlays = artist; HoverProjected = projected;
+        ShowHover = true;
+    }
+
+    public void HideHover() { _hoverTicket++; ShowHover = false; }
+
     [ObservableProperty] private string _search = "";
     [ObservableProperty] private CategoryChoice? _categoryFilter;
     [ObservableProperty] private bool _showInactive = true;
