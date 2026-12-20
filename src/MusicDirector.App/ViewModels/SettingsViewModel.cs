@@ -37,6 +37,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private string _abyssmediaBpmPath = "";
     [ObservableProperty] private FormatChoice? _exportFormat;
     [ObservableProperty] private string _exportOutputPath = "";
+    [ObservableProperty] private bool _exportAudioByPath;   // FAAI/PlayIt log: Track ID is the audio file path instead of the cart id
     [ObservableProperty] private FormatChoice? _export2Format;
     [ObservableProperty] private string _export2OutputPath = "";
     [ObservableProperty] private string _printHeader = "";
@@ -62,13 +63,15 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public ObservableCollection<FieldChip> PrintColumns { get; } = new();
 
     public bool ExportIsCustom => ExportFormat?.Key == "custom";
+    public bool ExportIsFaai => ExportFormat?.Key == "faai" || Export2Format?.Key == "faai";
     public string ApiKeyDisplay => ApiKeySet ? (RevealedKey.Length > 0 ? RevealedKey : ApiKeyMasked) : "Not configured";
     public string ApiKeyButton => ApiKeySet ? "Change" : "Set Key";
     public string RevealButton => RevealedKey.Length > 0 ? "Hide" : "Reveal";
     public string MailgunDisplay => MailgunKeySet ? MailgunKeyMasked : "Not configured";
     public string MailgunButton => MailgunKeyChangeMode ? "Cancel" : (MailgunKeySet ? "Change" : "Set Key");
 
-    partial void OnExportFormatChanged(FormatChoice? value) => OnPropertyChanged(nameof(ExportIsCustom));
+    partial void OnExportFormatChanged(FormatChoice? value) { OnPropertyChanged(nameof(ExportIsCustom)); OnPropertyChanged(nameof(ExportIsFaai)); }
+    partial void OnExport2FormatChanged(FormatChoice? value) => OnPropertyChanged(nameof(ExportIsFaai));
     partial void OnApiKeySetChanged(bool value) { OnPropertyChanged(nameof(ApiKeyDisplay)); OnPropertyChanged(nameof(ApiKeyButton)); }
     partial void OnRevealedKeyChanged(string value) { OnPropertyChanged(nameof(ApiKeyDisplay)); OnPropertyChanged(nameof(RevealButton)); }
     partial void OnApiKeyMaskedChanged(string value) => OnPropertyChanged(nameof(ApiKeyDisplay));
@@ -194,7 +197,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             MusicFolder = s.MusicFolder; ScanErrorCsvPath = s.ScanErrorCsvPath; AbyssmediaBpmPath = s.AbyssmediaBpmPath;
             ExportFormat = Formats.FirstOrDefault(f => f.Key == (s.ExportFormat ?? "csv")) ?? Formats[0];
-            ExportOutputPath = s.ExportOutputPath;
+            ExportOutputPath = s.ExportOutputPath; ExportAudioByPath = s.ExportAudioId == "path";
             Export2Format = Formats.FirstOrDefault(f => f.Key == (s.Export2Format ?? "print_html")) ?? Formats[^1];
             Export2OutputPath = s.Export2OutputPath;
             PrintHeader = s.PrintHeader; PrintPageNumbers = s.PrintPageNumbersBool; PrintEntriesPerPage = s.PrintEntriesPerPageInt;
@@ -267,7 +270,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         var u = new SettingsService.Update
         {
             MusicFolder = MusicFolder, ScanErrorCsvPath = ScanErrorCsvPath, AbyssmediaBpmPath = AbyssmediaBpmPath,
-            ExportFormat = ExportFormat?.Key ?? "csv", ExportOutputPath = ExportOutputPath,
+            ExportFormat = ExportFormat?.Key ?? "csv", ExportOutputPath = ExportOutputPath, ExportAudioId = ExportAudioByPath ? "path" : "cart",
             // The web Settings page expects a plain list here (its API model is `list`), so write that shape
             ExportCustomFields = new JsonArray(CustomFields.Select(f => (JsonNode)new JsonObject { ["field"] = f.Field, ["label"] = f.Label }).ToArray()),
             Export2Format = Export2Format?.Key ?? "print_html", Export2OutputPath = Export2OutputPath,

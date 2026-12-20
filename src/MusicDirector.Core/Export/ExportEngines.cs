@@ -25,6 +25,13 @@ public sealed class ExportEntry
     public string Key { get; set; } = "";
     public string FilePath { get; set; } = "";
     public int Position { get; set; }
+    /// <summary>The log hour the line belongs to (a line that runs past :59 stays in its hour); null when unknown.</summary>
+    public int? Hour { get; set; }
+    /// <summary>A FAAI breaknote placeholder: Title is the breaknote's name, DurationSec its estimated length.</summary>
+    public bool Breaknote { get; set; }
+    /// <summary>A clock Timesync, written to the FAAI log as a soft Fixed Time Marker aimed at TargetSeconds into the hour.</summary>
+    public bool TimeMarker { get; set; }
+    public int TargetSeconds { get; set; }
 
     public string Field(string key) => key switch
     {
@@ -74,7 +81,7 @@ public static class ExportEngines
         ["csv"] = new("csv", "Generic CSV", "csv", "text/csv", "Comma-separated values. Compatible with any system that accepts CSV import."),
         ["m3u"] = new("m3u", "M3U Playlist", "m3u", "audio/x-mpegurl", "Extended M3U playlist. Compatible with AzuraCast, SAM Broadcaster, Liquidsoap, and most streaming automation."),
         ["playit"] = new("playit", "PlayIt Live", "pipl", "text/plain", "PlayIt Playout Log Format 2.0. Tab-delimited, hour-grouped. Import via PlayIt Live > Merge Music Log."),
-        ["faai"] = new("faai", "FAAI", "pipl", "text/plain", "FAAI format (PlayIt Playout Log Format 2.0). Identical to PlayIt Live export."),
+        ["faai"] = new("faai", "FAAI", "pipl", "text/plain", "FAAI log: PlayIt Playout Log Format 2.0 with | between fields, carts for songs and other audio, and Futuri AudioAI Breaknote lines."),
         ["scott"] = new("scott", "Scott Studios / NexGen", "dbs", "text/plain", "Scott Studios SS32 / NexGen automation log. Uses Cut ID as cart number."),
         ["nexgen"] = new("nexgen", "Prophet NexGen", "log", "text/plain", "Prophet Systems NexGen music log. INI-style header with CSV entries."),
         ["wideorbit"] = new("wideorbit", "WideOrbit Automation (WOA)", "csv", "text/csv", "WideOrbit Automation direct import CSV."),
@@ -268,6 +275,62 @@ public static class ExportEngines
                 lines.Add(string.Join(Tab, t, cart, "", recon));
             }
         }
+        return Join(lines);
+    }
+
+    /// <summary>
+    /// The log FAAI reads: PlayIt Playout Log Format 2.0 with "|" between fields (a UTF-8 file with a byte order mark), one "-- Hour --" block per log hour, and per line
+    /// time|cart|text|, where cart is the cut id or, when chosen in Settings, the audio file's path. Songs and every other piece of audio (liners, jingles, sweepers, promos, spots) are a plain "time|cart||" line. A FAAI breaknote is
+    /// "time||Futuri AudioAI Breaknote: BreaknoteName="name"; PlaceholderDuration=27s|". A clock Timesync is "time||Fixed Time Marker: Type=Soft; TargetTime=57m30s|". A line that runs past :59 keeps its hour, so its time can read 00:60:53.
+    /// </summary>
+    public static string EngineFaai(IReadOnlyList<ExportEntry> entries, bool audioByPath = false, string musicFolder = "")
+    {
+        const string Bar = "|";
+        var lines = new List<string> { "\uFEFF-- PlayIt Playout Log Format 2.0 --", "-- Delimiter=| --" };
+        static int? SecOfDay(string? t)
+        {
+            var p = (t ?? "").Split(':');
+            if (p.Length < 2 || !int.TryParse(p[0], out var h) || !int.TryParse(p[1], out var m)) return null;
+            int sec = p.Length > 2 && int.TryParse(p[2].Split('.')[0], out var ss) ? ss : 0;
+            return h * 3600 + m * 60 + sec;
+        }
+        var groups = new SortedDictionary<int, List<string>>();
+        foreach (var e in entries)
+        {
+            var at = SecOfDay(e.ScheduledTime);
+            if (at is null) continue;   // an untimed line would air at midnight
+            var hour = e.Hour is >= 0 and <= 23 ? e.Hour.Value : at.Value / 3600;
+            var offset = ((at.Value - hour * 3600) % 86400 + 86400) % 86400;   // seconds into the log hour, past 3600 when the line runs over
+            var time = $"{hour:00}:{offset / 60:00}:{offset % 60:00}";
+            string line;
+            if (e.Breaknote)
+            {
+                var name = Clean(e.Title, Bar).Replace("\"", "'");
+                if (name.Length == 0) continue;
+                line = $"{time}||Futuri AudioAI Breaknote: BreaknoteName=\"{name}\"; PlaceholderDuration={(e.DurationSec > 0 ? e.DurationSec : 27)}s|";
+            }
+            else if (e.TimeMarker)
+            {
+                var target = Math.Max(0, e.TargetSeconds);
+                line = $"{time}||Fixed Time Marker: Type=Soft; TargetTime={target / 60}m{target % 60}s|";
+            }
+            else
+            {
+                string cart;
+                if (audioByPath)
+                {
+                    var path = (e.FilePath ?? "").Trim();
+                    if (path.Length > 0 && !Path.IsPathRooted(path) && musicFolder.Length > 0) path = Path.Combine(musicFolder, path);
+                    cart = Clean(path, Bar);
+                }
+                else cart = Clean(e.CutId, Bar);
+                if (cart.Length == 0) continue;   // no cart id or path, nothing PlayIt could play
+                line = $"{time}|{cart}||";
+            }
+            if (!groups.TryGetValue(hour, out var g)) groups[hour] = g = new List<string>();
+            g.Add(line);
+        }
+        foreach (var (_, g) in groups) { lines.Add("-- Hour --"); lines.AddRange(g); }
         return Join(lines);
     }
 
@@ -485,7 +548,8 @@ public static class ExportEngines
     /// {fields, delimiter, include_header}. The file name only ever contains [A-Za-z0-9_-.].</summary>
     public static ExportResult Generate(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station, string fmt,
         JsonNode? customFields = null, string? delimiter = null, bool? includeHeader = null,
-        string printHeader = "", JsonNode? printColumns = null, bool printPageNumbers = true, int printEntriesPerPage = 0)
+        string printHeader = "", JsonNode? printColumns = null, bool printPageNumbers = true, int printEntriesPerPage = 0,
+        string audioId = "cart", string musicFolder = "")
     {
         if (!FormatTypes.TryGetValue(fmt, out var info)) throw new ArgumentException($"Unknown export format: {fmt}");
         string content;
@@ -493,8 +557,8 @@ public static class ExportEngines
         {
             case "csv": content = EngineCsv(entries, logDate, station); break;
             case "m3u": content = EngineM3u(entries, logDate, station); break;
-            case "playit":
-            case "faai": content = EnginePlayIt(entries, logDate, station); break;
+            case "playit": content = EnginePlayIt(entries, logDate, station); break;
+            case "faai": content = EngineFaai(entries, audioId == "path", musicFolder); break;
             case "scott": content = EngineScott(entries, logDate, station); break;
             case "nexgen": content = EngineNexGen(entries, logDate, station); break;
             case "wideorbit": content = EngineWideOrbit(entries, logDate, station); break;

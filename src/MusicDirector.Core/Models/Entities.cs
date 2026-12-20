@@ -296,6 +296,8 @@ public sealed class AppSettings : Entity
     [Col("abyssmedia_bpm_path")] public string AbyssmediaBpmPath { get; set; } = "";
     [Col("export_format")] public string ExportFormat { get; set; } = "csv";
     [Col("export_output_path")] public string ExportOutputPath { get; set; } = "";
+    /// <summary>What the FAAI/PlayIt log puts in the Track ID column: "cart" (the cut id) or "path" (the audio file's path).</summary>
+    [Col("export_audio_id")] public string ExportAudioId { get; set; } = "cart";
     [Col("export_custom_fields"), JsonCol] public JsonNode? ExportCustomFields { get; set; }
     [Col("export2_format")] public string Export2Format { get; set; } = "print_html";
     [Col("export2_output_path")] public string Export2OutputPath { get; set; } = "";

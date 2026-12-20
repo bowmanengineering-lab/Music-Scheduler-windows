@@ -50,6 +50,7 @@ public sealed class SettingsService
         public string AbyssmediaBpmPath { get; set; } = "";
         public string ExportFormat { get; set; } = "csv";
         public string ExportOutputPath { get; set; } = "";
+        public string ExportAudioId { get; set; } = "cart";
         public JsonNode? ExportCustomFields { get; set; }
         public string Export2Format { get; set; } = "print_html";
         public string Export2OutputPath { get; set; } = "";
@@ -83,6 +84,7 @@ public sealed class SettingsService
         s.AbyssmediaBpmPath = u.AbyssmediaBpmPath.Trim();
         s.ExportFormat = u.ExportFormat.Trim();
         s.ExportOutputPath = u.ExportOutputPath.Trim();
+        s.ExportAudioId = u.ExportAudioId == "path" ? "path" : "cart";
         s.ExportCustomFields = u.ExportCustomFields ?? new JsonArray();
         s.Export2Format = u.Export2Format.Trim();
         s.Export2OutputPath = u.Export2OutputPath.Trim();

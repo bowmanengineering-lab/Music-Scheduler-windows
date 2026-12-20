@@ -530,20 +530,28 @@ public sealed class ScheduleService
 
     // ── Export ────────────────────────────────────────────────────────────────
 
-    public static List<ExportEntry> BuildExportEntries(LogView view)
+    public static List<ExportEntry> BuildExportEntries(LogView view, bool includeBreaknotes = false)
     {
         var list = new List<ExportEntry>();
         foreach (var ev in view.Entries.OrderBy(x => x.Entry.Position))
         {
             var e = ev.Entry;
-            if (e.Song is null) continue;
+            if (e.Song is null)
+            {
+                // a FAAI position has no song: its breaknote goes into the FAAI log as a placeholder line
+                if (includeBreaknotes && ev.PositionType == "timesync")
+                    list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "", Position = e.Position, Hour = e.Hour, TimeMarker = true, TargetSeconds = ev.OffsetSeconds > 0 ? ev.OffsetSeconds : 3600 });   // no target set on the clock line: the top of the next hour
+                else if (includeBreaknotes && ev.PositionType == "faai" && ev.EventTitle.Length > 0)
+                    list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "", Title = ev.EventTitle, DurationSec = ev.BreakDurationMs / 1000, Position = e.Position, Hour = e.Hour, Breaknote = true });
+                continue;
+            }
             var cat = e.Category ?? e.Song.Category;
             list.Add(new ExportEntry
             {
                 ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "",
                 CutId = e.Song.CutId ?? "", Title = e.Song.Title ?? "", Artist = e.Song.Artist?.Name ?? "",
                 DurationSec = e.Song.DurationMs / 1000, CategoryCode = cat?.ShortCode ?? "", CategoryName = cat?.Name ?? "",
-                Bpm = e.Song.Bpm > 0 ? e.Song.Bpm : null, Key = e.Song.Key ?? "", FilePath = e.Song.FilePath ?? "", Position = e.Position,
+                Bpm = e.Song.Bpm > 0 ? e.Song.Bpm : null, Key = e.Song.Key ?? "", FilePath = e.Song.FilePath ?? "", Position = e.Position, Hour = e.Hour,
             });
         }
         return list;
@@ -578,9 +586,10 @@ public sealed class ScheduleService
         try
         {
             var view = GetLog(t, logId);
-            var entries = BuildExportEntries(view);
+            var entries = BuildExportEntries(view, includeBreaknotes: fmt == "faai");
             var result = ExportEngines.Generate(entries, view.Log.ScheduleDate, view.Log.StationName ?? "", fmt, customFields,
-                printHeader: s.PrintHeader ?? "", printColumns: s.PrintColumns, printPageNumbers: s.PrintPageNumbersBool, printEntriesPerPage: s.PrintEntriesPerPageInt);
+                printHeader: s.PrintHeader ?? "", printColumns: s.PrintColumns, printPageNumbers: s.PrintPageNumbersBool, printEntriesPerPage: s.PrintEntriesPerPageInt,
+                audioId: s.ExportAudioId ?? "cart", musicFolder: s.MusicFolder ?? "");
             fileName = result.FileName;
             var full = ExportPaths.ResolveExportTarget(StationOutputPath(outputPath, t), result.FileName, _db.Path);
             ExportPaths.AtomicWriteText(full, result.Content, ExportEngines.EncodingFor(fmt));
@@ -611,9 +620,10 @@ public sealed class ScheduleService
         if (outputPath.Length == 0) throw new DomainException("Export output path not configured in Settings.");
         if (!ExportEngines.FormatTypes.ContainsKey(fmt)) throw new DomainException($"Unknown export format '{fmt}'.");
         var view = GetLog(t, logId);
-        var entries = BuildExportEntries(view);
+        var entries = BuildExportEntries(view, includeBreaknotes: fmt == "faai");
         var result = ExportEngines.Generate(entries, view.Log.ScheduleDate, view.Log.StationName ?? "", fmt, s.ExportCustomFields,
-            printHeader: s.PrintHeader ?? "", printColumns: s.PrintColumns, printPageNumbers: s.PrintPageNumbersBool, printEntriesPerPage: s.PrintEntriesPerPageInt);
+            printHeader: s.PrintHeader ?? "", printColumns: s.PrintColumns, printPageNumbers: s.PrintPageNumbersBool, printEntriesPerPage: s.PrintEntriesPerPageInt,
+            audioId: s.ExportAudioId ?? "cart", musicFolder: s.MusicFolder ?? "");
         var full = ExportPaths.ResolveExportTarget(StationOutputPath(outputPath, t), result.FileName, _db.Path);
         try { ExportPaths.AtomicWriteText(full, result.Content, ExportEngines.EncodingFor(fmt)); }
         catch (IOException e) { throw new DomainException("Export failed: could not write the file (" + e.Message + ")."); }

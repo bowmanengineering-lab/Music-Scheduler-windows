@@ -188,6 +188,7 @@ public static class Schema
         ("app_settings", "abyssmedia_bpm_path", "VARCHAR DEFAULT ''"),
         ("app_settings", "export_format", "VARCHAR DEFAULT 'csv'"),
         ("app_settings", "export_output_path", "VARCHAR DEFAULT ''"),
+        ("app_settings", "export_audio_id", "VARCHAR DEFAULT 'cart'"),
         ("app_settings", "export_custom_fields", "JSON DEFAULT NULL"),
         ("app_settings", "export2_format", "VARCHAR DEFAULT 'print_html'"),
         ("app_settings", "export2_output_path", "VARCHAR DEFAULT ''"),

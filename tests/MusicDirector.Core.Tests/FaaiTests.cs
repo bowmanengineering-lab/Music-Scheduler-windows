@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using MusicDirector.Core.Data;
+using MusicDirector.Core.Export;
 using MusicDirector.Core.Models;
 using MusicDirector.Core.Services;
 using Xunit;
@@ -136,6 +137,30 @@ public class FaaiTests
         h.Status = HttpStatusCode.OK; h.Body = "[]";
         await svc.SyncAsync(env.T);
         Assert.Equal("secret-station-key", h.Requests.Last().Headers.GetValues("X-Api-Key").Single());
+    }
+
+    [Fact]
+    public async Task AGeneratedLogCarriesTheBreaknoteInTheFaaiExportButNotInOtherFormats()
+    {
+        using var env = new TestEnv();
+        var (svc, h) = Make(env);
+        h.Body = """[{"id":"12","name":"Break_07SM","estimated_duration_seconds":27}]""";
+        await svc.SyncAsync(env.T);
+        var mus = env.Cat("MUS", 0, 60);
+        env.Song(mus, env.Artist("a"), "s1", s => s.CutId = "1001");
+        var clk = env.Clock(new[] { ("faai", (Category?)null, 180), ("music", (Category?)mus, 0), ("timesync", (Category?)null, 3450) });
+        using (var c = env.Db.Open()) Db.Execute(c, "UPDATE clock_positions SET event_id = 'FA12' WHERE clock_id = @c AND position_type = 'faai'", new { c = clk.Id });
+        var (log, _) = env.Gen(clk);
+        var view = new ScheduleService(env.Db, new SettingsService(env.Db)).GetLog(env.T, log!.Id);
+        var faai = ScheduleService.BuildExportEntries(view, includeBreaknotes: true);
+        var plain = ScheduleService.BuildExportEntries(view);
+        Assert.Contains(faai, e => e.Breaknote && e.Title == "Break_07SM" && e.DurationSec == 27);
+        Assert.DoesNotContain(plain, e => e.Breaknote);
+        var text = ExportEngines.EngineFaai(faai);
+        Assert.Contains("00:03:00||Futuri AudioAI Breaknote: BreaknoteName=\"Break_07SM\"; PlaceholderDuration=27s|", text);
+        Assert.Contains("|1001||", text);
+        Assert.Contains("00:57:30||Fixed Time Marker: Type=Soft; TargetTime=57m30s|", text);
+        Assert.DoesNotContain(ScheduleService.BuildExportEntries(view), e => e.TimeMarker);
     }
 
     [Fact]
