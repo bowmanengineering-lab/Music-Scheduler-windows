@@ -88,6 +88,7 @@ public sealed partial class CandidateRow : ObservableObject
     // Schedule map shown on hover: this song's plays and the artist's other plays (loaded once)
     [ObservableProperty] private IReadOnlyList<BubblePlay>? _mapPlays;
     [ObservableProperty] private IReadOnlyList<BubblePlay>? _mapArtistPlays;
+    [ObservableProperty] private IReadOnlyList<BubbleProjection>? _mapProjected;
     public bool MapRequested { get; set; }
     public CandidateRow(ScheduleService.Candidate c) => Candidate = c;
     public Song Song => Candidate.Song;
@@ -168,6 +169,7 @@ public sealed partial class LogEditViewModel : ViewModelBase
     [ObservableProperty] private bool _showUnscheduled;
     [ObservableProperty] private IReadOnlyList<BubblePlay>? _bubblePlays;
     [ObservableProperty] private IReadOnlyList<BubblePlay>? _bubbleArtistPlays;
+    [ObservableProperty] private IReadOnlyList<BubbleProjection>? _bubbleProjected;
     [ObservableProperty] private string _bubbleArtist = "";
     [ObservableProperty] private string _bubbleNote = "";
     private bool _bubblePinned;
@@ -533,10 +535,10 @@ public sealed partial class LogEditViewModel : ViewModelBase
 
     private async Task LoadBubble(Song song)
     {
-        BubbleTitle = song.Title; ShowBubble = true; BubblePlays = null; BubbleArtistPlays = null;
-        var (plays, artist) = await LoadMaps(song);
+        BubbleTitle = song.Title; ShowBubble = true; BubblePlays = null; BubbleArtistPlays = null; BubbleProjected = null;
+        var (plays, artist, projected) = await LoadMaps(song);
         if (BubbleTitle != song.Title) return;   // the pointer moved on
-        BubblePlays = plays; BubbleArtistPlays = artist;
+        BubblePlays = plays; BubbleArtistPlays = artist; BubbleProjected = projected;
     }
 
     /// <summary>Hovering (pinned false) or clicking (pinned true) a candidate shows its map over the log.</summary>
@@ -548,7 +550,7 @@ public sealed partial class LogEditViewModel : ViewModelBase
         BuildContext(c);
         ShowBubble = true;
         await LoadCandidateMap(c);
-        if (BubbleTitle == c.Title) { BubblePlays = c.MapPlays; BubbleArtistPlays = c.MapArtistPlays; }
+        if (BubbleTitle == c.Title) { BubblePlays = c.MapPlays; BubbleArtistPlays = c.MapArtistPlays; BubbleProjected = c.MapProjected; }
     }
 
     private static string Mm(int ms) => ms <= 0 ? "—" : $"{ms / 60000}:{ms / 1000 % 60:00}";
@@ -630,7 +632,7 @@ public sealed partial class LogEditViewModel : ViewModelBase
     public void CandidatesLeft() { if (!_bubblePinned) ShowBubble = false; }
 
     /// <summary>(this song's plays, the artist's other plays) as map points; empty lists on error.</summary>
-    private async Task<(IReadOnlyList<BubblePlay> Song, IReadOnlyList<BubblePlay> Artist)> LoadMaps(Song song)
+    private async Task<(IReadOnlyList<BubblePlay> Song, IReadOnlyList<BubblePlay> Artist, IReadOnlyList<BubbleProjection> Projected)> LoadMaps(Song song)
     {
         try
         {
@@ -640,10 +642,19 @@ public sealed partial class LogEditViewModel : ViewModelBase
                 var (p1, f1) = _main.State.Schedule.SongScheduleGrid(t, song.Id);
                 var (p2, f2) = song.ArtistId.Length > 0 ? _main.State.Schedule.ArtistScheduleGrid(t, song.ArtistId, song.Id) : (new(), new());
                 static BubblePlay Pt(ScheduleService.GridPlay p) => new(DateOnly.FromDateTime(p.ScheduledTime), p.ScheduledTime.Hour);
-                return ((IReadOnlyList<BubblePlay>)p1.Concat(f1).Select(Pt).ToList(), (IReadOnlyList<BubblePlay>)p2.Concat(f2).Select(Pt).ToList());
+                // the projected rotation for the coming two weeks, on the days that have no log yet
+                var today = DateOnly.FromDateTime(DateTime.Today);
+                var projected = new List<BubbleProjection>();
+                try   // a failed projection must not take the plays that are already known off the map
+                {
+                    projected = _main.State.PlayMap.Map(t, song.Id, today.AddDays(1), today.AddDays(14), today, byArtist: false)
+                        .Where(c => c.Kind == "projected").Select(c => new BubbleProjection(c.Date, c.Hour, c.Value)).ToList();
+                }
+                catch { }
+                return ((IReadOnlyList<BubblePlay>)p1.Concat(f1).Select(Pt).ToList(), (IReadOnlyList<BubblePlay>)p2.Concat(f2).Select(Pt).ToList(), (IReadOnlyList<BubbleProjection>)projected);
             });
         }
-        catch { return (Array.Empty<BubblePlay>(), Array.Empty<BubblePlay>()); }
+        catch { return (Array.Empty<BubblePlay>(), Array.Empty<BubblePlay>(), Array.Empty<BubbleProjection>()); }
     }
 
     /// <summary>Hovering a candidate: load its map once so the tooltip can show it.</summary>
@@ -651,8 +662,8 @@ public sealed partial class LogEditViewModel : ViewModelBase
     {
         if (c.MapRequested) return;
         c.MapRequested = true;
-        var (plays, artist) = await LoadMaps(c.Song);
-        c.MapPlays = plays; c.MapArtistPlays = artist;
+        var (plays, artist, projected) = await LoadMaps(c.Song);
+        c.MapPlays = plays; c.MapArtistPlays = artist; c.MapProjected = projected;
     }
 
     [RelayCommand] private void HideBubble() { ShowBubble = false; _bubblePinned = false; }

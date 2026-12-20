@@ -67,6 +67,7 @@
                 <Button Classes="xs" Content="▼" Command="{Binding $parent[ItemsControl].DataContext.MoveDownCommand}" CommandParameter="{Binding}" ToolTip.Tip="Move down" />
                 <Button Classes="xs danger" Content="✕" ToolTip.Tip="Delete rule" Command="{Binding $parent[ItemsControl].DataContext.RemoveCommand}" CommandParameter="{Binding}" />
               </StackPanel>
+              <TextBlock DockPanel.Dock="Bottom" Text="{Binding EstimateText}" IsVisible="{Binding HasEstimate}" Classes.danger="{Binding EstimateRed}" Classes.muted="{Binding !EstimateRed}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap" Margin="28,4,0,0" />
               <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Priority}" Classes="muted" Width="20" TextAlignment="Right" VerticalAlignment="Center" />
                 <CheckBox IsChecked="{Binding Enabled}" ToolTip.Tip="Enable/disable" MinHeight="20" Padding="0" />

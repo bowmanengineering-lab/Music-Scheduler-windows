@@ -73,12 +73,44 @@ public static class RuleDefs
     }
 }
 
+/// <summary>How often the titles or artists of the rotation come round, set against what a separation rule asks for. Red when the rule cannot be kept.</summary>
+public sealed record RuleEstimate(string Text, bool Red)
+{
+    public static string Span(double minutes)
+    {
+        if (double.IsInfinity(minutes)) return "never";
+        var m = (int)Math.Round(minutes);   // whole minutes first, so 179.6 reads 3h 0m and not 2h 60m
+        return m >= 120 ? $"{m / 60}h {m % 60}m" : $"{m} min";
+    }
+
+    /// <summary>The line under a title or artist separation rule. <paramref name="pool"/> is the number of songs (or artists) the plays are shared among.</summary>
+    public static RuleEstimate? For(RuleCard card, string scope, int pool, double playsPerHour)
+    {
+        if (card.Type is not ("title_sep" or "artist_sep")) return null;
+        bool title = card.Type == "title_sep";
+        var what = title ? "song" : "artist";
+        if (pool <= 0) return new($"{scope}: no active {what}s to rotate yet.", false);
+        if (playsPerHour <= 0) return new($"{scope}: no music positions use it yet, so nothing repeats.", false);
+        double interval = pool / playsPerHour * 60.0;
+        int asked = card.Value;
+        bool red = asked > 0 && asked > interval;
+        var text = $"{scope}: each {what} comes round about every {Span(interval)} ({pool} {what}s, {playsPerHour:0.#} plays an hour)."
+                   + (asked == 0 ? " The scheduler picks the separation itself." : red ? $" {asked} min cannot always be kept." : $" {asked} min can be kept.");
+        return new(text, red);
+    }
+}
+
 /// <summary>One rule in the editor.</summary>
 public sealed partial class RuleCard : ObservableObject
 {
     public Rule Rule { get; }
     private readonly Action _changed;
     [ObservableProperty] private int _priority;
+    [ObservableProperty] private string _estimateText = "";
+    [ObservableProperty] private bool _estimateRed;
+    public bool HasEstimate => EstimateText.Length > 0;
+    partial void OnEstimateTextChanged(string value) => OnPropertyChanged(nameof(HasEstimate));
+    public void SetEstimate(RuleEstimate? e) { EstimateText = e?.Text ?? ""; EstimateRed = e?.Red ?? false; }
 
     public RuleCard(Rule rule, Action changed) { Rule = rule; _changed = changed; }
 
@@ -179,12 +211,18 @@ public sealed partial class RuleListViewModel : ObservableObject
     partial void OnFormValueChanged(int value) => OnPropertyChanged(nameof(CanAdd));
     public void LabelEdited() => _labelTouched = true;
 
+    /// <summary>Supplies the estimate line of a separation rule (null: none). Set by the page that knows the category and the plays.</summary>
+    public Func<RuleCard, RuleEstimate?>? EstimateProvider { get; set; }
+    public void RefreshEstimates() { foreach (var c in Rules) c.SetEstimate(EstimateProvider?.Invoke(c)); }
+    private void CardChanged() { RefreshEstimates(); Changed?.Invoke(); }
+
     public void Load(IEnumerable<Rule> rules)
     {
         Rules.Clear();
-        foreach (var r in rules) Rules.Add(new RuleCard(r, () => Changed?.Invoke()));
+        foreach (var r in rules) Rules.Add(new RuleCard(r, CardChanged));
         Renumber();
         OnPropertyChanged(nameof(IsEmpty));
+        RefreshEstimates();
     }
 
     private void Renumber() { for (int i = 0; i < Rules.Count; i++) Rules[i].Priority = i + 1; }
@@ -232,8 +270,8 @@ public sealed partial class RuleListViewModel : ObservableObject
             case "same_hour_diff_day": r.Window = FormLookBack > 0 ? FormLookBack : 7; break;
             case "key_mix": r.Mode = "same"; break;
         }
-        Rules.Add(new RuleCard(r, () => Changed?.Invoke()));
-        Renumber(); ShowAddForm = false; OnPropertyChanged(nameof(IsEmpty)); Changed?.Invoke();
+        Rules.Add(new RuleCard(r, CardChanged));
+        Renumber(); ShowAddForm = false; OnPropertyChanged(nameof(IsEmpty)); RefreshEstimates(); Changed?.Invoke();
     }
 
     [RelayCommand] private void Remove(RuleCard c) { Rules.Remove(c); Renumber(); OnPropertyChanged(nameof(IsEmpty)); Changed?.Invoke(); }

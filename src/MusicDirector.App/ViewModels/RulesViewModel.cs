@@ -42,6 +42,16 @@ public sealed partial class RulesViewModel : ViewModelBase
         var clocks = _main.State.Clocks.ListClocks(t);
         var rules = RuleDefs.FromStored(sr.Rules);
         foreach (var d in RuleDefs.SepDefaults()) if (rules.All(r => r.Type != d.Type)) rules.Insert(0, d);
+        // how soon each active music category brings a title or an artist round, from the week's clocks and the library: the tightest one limits the separation
+        List<(Category Category, RotationEstimate Estimate)> estimates;
+        try { estimates = _main.State.PlayMap.EstimateAll(t); } catch { estimates = new(); }
+        Editor.EstimateProvider = card =>
+        {
+            if (card.Type is not ("title_sep" or "artist_sep") || estimates.Count == 0) return null;
+            bool title = card.Type == "title_sep";
+            var tight = estimates.OrderBy(e => title ? e.Estimate.SongRepeatMinutes : e.Estimate.ArtistRepeatMinutes).First();
+            return RuleEstimate.For(card, $"Tightest category ({tight.Category.ShortCode}, over a normal week)", title ? tight.Estimate.Songs : tight.Estimate.Artists, tight.Estimate.PlaysPerDay / 24.0);
+        };
         OnUi(() =>
         {
             Editor.Load(rules); Dirty = false;

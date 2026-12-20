@@ -98,6 +98,7 @@ public sealed class AppState : IDisposable
     public LibraryService Library { get; private set; } = null!;
     public ClockService Clocks { get; private set; } = null!;
     public ScheduleService Schedule { get; private set; } = null!;
+    public PlayMapService PlayMap { get; private set; } = null!;
     public StationService Stations { get; private set; } = null!;
     public ImportService Import { get; private set; } = null!;
     public EnrichService Enrich { get; private set; } = null!;
@@ -181,6 +182,7 @@ public sealed class AppState : IDisposable
         Library = new LibraryService(db);
         Clocks = new ClockService(db);
         Schedule = new ScheduleService(db, settings);
+        PlayMap = new PlayMapService(db, Schedule);
         Stations = new StationService(db);
         Import = new ImportService(db);
         Enrich = new EnrichService(db, settings);

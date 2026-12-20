@@ -236,6 +236,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
     {
         _main = main;
         RuleEditor = new RuleListViewModel(showColor: false, offerAutomationCategory: false);
+        RuleEditor.EstimateProvider = RuleEstimateFor;
         RuleEditor.Changed += () => { if (RuleCategory is not null) { _pendingRules[RuleCategory.Category.Id] = RuleEditor.ToRules(); RulesDirty = true; RuleCategory.HasRules = RuleEditor.Rules.Count > 0; } };
     }
 
@@ -352,6 +353,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
         foreach (var cat in _categories.Where(x => x.IsMusic && !x.IsUncategorized)) AllowedMusic.Add(Hook(new CatCheck(cat, allowed is null || allowed.Contains(cat.Id))));
         foreach (var cat in _categories.Where(x => !x.IsMusic)) AllowedNonMusic.Add(Hook(new CatCheck(cat, allowed is null || allowed.Contains(cat.Id))));
         // rules
+        _poolCache.Clear();
         _pendingRules.Clear();
         if (c.CategoryRules is JsonObject cr)
             foreach (var (k, v) in cr) if (v is JsonArray arr && arr.Count > 0) _pendingRules[k] = Rule.ListFromJson(arr);
@@ -373,6 +375,17 @@ public sealed partial class ClocksViewModel : ViewModelBase
         foreach (var id in used) { var cat = CategoryById(id); if (cat is not null) RuleCategories.Add(new RuleCategoryChoice(cat, _pendingRules.ContainsKey(id) && _pendingRules[id].Count > 0)); }
         var pick = RuleCategories.FirstOrDefault(r => r.Category.Id == keep) ?? (selectFirst ? RuleCategories.FirstOrDefault() : null);
         var was = _applying; _applying = true; RuleCategory = pick; _applying = was;
+    }
+
+    private readonly Dictionary<string, (int Songs, int Artists)> _poolCache = new();
+
+    /// <summary>How often this clock's rotation brings a title or an artist round, against what the rule asks for.</summary>
+    private RuleEstimate? RuleEstimateFor(RuleCard card)
+    {
+        if (RuleCategory?.Category is not { } cat || card.Type is not ("title_sep" or "artist_sep")) return null;
+        if (!_poolCache.TryGetValue(cat.Id, out var pool)) { try { _poolCache[cat.Id] = pool = _main.State.PlayMap.Pool(_main.Tenant, cat.Id); } catch { return null; } }
+        var perHour = Positions.Count(p => p.Type == "music" && p.CategoryId == cat.Id);   // if this clock ran every hour
+        return RuleEstimate.For(card, $"With this clock every hour ({cat.ShortCode})", card.Type == "title_sep" ? pool.Songs : pool.Artists, perHour);
     }
 
     private void LoadRuleEditor()
@@ -401,6 +414,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
         PositionsDirty = true;
         RefreshRuleCategories(selectFirst: false);
         Recompute();
+        RuleEditor.RefreshEstimates();   // the plays an hour of the category changed
     }
 
     // ── Duration model and dial ───────────────────────────────────────────────

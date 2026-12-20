@@ -289,7 +289,7 @@
                 <TextBlock Text="{Binding BubbleArtist}" Classes="muted" FontSize="13" />
               </StackPanel>
             </DockPanel>
-            <ctl:BubbleMapControl Plays="{Binding BubblePlays}" ArtistPlays="{Binding BubbleArtistPlays}" Scale="1.9" />
+            <ctl:BubbleMapControl Plays="{Binding BubblePlays}" ArtistPlays="{Binding BubbleArtistPlays}" ProjectedPlays="{Binding BubbleProjected}" Scale="1.9" />
             <!-- In the log: two songs before, the candidate, two songs after, with the numbers at every join -->
             <StackPanel Spacing="4" IsVisible="{Binding HasBubbleContext}">
               <TextBlock Classes="label" Text="IN THE LOG — AROUND THIS SLOT" />
