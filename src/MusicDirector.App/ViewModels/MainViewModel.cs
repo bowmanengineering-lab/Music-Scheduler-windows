@@ -92,9 +92,8 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsSchedule => Page == "schedule";
     public bool IsLog => Page == "log";
     // the menus in the top bar: a group is lit while any of its pages is showing
-    public bool IsScheduleGroup => IsSchedule || IsLog || IsGrid;
+    public bool IsScheduleGroup => IsSchedule || IsLog || IsGrid || IsClocks || IsRules;
     public bool IsLibraryGroup => IsLibrary || IsArtists || IsCategories || IsEvents || IsImport;
-    public bool IsSetupGroup => IsClocks || IsRules;
     public bool IsToolsGroup => IsAi || IsUtils;
     public bool IsGrid => Page == "grid";
     public bool IsLibrary => Page == "library";
@@ -112,7 +111,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnPageChanged(string value)
     {
-        foreach (var p in new[] { nameof(IsScheduleGroup), nameof(IsLibraryGroup), nameof(IsSetupGroup), nameof(IsToolsGroup), nameof(IsSchedule), nameof(IsLog), nameof(IsGrid), nameof(IsLibrary), nameof(IsClocks), nameof(IsEvents), nameof(IsRules), nameof(IsCategories), nameof(IsArtists), nameof(IsImport), nameof(IsAi), nameof(IsIntros), nameof(IsUtils), nameof(IsSettings), nameof(IsAdmin) })
+        foreach (var p in new[] { nameof(IsScheduleGroup), nameof(IsLibraryGroup), nameof(IsToolsGroup), nameof(IsSchedule), nameof(IsLog), nameof(IsGrid), nameof(IsLibrary), nameof(IsClocks), nameof(IsEvents), nameof(IsRules), nameof(IsCategories), nameof(IsArtists), nameof(IsImport), nameof(IsAi), nameof(IsIntros), nameof(IsUtils), nameof(IsSettings), nameof(IsAdmin) })
             OnPropertyChanged(p);
     }
 

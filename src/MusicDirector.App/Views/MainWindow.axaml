@@ -40,6 +40,10 @@
               <MenuItem Header="Schedule" Tag="schedule" Click="OnNavMenuClick" />
               <MenuItem Header="Edit Log" Tag="log" Click="OnNavMenuClick" />
               <MenuItem Header="Log Grid" Tag="grid" Click="OnNavMenuClick" />
+              <MenuItem Header="Clocks" Tag="clocks" Click="OnNavMenuClick" />
+              <MenuItem Header="Rules" Tag="rules" Click="OnNavMenuClick" />
+              <Separator />
+              <MenuItem Header="Unschedule…" Tag="unschedule" Click="OnNavMenuClick" />
               </MenuFlyout>
             </Button.Flyout>
           </Button>
@@ -51,14 +55,6 @@
               <MenuItem Header="Categories" Tag="categories" Click="OnNavMenuClick" />
               <MenuItem Header="Events" Tag="events" Click="OnNavMenuClick" />
               <MenuItem Header="Import" Tag="import" Click="OnNavMenuClick" />
-              </MenuFlyout>
-            </Button.Flyout>
-          </Button>
-          <Button Classes="nav" Classes.active="{Binding IsSetupGroup}" Content="Setup ▾">
-            <Button.Flyout>
-              <MenuFlyout Placement="BottomEdgeAlignedLeft">
-              <MenuItem Header="Clocks" Tag="clocks" Click="OnNavMenuClick" />
-              <MenuItem Header="Rules" Tag="rules" Click="OnNavMenuClick" />
               </MenuFlyout>
             </Button.Flyout>
           </Button>

@@ -377,6 +377,25 @@ public sealed class ScheduleService
 
     public sealed record ClearedSong(string Title, string Artist, string Time, string Date);
 
+    /// <summary>The station's logs dated on or after <paramref name="from"/>, oldest first.</summary>
+    public List<ScheduleLog> LogsFrom(Tenant t, DateOnly from) => ListLogs(t).Where(l => l.ScheduleDate >= from).OrderBy(l => l.ScheduleDate).ToList();
+
+    /// <summary>Unschedule a day and every day after it: a schedule is a run of days, so a day in the middle is never taken out alone (the next day's rotation was built on it).
+    /// The newest day goes first, so a failure part-way still leaves an unbroken run. With <paramref name="categoryIds"/> only those categories are cleared and the logs stay;
+    /// otherwise each log is removed completely. Returns the dates that were done.</summary>
+    public List<DateOnly> UnscheduleFrom(Tenant t, DateOnly from, IEnumerable<string>? categoryIds = null, bool wholeDay = true, bool delete = false)
+    {
+        var done = new List<DateOnly>();
+        var cats = categoryIds?.ToList();
+        foreach (var l in LogsFrom(t, from).OrderByDescending(x => x.ScheduleDate))
+        {
+            if (delete) DeleteLog(t, l.Id);
+            else UnscheduleRange(t, l.ScheduleDate.ToDateTime(new TimeOnly(0, 0, 0)), l.ScheduleDate.ToDateTime(new TimeOnly(23, 59, 59)), cats, wholeDay);
+            done.Add(l.ScheduleDate);
+        }
+        return done;
+    }
+
     /// <summary>Clear music across a datetime range for the station; logs left with no songs are deleted.
     /// With wholeDay (and a range that covers each day completely) the logs are removed outright, spots and notes included,
     /// and the history of every song in them is recomputed: as if the day had never been generated.</summary>

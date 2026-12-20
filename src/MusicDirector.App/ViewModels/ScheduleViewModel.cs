@@ -232,34 +232,38 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         return ids.Count == 0 ? Task.CompletedTask : PrintSend.ShowAsync(_main.State, _main.Tenant, ids, null);
     }
 
-    /// <summary>Right-click → Unschedule: clear every song from this one log (the log itself is removed if nothing is left).</summary>
+    /// <summary>Right-click → Unschedule: this day and every day after it (never one day in the middle).</summary>
     [RelayCommand]
-    private async Task UnscheduleLog(LogRow r)
+    private Task UnscheduleLog(LogRow r) => UnscheduleForward(r.Log.ScheduleDate, delete: false);
+
+    /// <summary>Right-click → Delete: the same rule as Unschedule, so a day in the middle cannot be cut out.</summary>
+    [RelayCommand]
+    private Task DeleteLog(LogRow r) => UnscheduleForward(r.Log.ScheduleDate, delete: true);
+
+    /// <summary>The Schedule menu's "Unschedule…": pick the first day, see what goes with it, confirm.</summary>
+    [RelayCommand]
+    public async Task UnscheduleFromDay()
     {
-        if (!await Dialogs.ConfirmAsync($"Unschedule the log for {r.Date}? It is removed completely, as if it had never been scheduled, and the songs' play history is recomputed.", "Unschedule log", "Unschedule")) return;
         var t = _main.State.Tenant; if (t is null) return;
-        try
-        {
-            await Task.Run(() => _main.State.Schedule.UnscheduleRange(t, r.Log.ScheduleDate.ToDateTime(new TimeOnly(0, 0, 0)), r.Log.ScheduleDate.ToDateTime(new TimeOnly(23, 59, 59)), null, wholeDay: true));
-            var fresh = await Task.Run(() => _main.State.Schedule.ListLogs(t));
-            FillLogs(fresh); PruneResults(fresh);
-            UnscheduleOk = true; UnscheduleMessage = $"Unscheduled {r.Date}";
-        }
-        catch (Exception e) { UnscheduleOk = false; UnscheduleMessage = e.Message; }
+        var days = (await Task.Run(() => _main.State.Schedule.LogsFrom(t, DateOnly.MinValue))).Select(l => l.ScheduleDate).ToList();
+        if (days.Count == 0) { UnscheduleOk = false; UnscheduleMessage = "Nothing is scheduled."; return; }
+        if (await UnscheduleDialog.PickAsync(days) is { } from) await UnscheduleForward(from, delete: false, alreadyConfirmed: true);
     }
 
-    /// <summary>Right-click → Delete: remove the log and its entries; the songs' play history is recomputed.</summary>
-    [RelayCommand]
-    private async Task DeleteLog(LogRow r)
+    private async Task UnscheduleForward(DateOnly from, bool delete, bool alreadyConfirmed = false)
     {
-        if (!await Dialogs.ConfirmAsync($"Delete the log for {r.Date}? Its entries are removed and the songs' play history is recomputed.", "Delete log", "Delete")) return;
         var t = _main.State.Tenant; if (t is null) return;
         try
         {
-            await Task.Run(() => _main.State.Schedule.DeleteLog(t, r.Log.Id));
+            var run = (await Task.Run(() => _main.State.Schedule.LogsFrom(t, from))).Select(l => l.ScheduleDate).ToList();
+            if (run.Count == 0) return;
+            var verb = delete ? "delete" : "unschedule";
+            if (!alreadyConfirmed && !await Dialogs.ConfirmAsync(UnscheduleDialog.Describe(run, verb) + " The songs' play history is recomputed. Do you want to go ahead?",
+                    delete ? "Delete" : "Unschedule", run.Count == 1 ? $"{(delete ? "Delete" : "Unschedule")} 1 day" : $"{(delete ? "Delete" : "Unschedule")} {run.Count} days")) return;
+            await Task.Run(() => _main.State.Schedule.UnscheduleFrom(t, from, null, true, delete));
             var fresh = await Task.Run(() => _main.State.Schedule.ListLogs(t));
             FillLogs(fresh); PruneResults(fresh);
-            UnscheduleOk = true; UnscheduleMessage = $"Deleted {r.Date}";
+            UnscheduleOk = true; UnscheduleMessage = run.Count == 1 ? $"{(delete ? "Deleted" : "Unscheduled")} {run[0]:yyyy-MM-dd}" : $"{(delete ? "Deleted" : "Unscheduled")} {run.Count} days from {run[0]:yyyy-MM-dd}";
         }
         catch (Exception e) { UnscheduleOk = false; UnscheduleMessage = e.Message; }
     }
@@ -352,21 +356,24 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         if (!CanUnschedule) return;
         var t = _main.State.Tenant;
         if (t is null) return;
-        var logs = Logs.Where(l => l.IsSelected).Select(l => l.Log).ToList();
+        var picked = Logs.Where(l => l.IsSelected).Select(l => l.Log).ToList();
         var cats = Categories.Where(c => c.IsSelected).Select(c => c.Category.Id).ToList();
         bool wholeDay = Categories.All(c => c.IsSelected);   // every category ticked = the whole day: the log goes away completely
+        // a day is never taken out alone: the earliest ticked day and every day after it
+        var from = picked.Min(l => l.ScheduleDate);
+        var run = (await Task.Run(() => _main.State.Schedule.LogsFrom(t, from))).Select(l => l.ScheduleDate).ToList();
+        var extra = run.Count - picked.Count;
+        var msg = UnscheduleDialog.Describe(run) + (wholeDay ? "" : " Only the ticked categories are cleared.") + " The songs' play history is recomputed. Do you want to go ahead?";
+        if (!await Dialogs.ConfirmAsync(msg, "Unschedule", run.Count == 1 ? "Unschedule 1 day" : $"Unschedule {run.Count} days")) return;
         Unscheduling = true; UnscheduleMessage = null;
         var failures = new List<string>();
         await Task.Run(() =>
         {
-            foreach (var l in logs)
-            {
-                try { _main.State.Schedule.UnscheduleRange(t, l.ScheduleDate.ToDateTime(new TimeOnly(0, 0, 0)), l.ScheduleDate.ToDateTime(new TimeOnly(23, 59, 59)), cats, wholeDay: wholeDay); }
-                catch (Exception e) { failures.Add($"{l.ScheduleDate:yyyy-MM-dd}: {e.Message}"); }
-            }
+            try { _main.State.Schedule.UnscheduleFrom(t, from, cats, wholeDay); }
+            catch (Exception e) { failures.Add(e.Message); }
         });
         Unscheduling = false;
-        if (failures.Count > 0) { UnscheduleOk = false; UnscheduleMessage = $"{failures.Count} of {logs.Count} failed — {string.Join("; ", failures)}"; }
+        if (failures.Count > 0) { UnscheduleOk = false; UnscheduleMessage = "Stopped: " + string.Join("; ", failures); }
         else { UnscheduleOk = true; UnscheduleMessage = "Done"; _ = Task.Delay(3000).ContinueWith(_ => OnUi(() => { if (UnscheduleMessage == "Done") UnscheduleMessage = null; })); }
         foreach (var l in Logs) l.IsSelected = false;
         try { var fresh = await Task.Run(() => _main.State.Schedule.ListLogs(t)); FillLogs(fresh); PruneResults(fresh); } catch (Exception e) { UnscheduleOk = false; UnscheduleMessage = "Unscheduled, but the log list could not be refreshed: " + e.Message; }

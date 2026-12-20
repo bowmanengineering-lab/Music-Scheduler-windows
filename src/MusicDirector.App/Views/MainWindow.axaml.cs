@@ -9,7 +9,16 @@ public partial class MainWindow : Window
     /// <summary>An item in one of the top bar menus: go to the page named in its Tag.</summary>
     private void OnNavMenuClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (sender is MenuItem { Tag: string page } && DataContext is MainViewModel vm) vm.NavigateToCommand.Execute(page);
+        if (sender is not MenuItem { Tag: string page } || DataContext is not MainViewModel vm) return;
+        if (page == "unschedule") _ = UnscheduleFromMenu(vm);
+        else vm.NavigateToCommand.Execute(page);
+    }
+
+    /// <summary>"Unschedule…" at the bottom of the Schedule menu: show the Schedule page, then ask which day to start from.</summary>
+    private static async Task UnscheduleFromMenu(MainViewModel vm)
+    {
+        await vm.Navigate("schedule");
+        if (vm.Current is ScheduleViewModel s) await s.UnscheduleFromDay();
     }
 
     public MainWindow()

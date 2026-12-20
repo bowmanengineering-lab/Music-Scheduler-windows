@@ -122,6 +122,27 @@ public class AutoSchedulerTests
     }
 
     [Fact]
+    public void UnschedulingADayTakesEveryLaterDayWithIt_NeverOneInTheMiddle()
+    {
+        using var env = new TestEnv();
+        var mus = env.Cat("MUS", 0, 60);
+        for (int i = 0; i < 40; i++) env.Song(mus, env.Artist("a" + i), "s" + i);
+        var clk = env.Clock(new[] { ("music", (Category?)mus, 0), ("music", (Category?)mus, 0) });
+        var svc = new ScheduleService(env.Db, new SettingsService(env.Db));
+        var d0 = TestEnv.Day;
+        foreach (var n in new[] { 0, 1, 2, 3 }) env.Gen(clk, d0.AddDays(n));
+        Assert.Equal(4, svc.ListLogs(env.T).Count);
+        Assert.Equal(new[] { d0.AddDays(1), d0.AddDays(2), d0.AddDays(3) }, svc.LogsFrom(env.T, d0.AddDays(1)).Select(l => l.ScheduleDate).ToArray());
+
+        var done = svc.UnscheduleFrom(env.T, d0.AddDays(2));   // the middle of the run: day 2 and 3 both go
+        Assert.Equal(new[] { d0.AddDays(3), d0.AddDays(2) }, done);   // newest first, so an interruption leaves an unbroken run
+        Assert.Equal(new[] { d0, d0.AddDays(1) }, svc.ListLogs(env.T).Select(l => l.ScheduleDate).OrderBy(x => x).ToArray());
+
+        Assert.Single(svc.UnscheduleFrom(env.T, d0.AddDays(1)));   // the last day alone
+        Assert.Single(svc.ListLogs(env.T));
+    }
+
+    [Fact]
     public void TheWeekdayMaskPicksTheDaysItRunsOn()
     {
         int weekdays = (1 << (int)DayOfWeek.Monday) | (1 << (int)DayOfWeek.Friday);
