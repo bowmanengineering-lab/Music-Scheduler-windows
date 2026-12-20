@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using MusicDirector.App.ViewModels;
 
@@ -8,9 +9,51 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Opened += (_, _) => { try { RestoreBounds(); } catch { /* a window that cannot be placed stays where the system put it */ } };
         Closing += (_, e) =>
         {
-            if (DataContext is MainViewModel vm && !vm.CanClose()) e.Cancel = true;
+            if (DataContext is MainViewModel vm && !vm.CanClose()) { e.Cancel = true; return; }
+            try { SaveBounds(); } catch { }
         };
+    }
+
+    private AppState? State => (DataContext as MainViewModel)?.State;
+
+    /// <summary>Open where it was left (when that is still on a screen), otherwise centred on the screen and never larger than it.</summary>
+    private void RestoreBounds()
+    {
+        var st = State; if (st is null) return;
+        var p = st.Preferences;
+        var screen = Screens.ScreenFromVisual(this) ?? Screens.Primary; if (screen is null) return;
+        var scale = screen.Scaling <= 0 ? 1.0 : screen.Scaling;
+
+        if (p.WindowW is int sw && p.WindowH is int sh && p.WindowX is int sx && p.WindowY is int sy && sw >= MinWidth && sh >= MinHeight)
+        {
+            var saved = new PixelRect(sx, sy, (int)(sw * scale), (int)(sh * scale));
+            // only if enough of it is on a screen to be grabbed
+            if (Screens.All.Any(s => { var i = s.WorkingArea.Intersect(saved); return i.Width >= 200 && i.Height >= 100; }))
+            {
+                Width = sw; Height = sh; Position = new PixelPoint(sx, sy);
+                if (p.WindowMaximized) WindowState = WindowState.Maximized;
+                return;
+            }
+        }
+        var wa = screen.WorkingArea;
+        Width = Math.Max(MinWidth, Math.Min(Width, wa.Width / scale * 0.94));
+        Height = Math.Max(MinHeight, Math.Min(Height, wa.Height / scale * 0.94));
+        Position = new PixelPoint(wa.X + (int)((wa.Width - Width * scale) / 2), wa.Y + (int)((wa.Height - Height * scale) / 2));
+        if (p.WindowMaximized) WindowState = WindowState.Maximized;
+    }
+
+    private void SaveBounds()
+    {
+        var st = State; if (st is null) return;
+        var p = st.Preferences;
+        p.WindowMaximized = WindowState == WindowState.Maximized;
+        if (WindowState == WindowState.Normal)
+        {
+            p.WindowX = Position.X; p.WindowY = Position.Y; p.WindowW = (int)Width; p.WindowH = (int)Height;
+        }
+        st.SavePrefs();
     }
 }

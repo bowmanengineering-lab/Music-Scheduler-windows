@@ -103,7 +103,7 @@ public sealed partial class DetectIntrosViewModel : ViewModelBase
             foreach (var a in artists) Artists.Add(new NamedChoice(a.Id, a.Name));
             Artist ??= Artists[0];
             // reconnect to a job still running from an earlier visit
-            if (_job is null && _main.State.ActiveIntroJob is { } running && running.Results.Count + (running.IsRunning ? 1 : 0) > 0) Attach(running);
+            if (_job is null && _main.State.ActiveIntroJob is { } running && running.NeedsReview && running.Results.Count + (running.IsRunning ? 1 : 0) > 0) Attach(running);
         });
     });
 
@@ -157,6 +157,7 @@ public sealed partial class DetectIntrosViewModel : ViewModelBase
             if (work.Count == 0) throw new DomainException("No songs found matching the given filters.");
             if (IntroJob.Busy) throw new DomainException("The intro detector is busy. Try again in a few minutes.");
             var job = new IntroJob(_main.State.Intros, work, Model.Split(' ')[0], WriteCart, _main.State.Settings.MusicFolder);
+            job.NeedsReview = true;   // this page holds the results until they are applied
             _main.State.ActiveIntroJob = job;
             Results.Clear(); ApplyError = null;
             Attach(job);
@@ -168,7 +169,7 @@ public sealed partial class DetectIntrosViewModel : ViewModelBase
     [RelayCommand] private void Cancel() { _job?.Cancel(); Status = "cancelled"; Phase = "cancelled"; }
     [RelayCommand] private void SelectAll() { foreach (var r in Results.Where(r => r.IsOk)) r.Accepted = true; }
     [RelayCommand] private void DeselectAll() { foreach (var r in Results) r.Accepted = false; }
-    [RelayCommand] private void Reset() { _job = null; if (_main.State.ActiveIntroJob?.IsRunning != true) _main.State.ActiveIntroJob = null; Results.Clear(); Phase = "idle"; Status = "running"; Completed = 0; Total = 0; ApplyError = null; }
+    [RelayCommand] private void Reset() { if (_job is not null) _job.NeedsReview = false; _job = null; if (_main.State.ActiveIntroJob?.IsRunning != true) _main.State.ActiveIntroJob = null; Results.Clear(); Phase = "idle"; Status = "running"; Completed = 0; Total = 0; ApplyError = null; }
 
     [RelayCommand]
     private async Task Apply()
@@ -182,6 +183,7 @@ public sealed partial class DetectIntrosViewModel : ViewModelBase
             Applied = res.Applied; CartWrites = res.CartWrites; ApplyErrors = res.Errors.Count;
             if (res.Errors.Count > 0) ApplyError = string.Join("\n", res.Errors.Take(10));
             Phase = "done";
+            if (_job is not null) _job.NeedsReview = false;
             if (_main.State.ActiveIntroJob == _job) _main.State.ActiveIntroJob = null;
         }
         catch (Exception e) { ApplyError = e.Message; }

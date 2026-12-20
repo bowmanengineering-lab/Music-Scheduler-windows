@@ -162,9 +162,11 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         if (UpdateBusy || AvailableUpdate is not { } u) return;
         var st = _main.State;
-        if (st.ActiveBpmJob?.IsRunning == true || st.ActiveIntroJob is { } j && (j.IsRunning || j.Results.Count > 0))
+        // only work that would really be lost: a job still running, or Detect Intros results waiting to be applied (jobs from AI Tools and Import save as they go)
+        if (st.ActiveBpmJob?.IsRunning == true || st.ActiveIntroJob is { HoldsWork: true })
         {
-            UpdateStatus = "A BPM or intro detection job is running or has results not yet applied. Finish it first; the installer would close Music Director and lose that work.";
+            UpdateStatus = st.ActiveIntroJob is { IsRunning: false } ? "Detect Intros has results that have not been applied yet. Apply them (or Reset the page) first; the installer would close Music Director and lose them."
+                : "A BPM or intro detection job is still running. Let it finish first; the installer would close Music Director and lose that work.";
             return;
         }
         if (!await Dialogs.ConfirmAsync($"Download Music Director {u.VersionText} ({u.SizeText}) and start its installer?\n\nThe installer closes Music Director when you click Install; your library and settings are kept.", "Update", "Download and install")) return;

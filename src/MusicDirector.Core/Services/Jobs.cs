@@ -194,6 +194,10 @@ public sealed class IntroJob
     public string CurrentTitle { get; private set; } = "";
     public double Fraction { get; private set; }
     public List<ItemResult> Results { get; } = new();
+    /// <summary>True only for a job whose results wait for the user to review and apply them (the Detect Intros page). Jobs started from AI Tools or Import save as they go, so a finished one never holds anything back.</summary>
+    public bool NeedsReview { get; set; }
+    /// <summary>Something would be lost if the program closed now: the job is running, or its results still wait for review.</summary>
+    public bool HoldsWork => IsRunning || (NeedsReview && Results.Any(r => r.Status == "ok"));
     public string ModelSize { get; }
     public bool WriteCart { get; }
     public event Action? Changed;

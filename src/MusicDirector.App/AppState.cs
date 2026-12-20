@@ -43,6 +43,12 @@ public sealed class AppState : IDisposable
         public DateTime? LastCloudBackupUtc { get; set; }
         /// <summary>Watched folders are looked at while the program is open unless this is on.</summary>
         public bool FolderWatchPaused { get; set; }
+        /// <summary>Where the main window was left (device pixels for the position, device-independent for the size).</summary>
+        public int? WindowX { get; set; }
+        public int? WindowY { get; set; }
+        public int? WindowW { get; set; }
+        public int? WindowH { get; set; }
+        public bool WindowMaximized { get; set; }
     }
 
     /// <summary>Smoke/probe runs never phone home.</summary>
