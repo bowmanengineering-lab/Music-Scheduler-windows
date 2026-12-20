@@ -10,6 +10,10 @@ public sealed partial class LogRow : ObservableObject
 {
     public ScheduleLog Log { get; }
     [ObservableProperty] private bool _isSelected;
+    [ObservableProperty] private int _unscheduled;   // empty music positions in this log
+    partial void OnUnscheduledChanged(int value) { OnPropertyChanged(nameof(UnscheduledText)); OnPropertyChanged(nameof(HasUnscheduled)); }
+    public bool HasUnscheduled => Unscheduled > 0;
+    public string UnscheduledText => Unscheduled > 0 ? $"{Unscheduled} unscheduled" : "";
     public LogRow(ScheduleLog l) => Log = l;
     public string Date => Log.ScheduleDate.ToString("yyyy-MM-dd");
     public string Station => Log.StationName.Length > 0 ? Log.StationName : "—";
@@ -28,7 +32,11 @@ public sealed partial class DayResultRow : ObservableObject
 {
     public ScheduleService.DayResult Result { get; }
     [ObservableProperty] private bool _expanded;
-    public DayResultRow(ScheduleService.DayResult r) => Result = r;
+    [ObservableProperty] private int _unscheduled;   // empty music positions in this log
+    partial void OnUnscheduledChanged(int value) { OnPropertyChanged(nameof(UnscheduledText)); OnPropertyChanged(nameof(HasUnscheduled)); }
+    public bool HasUnscheduled => Unscheduled > 0;
+    public string UnscheduledText => Unscheduled > 0 ? $"{Unscheduled} unscheduled" : "";
+    public DayResultRow(ScheduleService.DayResult r) { Result = r; _unscheduled = r.Unscheduled; }
     public string Date => Result.Date.ToString("yyyy-MM-dd");
     public bool HasSongs => Result.Songs.Count > 0;
     public string SongCount => $"{Result.Songs.Count} songs";
@@ -136,6 +144,20 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         }
         OnPropertyChanged(nameof(HasLogs));
         SelectionChanged();
+        _ = LoadUnscheduledCountsAsync();
+    }
+
+    /// <summary>Fill in how many positions are empty in each log (a log edited since it was made shows its current number).</summary>
+    private async Task LoadUnscheduledCountsAsync()
+    {
+        var t = _main.State.Tenant; if (t is null) return;
+        try
+        {
+            var counts = await Task.Run(() => _main.State.Schedule.UnscheduledCounts(t));
+            foreach (var r in Logs) r.Unscheduled = counts.GetValueOrDefault(r.Log.Id);
+            foreach (var d in Results) if (d.Result.LogId is { } id) d.Unscheduled = counts.GetValueOrDefault(id);
+        }
+        catch { }
     }
 
     private void SelectionChanged()

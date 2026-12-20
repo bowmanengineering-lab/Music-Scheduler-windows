@@ -28,6 +28,19 @@ public sealed class ScheduleService
         return Db.Query<ScheduleLog>(c, "SELECT * FROM schedule_logs WHERE station_id = @s ORDER BY schedule_date DESC", new { s = t.StationId });
     }
 
+    /// <summary>How many music positions are still empty in each of the station's logs (log id to count; logs with none are left out).</summary>
+    public Dictionary<string, int> UnscheduledCounts(Tenant t)
+    {
+        using var c = _db.Open();
+        var rows = Db.Rows(c, @"SELECT e.log_id, COUNT(*) FROM schedule_entries e
+            JOIN schedule_logs l ON l.id = e.log_id LEFT JOIN categories k ON k.id = e.category_id
+            WHERE l.station_id = @s AND e.song_id IS NULL
+              AND (e.clock_position_type = 'music' OR (coalesce(e.clock_position_type, '') = '' AND k.category_type != 'non_music'))
+              AND (k.id IS NULL OR k.category_type != 'non_music')
+            GROUP BY e.log_id", new { s = t.StationId });
+        return rows.ToDictionary(r => r[0]!.ToString()!, r => Convert.ToInt32(r[1]));
+    }
+
     private static ScheduleLog ScopedLog(SqliteConnection c, Tenant t, string logId)
         => Db.QueryOne<ScheduleLog>(c, "SELECT * FROM schedule_logs WHERE id = @id AND station_id = @s", new { id = logId, s = t.StationId }) ?? throw new NotFoundException("Log not found");
 
@@ -192,6 +205,8 @@ public sealed class ScheduleService
         public string? Error { get; init; }
         public List<(string Time, string Title, string Artist, string Category)> Songs { get; init; } = new();
         public List<ExportOutcome> Exports { get; init; } = new();
+        /// <summary>Music positions of the log that no song could be found for.</summary>
+        public int Unscheduled { get; init; }
     }
 
     public sealed record ExportOutcome(string Format, bool Ok, string FileName, string? Error);
@@ -250,7 +265,8 @@ public sealed class ScheduleService
                 var e = ev.Entry;
                 songs.Add((e.ScheduledTime?.ToString("HH:mm") ?? "", e.Song?.Title ?? "", e.Song?.Artist?.Name ?? "", e.Category?.ShortCode ?? ""));
             }
-            return new DayResult { Date = d, Status = "created", LogId = log.Id, Message = info.Message, Songs = songs, Exports = exports };
+            int empty = view.Entries.Count(x => x.Entry.SongId is null && x.IsMusic);
+            return new DayResult { Date = d, Status = "created", LogId = log.Id, Message = info.Message, Songs = songs, Exports = exports, Unscheduled = empty };
         }
         catch (DomainException e) { return new DayResult { Date = d, Status = "error", Error = e.Message }; }
         catch (Exception e) { return new DayResult { Date = d, Status = "error", Error = "Schedule generation failed: " + e.Message }; }

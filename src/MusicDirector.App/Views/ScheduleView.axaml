@@ -80,6 +80,7 @@
                           <StackPanel>
                             <DockPanel>
                               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="{Binding UnscheduledText}" Classes="danger" FontWeight="SemiBold" VerticalAlignment="Center" IsVisible="{Binding HasUnscheduled}" ToolTip.Tip="Music positions no song could be found for. Open the log to see why and fill them." />
                                 <TextBlock Text="{Binding SongCount}" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding HasSongs}" />
                                 <Button Classes="xs" Content="{Binding ToggleLabel}" IsVisible="{Binding HasSongs}" Command="{Binding $parent[UserControl].DataContext.ToggleExpandCommand}" CommandParameter="{Binding}" />
                                 <Button Classes="xs" Content="Edit" Command="{Binding $parent[UserControl].DataContext.OpenLogCommand}" CommandParameter="{Binding Result.LogId}" />
@@ -177,6 +178,7 @@
                       <TextBlock Text="{Binding Date}" FontWeight="SemiBold" FontSize="12" />
                       <TextBlock Text="{Binding Log.StationName}" Classes="muted" />
                       <TextBlock Text="{Binding Status}" FontSize="10" FontWeight="Bold" Foreground="{Binding StatusColor, Converter={StaticResource HexBrush}}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding UnscheduledText}" Classes="danger" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" IsVisible="{Binding HasUnscheduled}" />
                     </StackPanel>
                   </CheckBox>
                   </Border>

@@ -29,4 +29,18 @@ public class ClockCopyTests
         Assert.Equal(3, svc.GetClock(env.T, copy.Id)!.Positions.Count);
         Assert.Throws<DomainException>(() => svc.CopyClock(env.T, copy.Id, "  "));
     }
+
+    [Fact]
+    public void TheLogListCountsEmptyMusicPositions_ButNotEmptyLinerPositions()
+    {
+        using var env = new TestEnv();
+        var mus = env.Cat("MUS", 0, 240); var lin = env.Cat("LIN", 0, 60, type: "non_music");
+        env.Song(mus, env.Artist("a"), "only song");   // one song and a four hour rest: most hours cannot be filled
+        var clk = env.Clock(new[] { ("music", (Category?)mus, 0), ("liner", (Category?)lin, 0) });
+        var (log, _) = env.Gen(clk);
+        var empty = env.Entries(log!.Id).Count(e => e.SongId is null && e.ClockPositionType == "music");
+        Assert.True(empty > 0);
+        var counts = new ScheduleService(env.Db, new SettingsService(env.Db)).UnscheduledCounts(env.T);
+        Assert.Equal(empty, counts[log.Id]);
+    }
 }
