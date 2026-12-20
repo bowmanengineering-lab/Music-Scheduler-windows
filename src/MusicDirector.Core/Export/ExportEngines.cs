@@ -29,8 +29,9 @@ public sealed class ExportEntry
     public int? Hour { get; set; }
     /// <summary>A FAAI breaknote placeholder: Title is the breaknote's name, DurationSec its estimated length.</summary>
     public bool Breaknote { get; set; }
-    /// <summary>A clock Timesync, written to the FAAI log as a soft Fixed Time Marker aimed at TargetSeconds into the hour.</summary>
+    /// <summary>A clock Timesync, written to the FAAI log as a Fixed Time Marker (soft, or hard when HardMarker) aimed at TargetSeconds into the hour.</summary>
     public bool TimeMarker { get; set; }
+    public bool HardMarker { get; set; }
     public int TargetSeconds { get; set; }
 
     public string Field(string key) => key switch
@@ -281,7 +282,7 @@ public static class ExportEngines
     /// <summary>
     /// The log FAAI reads: PlayIt Playout Log Format 2.0 with "|" between fields (a UTF-8 file with a byte order mark), one "-- Hour --" block per log hour, and per line
     /// time|cart|text|, where cart is the cut id or, when chosen in Settings, the audio file's path. Songs and every other piece of audio (liners, jingles, sweepers, promos, spots) are a plain "time|cart||" line. A FAAI breaknote is
-    /// "time||Futuri AudioAI Breaknote: BreaknoteName="name"; PlaceholderDuration=27s|". A clock Timesync is "time||Fixed Time Marker: Type=Soft; TargetTime=57m30s|". A line that runs past :59 keeps its hour, so its time can read 00:60:53.
+    /// "time||Futuri AudioAI Breaknote: BreaknoteName="name"; PlaceholderDuration=27s|". A clock Timesync is "time||Fixed Time Marker: Type=Soft; TargetTime=57m30s|" (Type=Hard when the sync is marked Hard). A line that runs past :59 keeps its hour, so its time can read 00:60:53.
     /// </summary>
     public static string EngineFaai(IReadOnlyList<ExportEntry> entries, bool audioByPath = false, string musicFolder = "")
     {
@@ -312,7 +313,7 @@ public static class ExportEngines
             else if (e.TimeMarker)
             {
                 var target = Math.Max(0, e.TargetSeconds);
-                line = $"{time}||Fixed Time Marker: Type=Soft; TargetTime={target / 60}m{target % 60}s|";
+                line = $"{time}||Fixed Time Marker: Type={(e.HardMarker ? "Hard" : "Soft")}; TargetTime={target / 60}m{target % 60}s|";
             }
             else
             {

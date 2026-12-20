@@ -179,7 +179,7 @@ public sealed class ClockService
                     Id = Guid.NewGuid().ToString(), ClockId = clockId, OrderIndex = pd.OrderIndex, PositionType = pd.PositionType,
                     CategoryId = string.IsNullOrEmpty(pd.CategoryId) ? null : pd.CategoryId, AlternateCategoryIds = pd.AlternateCategoryIds ?? new(),
                     EventId = string.IsNullOrEmpty(pd.EventId) ? null : pd.EventId, OffsetSeconds = pd.OffsetSeconds, IsBreak = pd.IsBreak,
-                    BreakDurationMs = pd.BreakDurationMs, Notes = pd.Notes ?? "",
+                    BreakDurationMs = pd.BreakDurationMs, Notes = pd.Notes ?? "", HardSync = pd.HardSync,
                 };
                 Db.Insert(c, np, tx);
             }
@@ -189,7 +189,7 @@ public sealed class ClockService
                 pos.CategoryId = string.IsNullOrEmpty(pd.CategoryId) ? null : pd.CategoryId;
                 pos.AlternateCategoryIds = pd.AlternateCategoryIds ?? new();
                 pos.EventId = string.IsNullOrEmpty(pd.EventId) ? null : pd.EventId;
-                pos.OffsetSeconds = pd.OffsetSeconds; pos.IsBreak = pd.IsBreak; pos.BreakDurationMs = pd.BreakDurationMs; pos.Notes = pd.Notes ?? "";
+                pos.OffsetSeconds = pd.OffsetSeconds; pos.IsBreak = pd.IsBreak; pos.BreakDurationMs = pd.BreakDurationMs; pos.Notes = pd.Notes ?? ""; pos.HardSync = pd.HardSync;
                 Db.Update(c, pos, tx);
             }
         }

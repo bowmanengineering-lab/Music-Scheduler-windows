@@ -226,6 +226,8 @@ public sealed class ClockPosition : Entity
     [Col("is_break")] public bool IsBreak { get; set; }
     [Col("break_duration_ms")] public int BreakDurationMs { get; set; }
     [Col("notes")] public string Notes { get; set; } = "";
+    /// <summary>A Timesync only: written to the FAAI log as a Hard instead of a Soft Fixed Time Marker.</summary>
+    [Col("hard_sync")] public bool HardSync { get; set; }
 }
 
 public sealed class WeekGrid : Entity

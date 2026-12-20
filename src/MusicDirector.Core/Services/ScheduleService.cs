@@ -44,6 +44,7 @@ public sealed class ScheduleService
         public int OffsetSeconds { get; init; }
         public bool IsBreak { get; init; }
         public int BreakDurationMs { get; init; }
+        public bool HardSync { get; init; }
         public int? EventStartsAtSeconds { get; init; }
         public string EventTitle { get; init; } = "";
         public string EventId { get; init; } = "";
@@ -94,6 +95,7 @@ public sealed class ScheduleService
                 OffsetSeconds = cp?.OffsetSeconds ?? 0,
                 IsBreak = cp?.IsBreak ?? false,
                 BreakDurationMs = cp is { BreakDurationMs: > 0 } ? cp.BreakDurationMs : ev?.DurationMs ?? 0,
+                HardSync = cp?.HardSync ?? false,
                 EventStartsAtSeconds = ev is not null && isSpotBreak ? ev.StartsAtSeconds : null,
                 EventTitle = ev?.Title ?? "",
                 EventId = ev?.EventId ?? "",
@@ -540,7 +542,7 @@ public sealed class ScheduleService
             {
                 // a FAAI position has no song: its breaknote goes into the FAAI log as a placeholder line
                 if (includeBreaknotes && ev.PositionType == "timesync")
-                    list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "", Position = e.Position, Hour = e.Hour, TimeMarker = true, TargetSeconds = ev.OffsetSeconds > 0 ? ev.OffsetSeconds : 3600 });   // no target set on the clock line: the top of the next hour
+                    list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "", Position = e.Position, Hour = e.Hour, TimeMarker = true, HardMarker = ev.HardSync, TargetSeconds = Math.Max(0, ev.OffsetSeconds) });   // no target set on the clock line: 0m0s
                 else if (includeBreaknotes && ev.PositionType == "faai" && ev.EventTitle.Length > 0)
                     list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "", Title = ev.EventTitle, DurationSec = ev.BreakDurationMs / 1000, Position = e.Position, Hour = e.Hour, Breaknote = true });
                 continue;

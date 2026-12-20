@@ -86,10 +86,12 @@ public sealed partial class PositionVm : ObservableObject
     [ObservableProperty] private Event? _resolvedEvent;
     [ObservableProperty] private bool _eventLookedUp;
     [ObservableProperty] private int _index;
+    [ObservableProperty] private bool _hardSync;   // Timesync: exported as a Hard instead of a Soft Fixed Time Marker
+    partial void OnHardSyncChanged(bool value) => _owner.PositionsChanged();
 
     public PositionVm(ClocksViewModel owner, ClockPosition p)
     {
-        _owner = owner; Id = p.Id; AlternateCategoryIds = p.AlternateCategoryIds.ToList(); _offsetSeconds = p.OffsetSeconds; IsBreak = p.IsBreak; _breakDurationMs = p.BreakDurationMs;
+        _owner = owner; Id = p.Id; AlternateCategoryIds = p.AlternateCategoryIds.ToList(); _offsetSeconds = p.OffsetSeconds; IsBreak = p.IsBreak; _breakDurationMs = p.BreakDurationMs; _hardSync = p.HardSync;
         _type = p.PositionType; _categoryId = p.CategoryId; _eventId = p.EventId ?? ""; _notes = p.Notes;
         SyncChoices();
     }
@@ -175,7 +177,7 @@ public sealed partial class PositionVm : ObservableObject
     public ClockPosition ToPosition(int index) => new()
     {
         Id = Id ?? "", OrderIndex = index, PositionType = Type, CategoryId = string.IsNullOrEmpty(CategoryId) ? null : CategoryId, AlternateCategoryIds = AlternateCategoryIds,
-        EventId = EventId.Trim().Length > 0 ? EventId.Trim() : null, OffsetSeconds = OffsetSeconds, IsBreak = IsBreak, BreakDurationMs = BreakDurationMs, Notes = Notes,
+        EventId = EventId.Trim().Length > 0 ? EventId.Trim() : null, OffsetSeconds = OffsetSeconds, IsBreak = IsBreak, BreakDurationMs = BreakDurationMs, Notes = Notes, HardSync = HardSync,
     };
 }
 
@@ -563,7 +565,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
             // a category that does not exist here (a clock copied from another group) is left out instead of saved dangling
             Id = "", PositionType = c.PositionType, CategoryId = c.CategoryId is { } cid && CategoryById(cid) is not null ? cid : null,
             AlternateCategoryIds = c.AlternateCategoryIds.Where(a => CategoryById(a) is not null).ToList(), EventId = c.EventId,
-            OffsetSeconds = c.OffsetSeconds, IsBreak = c.IsBreak, BreakDurationMs = c.BreakDurationMs, Notes = c.Notes,
+            OffsetSeconds = c.OffsetSeconds, IsBreak = c.IsBreak, BreakDurationMs = c.BreakDurationMs, Notes = c.Notes, HardSync = c.HardSync,
         };
         var copy = new PositionVm(this, data);
         var i = at is null ? -1 : Positions.IndexOf(at);

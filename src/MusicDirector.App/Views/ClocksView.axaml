@@ -158,7 +158,8 @@
                           <TextBlock Grid.Column="2" Text="⏱ next hour starts at :00" Classes="muted" FontStyle="Italic" VerticalAlignment="Center" IsVisible="{Binding IsTimesync}" Margin="6,0" />
                           <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding IsTimesync}" Margin="4,0">
                             <TextBlock Text="target" Classes="muted" VerticalAlignment="Center" />
-                            <TextBox Text="{Binding StartsAtText}" Width="52" MinHeight="24" FontSize="11" FontFamily="Consolas" Watermark="60:00" ToolTip.Tip="The time into the hour this sync aims at (m:ss), written to the FAAI log as the Fixed Time Marker's TargetTime. Blank = the top of the next hour." />
+                            <TextBox Text="{Binding StartsAtText}" Width="52" MinHeight="24" FontSize="11" FontFamily="Consolas" Watermark="0:00" ToolTip.Tip="The time into the hour this sync aims at (m:ss), written to the FAAI log as the Fixed Time Marker's TargetTime. Blank = 0:00." />
+                            <CheckBox IsChecked="{Binding HardSync}" Content="Hard" ToolTip.Tip="Write this sync as a Hard Fixed Time Marker (otherwise Soft)." />
                           </StackPanel>
                           <Button Grid.Column="4" Classes="xs danger" Content="✕" HorizontalAlignment="Right" Command="{Binding $parent[ItemsControl].DataContext.RemovePositionCommand}" CommandParameter="{Binding}" />
                         </Grid>

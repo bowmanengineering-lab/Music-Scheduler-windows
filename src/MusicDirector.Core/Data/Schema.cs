@@ -167,6 +167,7 @@ public static class Schema
         ("songs", "cut_id", "VARCHAR DEFAULT ''"),
         ("songs", "file_path", "VARCHAR DEFAULT ''"),
         ("clock_positions", "event_id", "VARCHAR DEFAULT NULL"),
+        ("clock_positions", "hard_sync", "BOOLEAN DEFAULT 0"),
         ("schedule_entries", "event_id", "VARCHAR DEFAULT NULL"),
         ("songs", "bpm", "INTEGER DEFAULT 0"),
         ("categories", "watch_folder", "VARCHAR DEFAULT ''"),
