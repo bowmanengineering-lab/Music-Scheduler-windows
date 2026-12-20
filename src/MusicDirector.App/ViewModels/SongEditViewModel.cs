@@ -138,7 +138,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
     public bool HasAudioFile => ResolvedPath is not null;
     /// <summary>Only WAV files carry a CART chunk; an MP3's intro and EOM live in the database alone.</summary>
     /// <summary>Write the given timers (null or 0 = leave that one) into the file's CART chunk, through the same checks as the other CART writers.</summary>
-    private List<string> WriteTimers(Song song, int? introMs, int? eomMs)
+    private List<string> WriteTimers(Song song, int? introMs, int? eomMs, bool text = false)
     {
         var problems = new List<string>();
         using var c = _main.State.Db.Open();
@@ -147,6 +147,12 @@ public sealed partial class SongEditViewModel : ViewModelBase
         var seed = AiApplyService.SeedFor(c, song);
         if (introMs is int im && im > 0) { var r = RiffParser.WriteCartIntroMs(path, im, seed); if (!r.Ok && !r.Detail.Contains("no CART chunk")) problems.Add("intro (INT): " + r.Detail); }
         if (eomMs is int em && em > 0) { var r = RiffParser.WriteCartSegueMs(path, em, seed: seed); if (!r.Ok && !r.Detail.Contains("no CART chunk")) problems.Add("EOM (SEG): " + r.Detail); }
+        if (text)
+        {
+            var artistName = MusicDirector.Core.Data.Db.Rows(c, "SELECT name FROM artists WHERE id = @id", new { id = song.ArtistId }).FirstOrDefault()?[0]?.ToString() ?? "";
+            var r = RiffParser.WriteTextFields(path, song.Title, artistName, song.CutId, song.ReleaseYear);
+            if (!r.Ok && !r.Detail.Contains("no CART or SCOT")) problems.Add("title / artist: " + r.Detail);
+        }
         return problems;
     }
 
@@ -343,12 +349,13 @@ public sealed partial class SongEditViewModel : ViewModelBase
             else await Task.Run(() => _main.State.Library.UpdateSong(t, song, _original));
             // a WAV keeps its intro and EOM in the CART chunk too: each timer that changed is written, without asking
             bool introChanged = _original is null || introMs != _original.IntroDurationMs, eomChanged = _original is null || (EomMs ?? 0) != _original.SeguePointMs;
-            if (CartWritesEnabled && (introChanged || eomChanged) && CanWriteCart && ResolvedPath is not null)
+            bool textChanged = _original is null || song.Title != _original.Title || song.ArtistId != _original.ArtistId || song.CutId != _original.CutId || song.ReleaseYear != _original.ReleaseYear;
+            if (CartWritesEnabled && (introChanged || eomChanged || textChanged) && CanWriteCart && ResolvedPath is not null)
             {
                 StopIfOurs();   // a file that is playing is held open by the player
                 var saved = await Task.Run(() => _main.State.Library.GetSong(t, song.Id)) ?? song;
-                var problems = await Task.Run(() => WriteTimers(saved, introChanged ? introMs : null, eomChanged ? EomMs : null));
-                if (problems.Count > 0) _main.ShowTransient("Saved to the library, but the CART timers were not written to " + Path.GetFileName(ResolvedPath) + ": " + string.Join("; ", problems), 12000);
+                var problems = await Task.Run(() => WriteTimers(saved, introChanged ? introMs : null, eomChanged ? EomMs : null, textChanged));
+                if (problems.Count > 0) _main.ShowTransient("Saved to the library, but the file's chunks were not all written to " + Path.GetFileName(ResolvedPath) + ": " + string.Join("; ", problems), 12000);
             }
             _baseline = FormSignature();
             return true;

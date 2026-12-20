@@ -546,6 +546,55 @@ public static class RiffParser
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (false, "the file is in use or read-only (" + e.Message + ")"); }
     }
 
+    /// <summary>
+    /// Put the song's title, artist, cut id and year into the chunks the file already has: CART (title, artist and cut id, NUL padded as CartTool does) and
+    /// SCOT (title, cut id of up to 4 characters, artist and year, space padded as Scott's own files are). A blank value, or one that does not fit, is left as it is.
+    /// No chunk is created here. Returns what was done, or why nothing was.
+    /// </summary>
+    public static (bool Ok, string Detail) WriteTextFields(string path, string? title, string? artist, string? cutId, int year = 0)
+    {
+        try
+        {
+            var done = new List<string>();
+            var cart = FindChunk(path, "cart"); var scot = FindChunk(path, "scot");
+            if (cart is null && scot is null) return (false, "the file has no CART or SCOT chunk");
+            using var f = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+            if (cart is { } c && c.Size >= 196 && c.Offset + 196 <= f.Length)
+            {
+                var body = new byte[192];
+                f.Seek(c.Offset + 4, SeekOrigin.Begin); ReadFully(f, body);
+                PutText(body, 0, 64, title); PutText(body, 64, 64, artist); PutText(body, 128, 64, cutId);
+                f.Seek(c.Offset + 4, SeekOrigin.Begin); f.Write(body, 0, body.Length);
+                done.Add("CART");
+            }
+            if (scot is { } s && s.Size >= 51)
+            {
+                var cartDone = done.Contains("CART");
+                void Put(int offset, int length, string? text, bool digits = false, bool cutShort = false)
+                {
+                    if (string.IsNullOrWhiteSpace(text) || s.Size < offset + length) return;
+                    var raw = text.Trim();
+                    if (digits && (raw.Length != length || !raw.All(char.IsAsciiDigit))) return;
+                    // a value that does not fit whole (too long, or letters Latin-1 cannot hold) is not written cut short: the field is blanked instead, so the old
+                    // text does not outlive the change and the reader, which prefers SCOT when it has a value, falls back to the CART chunk's full one
+                    // with no CART chunk to fall back on, SCOT is the only place the text lives: a title or artist is then cut to fit (letters Latin-1 lacks become '?') rather than lost
+                    var fits = raw.Length <= length && raw.All(ch => ch <= 0xFF);
+                    var bytes = fits || (cutShort && !cartDone) ? Encoding.Latin1.GetBytes(raw.Length > length ? raw[..length] : raw) : Array.Empty<byte>();
+                    var buf = Enumerable.Repeat((byte)' ', length).ToArray();
+                    Array.Copy(bytes, buf, bytes.Length);
+                    f.Seek(s.Offset + offset, SeekOrigin.Begin); f.Write(buf, 0, length);
+                }
+                Put(4, 43, title, cutShort: true); Put(47, 4, cutId); Put(267, 34, artist, cutShort: true);
+                if (year is >= 1000 and <= 9999) Put(338, 4, year.ToString(), digits: true);
+                done.Add("SCOT");
+            }
+            f.Flush(true);
+            return done.Count > 0 ? (true, string.Join(" and ", done) + " updated") : (false, "the chunks are too small to hold the text");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (false, "the file is in use or read-only (" + e.Message + ")"); }
+        catch (Exception e) { return (false, e.Message); }
+    }
+
     public static int? ReadSampleRate(string path)
     {
         using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
