@@ -26,10 +26,15 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Categories that watch a folder: new files are imported while the program is open.</summary>
     public FolderWatchManager FolderWatch { get; }
 
+    /// <summary>Automatic scheduling: at a set time, days that have no log yet are scheduled.</summary>
+    public AutoScheduleManager AutoSchedule { get; }
+
     public MainViewModel(AppState state)
     {
         State = state;
         CloudBackups = new CloudBackupManager(state, () => CachedAuthorization);
+        AutoSchedule = new AutoScheduleManager(state, () => !LicenseGate);
+        AutoSchedule.Finished += line => OnUiPost(() => ShowTransient("Automatic scheduling: " + line));
         FolderWatch = new FolderWatchManager(state, () => !LicenseGate);
         FolderWatch.Imported += n => OnUiPost(() => ShowTransient($"Folder watch: {n} new song{(n == 1 ? "" : "s")} added to the library."));
         RefreshStations();

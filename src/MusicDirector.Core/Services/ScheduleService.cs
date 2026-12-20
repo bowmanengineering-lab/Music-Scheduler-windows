@@ -194,6 +194,8 @@ public sealed class ScheduleService
         public DateOnly? EndDate { get; set; }
         public TimeOnly EndTime { get; set; } = new(23, 59);
         public string ClockId { get; set; } = "";
+        /// <summary>Only create a log for a day that has none: a day that already has one is skipped and never extended or re-exported (used by automatic scheduling).</summary>
+        public bool CreateOnly { get; set; }
     }
 
     public sealed class DayResult
@@ -231,7 +233,7 @@ public sealed class ScheduleService
         {
             ct.ThrowIfCancellationRequested();
             var day = d;
-            var result = await Task.Run(() => GenerateOneDay(t, day, req.ClockId, rangeStart, rangeEnd), ct);
+            var result = await Task.Run(() => GenerateOneDay(t, day, req.ClockId, rangeStart, rangeEnd, req.CreateOnly), ct);
             results.Add(result);
             done++;
             onDay?.Invoke(result);
@@ -240,10 +242,17 @@ public sealed class ScheduleService
         return results;
     }
 
-    private DayResult GenerateOneDay(Tenant t, DateOnly d, string clockIdOverride, DateTime rangeStart, DateTime rangeEnd)
+    private DayResult GenerateOneDay(Tenant t, DateOnly d, string clockIdOverride, DateTime rangeStart, DateTime rangeEnd, bool createOnly = false)
     {
         try
         {
+            if (createOnly)
+            {
+                // looked at again right before generating: a log that appeared since the caller last looked is a person's, and is left alone
+                using var cc = _db.Open();
+                if (Db.Scalar(cc, "SELECT 1 FROM schedule_logs WHERE station_id = @s AND schedule_date = @d", new { s = t.StationId, d = Db.FormatDate(d) }) is not null)
+                    return new DayResult { Date = d, Status = "skipped", Message = "already scheduled" };
+            }
             string? clockId; Dictionary<int, string> hourMap;
             if (!string.IsNullOrEmpty(clockIdOverride)) { clockId = clockIdOverride; hourMap = new(); }
             else
@@ -255,8 +264,8 @@ public sealed class ScheduleService
             if (clockId is null)
                 return new DayResult { Date = d, Status = "error", Error = "No clocks exist — create a Format Clock first" };
             var (log, info) = Engine.GenerateDay(_db, t, d, clockId, rangeStart, rangeEnd, hourMap);
-            if (info.Status == "skipped")
-                return new DayResult { Date = d, Status = "skipped", LogId = log?.Id, Message = info.Message };
+            if (info.Status == "skipped" || (createOnly && info.Status == "extended"))
+                return new DayResult { Date = d, Status = "skipped", LogId = log?.Id, Message = info.Message };   // an existing log is never exported here
             var exports = AutoExport(t, log!.Id);
             var songs = new List<(string, string, string, string)>();
             var view = GetLog(t, log.Id);

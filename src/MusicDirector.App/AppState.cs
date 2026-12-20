@@ -49,6 +49,14 @@ public sealed class AppState : IDisposable
         public int? WindowW { get; set; }
         public int? WindowH { get; set; }
         public bool WindowMaximized { get; set; }
+        // Automatic scheduling: at AutoScheduleTime, the next AutoScheduleDays days (from tomorrow) that have no log are scheduled; days that have one are left alone.
+        public bool AutoScheduleEnabled { get; set; }
+        public string AutoScheduleTime { get; set; } = "02:00";
+        public int AutoScheduleDays { get; set; } = 1;
+        /// <summary>When the program was not open at the time, still run once when it starts (the same rule: days that have a log are skipped).</summary>
+        public bool AutoScheduleCatchUp { get; set; } = true;
+        public string AutoScheduleLastRun { get; set; } = "";      // yyyy-MM-dd of the day it last ran (or was skipped)
+        public string AutoScheduleLastResult { get; set; } = "";
     }
 
     /// <summary>Smoke/probe runs never phone home.</summary>
@@ -137,6 +145,7 @@ public sealed class AppState : IDisposable
 
     private bool _noPrefs;
 
+    private readonly object _prefsLock = new();
     public void SavePrefs() => TrySavePrefs();
 
     /// <summary>Save the preferences; false when they could not be written (the caller may depend on the save having happened).</summary>
@@ -146,9 +155,12 @@ public sealed class AppState : IDisposable
         try
         {
             // write-then-rename so a crash mid-write cannot leave a truncated file (it holds the install id)
-            var tmp = PrefsPath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(Preferences, new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(tmp, PrefsPath, overwrite: true);
+            lock (_prefsLock)   // timers and the window can save at the same moment
+            {
+                var tmp = PrefsPath + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(Preferences, new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(tmp, PrefsPath, overwrite: true);
+            }
             return true;
         }
         catch { return false; }

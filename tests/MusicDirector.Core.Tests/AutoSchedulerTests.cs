@@ -1,0 +1,83 @@
+using MusicDirector.Core.Models;
+using MusicDirector.Core.Services;
+using Xunit;
+
+namespace MusicDirector.Core.Tests;
+
+public class AutoSchedulerTests
+{
+    [Fact]
+    public async Task OnlyDaysWithoutALogAreScheduled_AndADayAPersonScheduledIsNeverTouched()
+    {
+        using var env = new TestEnv();
+        var mus = env.Cat("MUS", 0, 60);
+        for (int i = 0; i < 30; i++) env.Song(mus, env.Artist("art" + i), "song " + i);
+        var clk = env.Clock(new[] { ("music", (Category?)mus, 0) });
+        var svc = new ScheduleService(env.Db, new SettingsService(env.Db));
+        var today = TestEnv.Day.AddDays(-1);              // tomorrow is TestEnv.Day
+        var human = env.Gen(clk, TestEnv.Day.AddDays(1)).Log!;   // a person scheduled the day after tomorrow
+        var humanEntriesBefore = env.Entries(human.Id).Select(e => (e.Id, e.SongId)).ToList();
+
+        var auto = new AutoScheduler(svc, () => new List<Tenant> { env.T });
+        var outcomes = await auto.RunAsync(today, 3);
+        Assert.Equal(3, outcomes.Count);
+        Assert.Equal("created", outcomes.Single(o => o.Date == TestEnv.Day).Status);
+        Assert.Equal("skipped", outcomes.Single(o => o.Date == TestEnv.Day.AddDays(1)).Status);   // already had a log
+        Assert.Equal("created", outcomes.Single(o => o.Date == TestEnv.Day.AddDays(2)).Status);
+        Assert.Equal(3, svc.ListLogs(env.T).Count);
+        Assert.Equal(humanEntriesBefore, env.Entries(human.Id).Select(e => (e.Id, e.SongId)).ToList());   // untouched
+
+        // a second run finds everything done: nothing is created again
+        var again = await auto.RunAsync(today, 3);
+        Assert.All(again, o => Assert.Equal("skipped", o.Status));
+        Assert.Equal(3, svc.ListLogs(env.T).Count);
+        Assert.Contains("3 already had a log", AutoScheduler.Summarize(again));
+    }
+
+    [Fact]
+    public async Task AStationWithNoClockIsReportedAndTheRunCarriesOn()
+    {
+        using var env = new TestEnv();
+        var svc = new ScheduleService(env.Db, new SettingsService(env.Db));
+        var outcomes = await new AutoScheduler(svc, () => new List<Tenant> { env.T }).RunAsync(TestEnv.Day.AddDays(-1), 1);
+        var o = Assert.Single(outcomes);
+        Assert.Equal("error", o.Status); Assert.Contains("clock", o.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ADayThatCannotBeFilledIsNotLeftAsAnEmptyLog_SoTheNextRunTriesAgain()
+    {
+        using var env = new TestEnv();
+        var mus = env.Cat("MUS", 0, 60);
+        var clk = env.Clock(new[] { ("music", (Category?)mus, 0) });   // a clock but no songs at all
+        var svc = new ScheduleService(env.Db, new SettingsService(env.Db));
+        var o = Assert.Single(await new AutoScheduler(svc, () => new List<Tenant> { env.T }).RunAsync(TestEnv.Day.AddDays(-1), 1));
+        Assert.Equal("error", o.Status); Assert.Contains("no songs", o.Message);
+        Assert.Empty(svc.ListLogs(env.T));
+    }
+
+    [Fact]
+    public async Task CreateOnlyNeverExtendsOrReExportsADayThatAlreadyHasALog()
+    {
+        using var env = new TestEnv();
+        var mus = env.Cat("MUS", 0, 60);
+        for (int i = 0; i < 30; i++) env.Song(mus, env.Artist("art" + i), "song " + i);
+        var clk = env.Clock(new[] { ("music", (Category?)mus, 0) });
+        var svc = new ScheduleService(env.Db, new SettingsService(env.Db));
+        var log = env.Gen(clk, TestEnv.Day).Log!;
+        var before = env.Entries(log.Id).Select(e => (e.Id, e.SongId)).ToList();
+        using (var c = env.Db.Open()) MusicDirector.Core.Data.Db.Execute(c, "UPDATE schedule_entries SET song_id = NULL WHERE log_id = @l AND position = 3", new { l = log.Id });   // a person cleared a slot
+        var cleared = env.Entries(log.Id).Select(e => (e.Id, e.SongId)).ToList();
+        var res = (await svc.GenerateAsync(env.T, new ScheduleService.GenerateRequest { ScheduleDate = TestEnv.Day, EndDate = TestEnv.Day, CreateOnly = true }, null, null, default)).Single();
+        Assert.Equal("skipped", res.Status);
+        Assert.Equal(cleared, env.Entries(log.Id).Select(e => (e.Id, e.SongId)).ToList());   // the cleared slot was not refilled
+    }
+
+    [Theory]
+    [InlineData("02:00", true)] [InlineData("2:05", true)] [InlineData("23:59", true)] [InlineData("24:00", false)] [InlineData("7pm", false)] [InlineData("", false)]
+    public void TheTimeIsHHMM(string text, bool ok)
+    {
+        // the parser lives with the App's manager; the same format is used here to keep the rule in a test
+        Assert.Equal(ok, TimeOnly.TryParseExact(text, new[] { "HH:mm", "H:mm" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _));
+    }
+}

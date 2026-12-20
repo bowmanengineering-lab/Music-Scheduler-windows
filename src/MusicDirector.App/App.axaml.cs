@@ -59,8 +59,9 @@ public partial class App : Application
             ActualThemeVariantChanged += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(vm.RefreshTheme);
             vm.StartLicensing();
             vm.FolderWatch.Start();
+            vm.AutoSchedule.Start();
             _ = vm.CheckForUpdatesQuietly();
-            desktop.Exit += (_, _) => { vm.FolderWatch.Dispose(); state.Dispose(); };
+            desktop.Exit += (_, _) => { vm.AutoSchedule.Dispose(); vm.FolderWatch.Dispose(); state.Dispose(); };
         }
         base.OnFrameworkInitializationCompleted();
     }

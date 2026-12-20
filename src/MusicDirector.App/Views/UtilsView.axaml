@@ -11,6 +11,25 @@
 
       <Border Classes="card">
         <StackPanel Spacing="8">
+          <TextBlock Classes="h2" Text="Automatic scheduling" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="At the time you set, Music Director schedules the coming days that have no log yet, the same way as Generate on the Schedule page, and exports each one as set in Settings. A day that already has a log, made by a person or earlier, is never touched. It only runs while Music Director is open." />
+          <CheckBox IsChecked="{Binding AutoEnabled}" Content="Schedule automatically" />
+          <StackPanel Orientation="Horizontal" Spacing="10" IsEnabled="{Binding AutoEnabled}">
+            <TextBlock Text="At" VerticalAlignment="Center" />
+            <TextBox Text="{Binding AutoTime}" Width="70" FontFamily="Consolas" ToolTip.Tip="Time of day, HH:MM (24 hour)" />
+            <TextBlock Text="every day, the next" VerticalAlignment="Center" />
+            <NumericUpDown Value="{Binding AutoDays}" Minimum="1" Maximum="31" Increment="1" FormatString="0" Width="110" />
+            <TextBlock Text="day(s) from tomorrow" VerticalAlignment="Center" />
+          </StackPanel>
+          <CheckBox IsChecked="{Binding AutoCatchUp}" IsEnabled="{Binding AutoEnabled}" Content="If Music Director was not open at that time, schedule when it next starts" />
+          <TextBlock Classes="danger" Text="{Binding AutoError}" IsVisible="{Binding AutoError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Text="{Binding AutoStatus}" TextWrapping="Wrap" />
+          <Button Content="Run now (skips days that already have a log)" Command="{Binding AutoRunNowCommand}" IsEnabled="{Binding !AutoBusy}" HorizontalAlignment="Left" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Chunk files (CART / SCOT)" />
           <TextBlock Classes="muted" TextWrapping="Wrap" Text="Writes the library's intro and EOM into the WAV files themselves, where the automation system reads them. A file with no CART chunk gets one; a file that has a SCOT chunk gets its intro and EOM there too. A value already in a file is never replaced." />
           <StackPanel Orientation="Horizontal" Spacing="10">

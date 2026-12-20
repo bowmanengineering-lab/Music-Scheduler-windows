@@ -44,6 +44,47 @@ public sealed partial class UtilsViewModel : ViewModelBase
 
     public bool HasBackups => Backups.Count > 0;
 
+    // ── automatic scheduling ──
+    private AutoScheduleManager Auto => _main.AutoSchedule;
+    private AppState.Prefs AutoPrefs => _main.State.Preferences;
+    public bool AutoEnabled
+    {
+        get => AutoPrefs.AutoScheduleEnabled;
+        set
+        {
+            if (AutoPrefs.AutoScheduleEnabled == value) return;
+            AutoPrefs.AutoScheduleEnabled = value;
+            // switched on after today's time has passed: the first automatic run is tomorrow's (Run now is there for an immediate one)
+            if (value && AutoScheduleManager.TryParseTime(AutoPrefs.AutoScheduleTime, out var at) && DateTime.Now.TimeOfDay >= at.ToTimeSpan()) AutoPrefs.AutoScheduleLastRun = DateTime.Today.ToString("yyyy-MM-dd");
+            _main.State.SavePrefs(); OnPropertyChanged(); OnPropertyChanged(nameof(AutoStatus));
+        }
+    }
+    public string AutoTime
+    {
+        get => AutoPrefs.AutoScheduleTime;
+        set
+        {
+            if (!AutoScheduleManager.TryParseTime(value, out var t)) { OnPropertyChanged(); AutoError = "Enter the time as HH:MM, for example 02:00."; return; }
+            AutoError = null; AutoPrefs.AutoScheduleTime = t.ToString("HH:mm"); _main.State.SavePrefs(); OnPropertyChanged(); OnPropertyChanged(nameof(AutoStatus));
+        }
+    }
+    public decimal AutoDays { get => AutoPrefs.AutoScheduleDays; set { var d = (int)Math.Clamp(value, 1, 31); if (AutoPrefs.AutoScheduleDays == d) return; AutoPrefs.AutoScheduleDays = d; _main.State.SavePrefs(); OnPropertyChanged(); OnPropertyChanged(nameof(AutoStatus)); } }
+    public bool AutoCatchUp { get => AutoPrefs.AutoScheduleCatchUp; set { if (AutoPrefs.AutoScheduleCatchUp == value) return; AutoPrefs.AutoScheduleCatchUp = value; _main.State.SavePrefs(); OnPropertyChanged(); } }
+    [ObservableProperty] private string? _autoError;
+    public bool AutoBusy => Auto.Busy;
+    public string AutoStatus =>
+        (AutoPrefs.AutoScheduleEnabled
+            ? $"On: at {AutoPrefs.AutoScheduleTime} every day, the next {AutoPrefs.AutoScheduleDays} day{(AutoPrefs.AutoScheduleDays == 1 ? "" : "s")} from tomorrow that {(AutoPrefs.AutoScheduleDays == 1 ? "has" : "have")} no log {(AutoPrefs.AutoScheduleDays == 1 ? "is" : "are")} scheduled and exported. A day that already has a log is left alone."
+            : "Off.")
+        + (string.IsNullOrEmpty(AutoPrefs.AutoScheduleLastResult) ? "" : "\nLast run: " + AutoPrefs.AutoScheduleLastResult);
+    [RelayCommand]
+    private async Task AutoRunNow()
+    {
+        OnPropertyChanged(nameof(AutoBusy));
+        await Auto.RunAsync(how: "run now");
+        OnUi(() => { OnPropertyChanged(nameof(AutoStatus)); OnPropertyChanged(nameof(AutoBusy)); });
+    }
+
     // ── chunk files (CART / SCOT) ──
     public ObservableCollection<NamedChoice> ChunkCategories { get; } = new();
     [ObservableProperty] private NamedChoice? _chunkCategory;
@@ -129,6 +170,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
         _main = main;
         Cloud.Changed += OnCloudChanged;
         _main.FolderWatch.Changed += () => OnUi(RefreshWatch);
+        _main.AutoSchedule.Changed += () => OnUi(() => { OnPropertyChanged(nameof(AutoStatus)); OnPropertyChanged(nameof(AutoBusy)); });
         Backups.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasBackups));
     }
 
