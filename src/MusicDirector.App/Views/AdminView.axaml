@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="using:MusicDirector.App.Controls"
              xmlns:vm="using:MusicDirector.App.ViewModels"
              x:Class="MusicDirector.App.Views.AdminView"
              x:DataType="vm:AdminViewModel">
@@ -33,7 +34,7 @@
       </StackPanel>
     </Border>
     <Border Classes="card">
-      <DataGrid x:Name="StationsGrid" ItemsSource="{Binding Stations}" AutoGenerateColumns="False">
+      <DataGrid x:Name="StationsGrid" ctl:GridEdit.Command="{Binding EditStationCommand}" ItemsSource="{Binding Stations}" AutoGenerateColumns="False">
         <DataGrid.Columns>
           <DataGridTextColumn Header="Name" Binding="{Binding Station.Name}" Width="2*" />
           <DataGridTextColumn Header="Code" Binding="{Binding Station.ShortCode}" Width="80" />
@@ -73,7 +74,7 @@
       </StackPanel>
     </Border>
     <Border Classes="card">
-      <DataGrid x:Name="GroupsGrid" ItemsSource="{Binding Groups}" AutoGenerateColumns="False">
+      <DataGrid x:Name="GroupsGrid" ctl:GridEdit.Command="{Binding EditGroupCommand}" ItemsSource="{Binding Groups}" AutoGenerateColumns="False">
         <DataGrid.Columns>
           <DataGridTextColumn Header="Name" Binding="{Binding Group.Name}" Width="2*" />
           <DataGridTextColumn Header="Code" Binding="{Binding Group.ShortCode}" Width="90" />

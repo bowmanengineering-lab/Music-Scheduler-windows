@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:MusicDirector.App.ViewModels"
              xmlns:c="using:MusicDirector.App.Converters"
+             xmlns:ctl="using:MusicDirector.App.Controls"
              x:Class="MusicDirector.App.Views.EventsView"
              x:DataType="vm:EventsViewModel">
   <UserControl.Resources>
@@ -69,7 +70,7 @@
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Classes="muted" Text="{Binding CountLabel}" Margin="0,0,0,6" />
         <TextBlock DockPanel.Dock="Bottom" Classes="muted" Text="No events found" IsVisible="{Binding !Events.Count}" HorizontalAlignment="Center" Margin="0,16" />
-        <DataGrid x:Name="Grid" ItemsSource="{Binding Events}" AutoGenerateColumns="False">
+        <DataGrid x:Name="Grid" ctl:GridEdit.Command="{Binding EditCommand}" ItemsSource="{Binding Events}" AutoGenerateColumns="False">
           <DataGrid.Columns>
             <DataGridTextColumn Header="ID" Binding="{Binding Event.EventId}" Width="90" FontFamily="Consolas" FontWeight="Bold" />
             <DataGridTemplateColumn Header="Type" Width="100">

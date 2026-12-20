@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="using:MusicDirector.App.Controls"
              xmlns:vm="using:MusicDirector.App.ViewModels"
              x:Class="MusicDirector.App.Views.ArtistsView"
              x:DataType="vm:ArtistsViewModel">
@@ -54,7 +55,7 @@
       <DockPanel>
         <TextBox DockPanel.Dock="Top" Text="{Binding Search}" Watermark="Search artists…" MaxWidth="300" HorizontalAlignment="Left" Margin="0,0,0,8" />
         <TextBlock DockPanel.Dock="Bottom" Classes="muted" Text="No artists yet" IsVisible="{Binding !Artists.Count}" HorizontalAlignment="Center" Margin="0,16" />
-        <DataGrid x:Name="Grid" ItemsSource="{Binding Artists}" AutoGenerateColumns="False">
+        <DataGrid x:Name="Grid" ctl:GridEdit.Command="{Binding EditCommand}" ItemsSource="{Binding Artists}" AutoGenerateColumns="False">
           <DataGrid.Columns>
             <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" />
             <DataGridTemplateColumn Header="Aliases" Width="2*">

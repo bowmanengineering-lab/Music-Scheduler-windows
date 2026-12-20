@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:MusicDirector.App.ViewModels"
              xmlns:c="using:MusicDirector.App.Converters"
+             xmlns:ctl="using:MusicDirector.App.Controls"
              x:Class="MusicDirector.App.Views.CategoriesView"
              x:DataType="vm:CategoriesViewModel">
   <UserControl.Resources>
@@ -80,7 +81,7 @@
     <TextBlock Classes="label" Text="MUSIC CATEGORIES" />
     <Border Classes="card">
       <StackPanel>
-        <DataGrid x:Name="MusicGrid" ItemsSource="{Binding MusicCats}" AutoGenerateColumns="False" MaxHeight="520">
+        <DataGrid x:Name="MusicGrid" ctl:GridEdit.Command="{Binding EditCommand}" ItemsSource="{Binding MusicCats}" AutoGenerateColumns="False" MaxHeight="520">
           <DataGrid.Columns>
             <DataGridTemplateColumn Header="Code" Width="76">
               <DataGridTemplateColumn.CellTemplate><DataTemplate>
@@ -112,7 +113,7 @@
     </StackPanel>
     <Border Classes="card">
       <StackPanel>
-        <DataGrid x:Name="NonMusicGrid" ItemsSource="{Binding NonMusicCats}" AutoGenerateColumns="False" MaxHeight="400">
+        <DataGrid x:Name="NonMusicGrid" ctl:GridEdit.Command="{Binding EditCommand}" ItemsSource="{Binding NonMusicCats}" AutoGenerateColumns="False" MaxHeight="400">
           <DataGrid.Columns>
             <DataGridTemplateColumn Header="Code" Width="76">
               <DataGridTemplateColumn.CellTemplate><DataTemplate>
