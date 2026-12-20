@@ -63,7 +63,21 @@ public sealed partial class PositionVm : ObservableObject
             OffsetSeconds = sec;
         }
     }
-    partial void OnOffsetSecondsChanged(int value) { OnPropertyChanged(nameof(StartsAtText)); OnPropertyChanged(nameof(EffectiveStartSeconds)); _owner.PositionsChanged(); }
+    /// <summary>A Timesync's target time as MM:SS. Always a real value (00:00 when none was entered), never a grey hint.</summary>
+    public string SyncTargetText
+    {
+        get => $"{OffsetSeconds / 60:00}:{OffsetSeconds % 60:00}";
+        set
+        {
+            int sec;
+            if (!(value ?? "").Contains(':')) { OnPropertyChanged(); return; }   // MM:SS only: a bare number would be read as seconds
+            try { sec = (Converters.Fmt.ParseTimeMs(value) ?? 0) / 1000; } catch (FormatException) { OnPropertyChanged(); return; }
+            if (sec < 0 || sec >= 3600) { OnPropertyChanged(); return; }   // it has to stay inside the hour
+            OffsetSeconds = sec;
+            OnPropertyChanged();   // show it in the MM:SS form whatever was typed (5:3 -> 05:03)
+        }
+    }
+    partial void OnOffsetSecondsChanged(int value) { OnPropertyChanged(nameof(SyncTargetText)); OnPropertyChanged(nameof(StartsAtText)); OnPropertyChanged(nameof(EffectiveStartSeconds)); _owner.PositionsChanged(); }
     /// <summary>The break duration as m:ss; blank shows the event's own length as the effective value.</summary>
     public string BreakDurationText
     {
