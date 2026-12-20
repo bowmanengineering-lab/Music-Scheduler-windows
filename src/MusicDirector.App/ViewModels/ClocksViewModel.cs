@@ -422,7 +422,8 @@ public sealed partial class ClocksViewModel : ViewModelBase
         // each line's own approximate length: these are what the estimated total adds up
         foreach (var p in Positions)
             p.Length = p.Type is "note" or "timesync" ? "" : PosAvgMs(p) is var lm && lm > 0 ? (p.IsSpotBreak && !IncludeBreaks ? $"({FmtMs(lm)})" : FmtMs(lm)) : "—";   // a break left out of the total is shown in brackets
-        bool squeezed = false;
+        bool cutsLines = false;
+        double real = 0;   // the real running time: each line starts when the one before it ends (an anchored break starts at its own time). The dial below is squeezed to fit the hour; these numbers are not.
         var slices = new List<DialSlice>();
         var queue = new List<(PositionVm p, double ms)>();
         double windowStart = 0;
@@ -432,13 +433,11 @@ public sealed partial class ClocksViewModel : ViewModelBase
             var avail = Math.Max(0, end - windowStart);
             var sum = queue.Sum(q => q.ms);
             var scale = sum > avail && sum > 0 ? avail / sum : 1;
-            if (scale < 0.999) squeezed = true;
             var cur = windowStart;
             foreach (var (p, ms) in queue)
             {
                 var d = ms * scale;
                 slices.Add(new DialSlice(cur, d, SliceColor(p), SliceLabel(p), false));
-                p.Running = FmtMs(cur);   // when this line starts
                 cur += d;
             }
             if (end - cur > 500) slices.Add(new DialSlice(cur, end - cur, "", "", true));
@@ -454,7 +453,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
                 PlaceWindow(Math.Min(Hour, at));
                 windowStart = Math.Min(Hour, at);
                 slices.Add(new DialSlice(windowStart, 1500, "#ffffff", "", false));
-                p.Running = FmtMs(windowStart);
+                p.Running = FmtMs(real);
                 continue;
             }
             if (p.IsSpotBreak)
@@ -465,18 +464,24 @@ public sealed partial class ClocksViewModel : ViewModelBase
                     var anchor = s * 1000.0;
                     PlaceWindow(anchor);
                     slices.Add(new DialSlice(anchor, dur, Converters.Ink.Warn, "SB", false));
+                    if (real > anchor + 1000) cutsLines = true;   // the lines before it run past its start time
                     p.Running = FmtMs(anchor);   // the break starts at its own start time; the line after it starts when the break ends
+                    real = anchor + dur;
                     windowStart = anchor + dur;
                     continue;
                 }
+                p.Running = FmtMs(real); real += dur;
                 queue.Add((p, dur));
                 continue;
             }
             var ms = PosAvgMs(p);
-            if (ms > 0) queue.Add((p, ms)); else p.Running = "—";
+            if (ms > 0) { p.Running = FmtMs(real); real += ms; queue.Add((p, ms)); } else p.Running = "—";
         }
         PlaceWindow(Hour);
-        TotalNote = squeezed ? "The lines (breaks included, even when left out of the total) add up to more than the time available, so the start times are squeezed to fit: each line starts earlier than the sum of the lengths before it." : "";
+        var over = real - Hour;
+        TotalNote = over > 1000
+            ? $"The lines run to {FmtMs(real)}, {FmtMs(over)} past the hour. Start times are the real running times (each line starts when the one before it ends); only the dial is squeezed to fit the hour." + (cutsLines ? " Some lines also run past the start of the break after them and would be cut." : "")
+            : cutsLines ? "Some lines run past the start of the break that follows them and would be cut." : "";
         Slices = slices;
         OnPropertyChanged(nameof(HasPositions));
     }
