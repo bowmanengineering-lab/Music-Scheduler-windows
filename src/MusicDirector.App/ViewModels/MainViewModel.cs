@@ -316,7 +316,7 @@ public sealed partial class MainViewModel : ObservableObject
         "log" => new LogEditViewModel(this, parameter as LogEditViewModel.OpenRequest),
         "grid" => new WeekGridViewModel(this),
         "library" => new LibraryViewModel(this),
-        "clocks" => new ClocksViewModel(this, parameter as string),
+        "clocks" => new ClocksViewModel(this, parameter as ClocksViewModel.OpenRequest),
         "events" => new EventsViewModel(this),
         "rules" => new RulesViewModel(this),
         "categories" => new CategoriesViewModel(this),

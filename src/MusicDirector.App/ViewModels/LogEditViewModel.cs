@@ -307,7 +307,13 @@ public sealed partial class LogEditViewModel : ViewModelBase
         ClockLabel = list.Count == 0 ? "" : list.Count == 1 ? $"Clock: {list[0].Name}" : $"Clocks: {string.Join(", ", list.Select(c => c.Name))} (by hour)";
     }
     /// <summary>Open a clock in the clock editor (asks first when this log has unsaved work).</summary>
-    public Task OpenClock(string clockId) => _main.Navigate("clocks", clockId);
+    public Task OpenClock(string clockId, EntryRow? row = null)
+    {
+        var at = row ?? SelectedEntry;   // the log is reopened on this line, where you left off
+        var pos = row is not null && _entryClock.GetValueOrDefault(row.Id) == clockId && !string.IsNullOrEmpty(row.Entry.ClockPositionId) ? row.Entry.ClockPositionId : null;
+        var back = Log is null ? null : new OpenRequest(Log.Log.Id, at?.Id);
+        return _main.Navigate("clocks", new ClocksViewModel.OpenRequest(clockId, pos, back, "← Back to log " + LogDate));
+    }
 
     private void BuildRows(ScheduleService.LogView view)
     {

@@ -232,12 +232,22 @@ public sealed record EventChoice(string EventId, string Label);
 public sealed partial class ClocksViewModel : ViewModelBase
 {
     private readonly MainViewModel _main;
-    private string? _openClockId;   // a clock another page asked to have open (the Log Editor's right-click)
+    /// <summary>Another page asking for a clock to be opened: which clock, which position to show, and where the back arrow returns to.</summary>
+    public sealed record OpenRequest(string ClockId, string? PositionId = null, LogEditViewModel.OpenRequest? BackToLog = null, string BackLabel = "");
+    private OpenRequest? _openRequest;
+    [ObservableProperty] private string _backLabel = "";
+    public bool HasBack => _back is not null;
+    private LogEditViewModel.OpenRequest? _back;
+    /// <summary>Raised when a position was asked for, so the view can scroll to it and mark it.</summary>
+    public event Action<PositionVm>? PositionTargeted;
 
-    public ClocksViewModel(MainViewModel main, string? openClockId = null)
+    [RelayCommand]
+    private async Task BackToLog() { if (_back is not null) await _main.Navigate("log", _back); }
+
+    public ClocksViewModel(MainViewModel main, OpenRequest? open = null)
     {
         _main = main;
-        _openClockId = openClockId;
+        _openRequest = open; _back = open?.BackToLog; BackLabel = open?.BackLabel ?? "";
         RuleEditor = new RuleListViewModel(showColor: false, offerAutomationCategory: false);
         RuleEditor.EstimateProvider = RuleEstimateFor;
         RuleEditor.Changed += () => { if (RuleCategory is not null) { _pendingRules[RuleCategory.Category.Id] = RuleEditor.ToRules(); RulesDirty = true; RuleCategory.HasRules = RuleEditor.Rules.Count > 0; } };
@@ -308,8 +318,12 @@ public sealed partial class ClocksViewModel : ViewModelBase
     public override Task OnActivatedAsync() => RunAsync(async () =>
     {
         await LoadAsync(keepSelection: true);
-        var open = _openClockId; _openClockId = null;   // only the first time: coming back later keeps whatever the user chose
-        if (open is not null && Clocks.FirstOrDefault(c => c.Clock.Id == open) is { } item) await SelectClock(item);
+        var req = _openRequest; _openRequest = null;   // only the first time: coming back later keeps whatever the user chose
+        if (req is not null && Clocks.FirstOrDefault(c => c.Clock.Id == req.ClockId) is { } item)
+        {
+            await SelectClock(item);
+            if (req.PositionId is not null && Positions.FirstOrDefault(p => p.Id == req.PositionId) is { } pos) { Tab = 0; PositionTargeted?.Invoke(pos); }
+        }
     });
 
     /// <summary>Fetch off the UI thread, then apply on it. Callers await this, so the lists are

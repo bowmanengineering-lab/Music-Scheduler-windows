@@ -197,7 +197,7 @@ public partial class LogEditView : UserControl
         {
             if (items.Count > 0) items.Add(new Separator());
             var editClock = new MenuItem { Header = $"Edit clock \"{clk.Name}\"…" };
-            editClock.Click += async (_, _) => await _vm.OpenClock(clk.Id);
+            editClock.Click += async (_, _) => await _vm.OpenClock(clk.Id, row);
             items.Add(editClock);
         }
         if (items.Count == 0) return;

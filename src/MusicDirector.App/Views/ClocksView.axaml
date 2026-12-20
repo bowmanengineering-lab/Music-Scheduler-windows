@@ -57,6 +57,7 @@
   <DockPanel>
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
       <Button DockPanel.Dock="Right" Classes="primary" Content="+ New Clock" Command="{Binding NewClockCommand}" />
+      <Button DockPanel.Dock="Left" Classes="sm" Content="{Binding BackLabel}" Command="{Binding BackToLogCommand}" IsVisible="{Binding HasBack}" Margin="0,0,14,0" VerticalAlignment="Center" ToolTip.Tip="Return to the log you were editing, on the same line" />
       <TextBlock Classes="h1" Text="Format Clocks" VerticalAlignment="Center" />
     </DockPanel>
     <TextBlock DockPanel.Dock="Top" Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" Margin="0,0,0,8" />

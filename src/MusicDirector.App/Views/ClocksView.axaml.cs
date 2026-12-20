@@ -17,6 +17,12 @@ public partial class ClocksView : UserControl
         // (clicking a line's background leaves the focus in whatever had it before), and before a focused ComboBox sees them
         AttachedToVisualTree += (_, _) => { _top?.RemoveHandler(KeyDownEvent, OnPositionKeyDown); _top = TopLevel.GetTopLevel(this); _top?.AddHandler(KeyDownEvent, OnPositionKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true); };
         DetachedFromVisualTree += (_, _) => { _top?.RemoveHandler(KeyDownEvent, OnPositionKeyDown); _top = null; };
+        DataContextChanged += (_, _) =>
+        {
+            if (_hooked is not null) _hooked.PositionTargeted -= OnPositionTargeted;
+            _hooked = DataContext as ClocksViewModel;
+            if (_hooked is not null) _hooked.PositionTargeted += OnPositionTargeted;
+        };
         AddHandler(PointerPressedEvent, OnPositionPressedForDrag, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerMovedEvent, OnPositionMovedForDrag, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerPressedEvent, OnPositionRightClick, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -81,6 +87,18 @@ public partial class ClocksView : UserControl
         }
     }
     private Border? _mark;
+    private ClocksViewModel? _hooked;
+
+    /// <summary>A position was asked for (right-click, Edit clock, in the Log Editor): mark it as the current line and scroll it into view.</summary>
+    private void OnPositionTargeted(PositionVm pos)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            var row = this.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("posrow") && ReferenceEquals(b.DataContext, pos));
+            if (row is null) return;
+            SetCurrent(row); row.BringIntoView();
+        }, Avalonia.Threading.DispatcherPriority.Background);
+    }
     private void ClearMark() { _mark?.Classes.Set("droptarget", false); _mark?.Classes.Set("dropbelow", false); _mark = null; }
 
     /// <summary>Alt+Up / Alt+Down move the position that has keyboard focus (the keyboard way of dragging it).</summary>
