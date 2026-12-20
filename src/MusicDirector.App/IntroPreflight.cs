@@ -26,7 +26,7 @@ public static class IntroPreflight
         // a CPU without AVX (an old one, or some virtual machines) needs the "no AVX" build of Whisper
         if (RuntimeInformation.ProcessArchitecture == Architecture.X64 && !System.Runtime.Intrinsics.X86.Avx.IsSupported)
             return File.Exists(Path.Combine(dir, "runtimes", "noavx", "win-x64", "whisper.dll")) ? null
-                : "This computer's processor has no AVX support, and the \"no AVX\" Whisper files (runtimes\noavx\win-x64\whisper.dll) are missing from the Music Director folder. Reinstall Music Director to restore them.";
+                : "This computer's processor has no AVX support, and the \"no AVX\" Whisper files (runtimes/noavx/win-x64/whisper.dll) are missing from the Music Director folder. Reinstall Music Director to restore them.";
         if (File.Exists(Path.Combine(dir, "runtimes", rid, "whisper.dll")) || File.Exists(Path.Combine(dir, "whisper.dll"))) return null;
         return $"The Whisper program files (runtimes\\{rid}\\whisper.dll) are missing from the Music Director folder, so intro detection cannot run. Reinstall Music Director to restore them.";
     }
