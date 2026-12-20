@@ -11,7 +11,7 @@
     <RootNamespace>MusicDirector.App</RootNamespace>
     <AssemblyName>MusicDirector</AssemblyName>
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
-    <Version>1.0.76</Version>
+    <Version>1.0.77</Version>
     <Company>Bowman Engineering</Company>
     <Product>Music Director</Product>
     <Description>Music Director desktop</Description>
