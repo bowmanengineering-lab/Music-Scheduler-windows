@@ -32,18 +32,23 @@ public sealed partial class EntryRow : ObservableObject
     public bool IsMusic => View.IsMusic;
     public bool IsUnscheduled => IsMusic && Entry.SongId is null;
     public bool IsSpotBreak => View.PositionType == "spot_break";
-    public string CatCode => Category?.ShortCode ?? "—";
-    public string CatColor => Category?.Color ?? "#888888";
+    /// <summary>A line that is an event rather than a song: a FAAI breaknote, or a liner, jingle, sweeper, news or promo event.</summary>
+    public bool IsEventItem => !HasSong && View.PositionType is "faai" or "liner" or "jingle" or "sweeper" or "news" or "promo" && (View.EventTitle.Length > 0 || View.EventId.Length > 0);
+    private string EventLabel => View.EventTitle.Length > 0 ? View.EventTitle : View.EventId;
+    private string EventKind => View.PositionType switch { "faai" => "FAAI", "liner" => "Liner", "jingle" => "Jingle", "sweeper" => "Sweeper", "news" => "News", "promo" => "Promo", _ => View.PositionType };
+    public string CatCode => IsEventItem && Category is null ? View.PositionType switch { "faai" => "FAAI", "liner" => "LIN", "jingle" => "JNG", "sweeper" => "SWP", "news" => "NWS", "promo" => "PRO", _ => "—" } : Category?.ShortCode ?? "—";
+    public string CatColor => IsEventItem && Category is null ? View.PositionType switch { "faai" => "#2c7be5", "jingle" => "#d35400", "sweeper" => "#16a085", "news" => "#8A2D1E", "promo" => "#8e44ad", _ => "#7f8c8d" } : Category?.Color ?? "#888888";
     public bool IsTimesync => View.PositionType == "timesync";
     public string Title => HasSong ? Entry.Song!.Title : IsUnscheduled ? "UNSCHEDULED POSITION" : IsTimesync ? "⏱ TIMESYNC — next hour starts at :00"
         : IsSpotBreak ? (View.EventTitle.Length > 0 ? View.EventTitle : View.EventId.Length > 0 ? View.EventId : "Spot Break") + (View.EventStartsAtSeconds is int s ? $"  @ {s / 60:00}:{s % 60:00}" : "")
+        : IsEventItem ? $"{EventKind}: {EventLabel}"
         : View.Notes.Length > 0 ? View.Notes : Category?.Name ?? "—";
-    public string TitleColor => IsUnscheduled ? Converters.Ink.Danger : IsTimesync ? Converters.Ink.Muted : IsSpotBreak ? Converters.Ink.Warn : HasSong ? Converters.Ink.Text : Converters.Ink.Muted;
+    public string TitleColor => IsUnscheduled ? Converters.Ink.Danger : IsTimesync ? Converters.Ink.Muted : IsSpotBreak ? Converters.Ink.Warn : HasSong || IsEventItem ? Converters.Ink.Text : Converters.Ink.Muted;
     public bool TitleItalic => !HasSong && !IsUnscheduled && !IsSpotBreak && View.Notes.Length > 0;
     public string Artist => Entry.Song?.Artist?.Name ?? "";
-    public string Dur => HasSong ? Converters.Fmt.Ms(Entry.Song!.DurationMs) : "";
-    public string Score => double.TryParse(Entry.RotationScore, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d.ToString("0.0") : "";
-    public double Opacity => IsMusic ? 1 : 0.55;
+    public string Dur => HasSong ? Converters.Fmt.Ms(Entry.Song!.DurationMs) : IsEventItem && View.BreakDurationMs > 0 ? Converters.Fmt.Ms(View.BreakDurationMs) : "";
+    public string Score => IsEventItem ? "" : double.TryParse(Entry.RotationScore, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d.ToString("0.0") : "";
+    public double Opacity => IsMusic || IsEventItem ? 1 : 0.55;
     public bool ShowPick => IsUnscheduled;
     public bool ShowReplace => IsMusic && HasSong;
     public List<FlagChip> Flags
