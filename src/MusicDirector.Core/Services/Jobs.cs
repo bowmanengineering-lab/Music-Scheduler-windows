@@ -190,6 +190,9 @@ public sealed class IntroJob
     public int Completed => Results.Count;
     public string Status { get; private set; } = "running";
     public string? Error { get; private set; }
+    /// <summary>The song being listened to and how far through it the detector is (0 to 1); a slow processor can spend minutes on one song.</summary>
+    public string CurrentTitle { get; private set; } = "";
+    public double Fraction { get; private set; }
     public List<ItemResult> Results { get; } = new();
     public string ModelSize { get; }
     public bool WriteCart { get; }
@@ -227,7 +230,8 @@ public sealed class IntroJob
                 var resolved = AudioPaths.ResolveAudioFile(fpath, _musicFolder);
                 if (resolved is null) { Record(new ItemResult { SongId = songId, Title = title, File = fpath, Status = "skipped", Reason = "file not found" }); continue; }
                 IntroDetector.Result r;
-                try { r = await _detector.DetectAsync(resolved, ModelSize, IntroDetector.MaxSeconds, ct); }
+                CurrentTitle = title; Fraction = 0; Changed?.Invoke();
+                try { r = await _detector.DetectAsync(resolved, ModelSize, IntroDetector.MaxSeconds, ct, new Progress<double>(f => { Fraction = f; Changed?.Invoke(); })); }
                 catch (OperationCanceledException) { break; }
                 catch (Exception e) { Record(new ItemResult { SongId = songId, Title = title, File = fpath, Status = "error", Reason = "detection failed: " + e.Message }); continue; }
                 if (r.Error is not null) { Record(new ItemResult { SongId = songId, Title = title, File = fpath, Status = "error", Reason = r.Error }); continue; }
@@ -244,6 +248,7 @@ public sealed class IntroJob
 
     private void Record(ItemResult r)
     {
+        Fraction = 0;
         lock (Results) Results.Add(r);
         Changed?.Invoke();
     }

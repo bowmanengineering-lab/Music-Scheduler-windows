@@ -124,7 +124,9 @@ public sealed partial class ImportViewModel : ViewModelBase
     public bool IntroRunning => IntroStatus == "running";
     public bool IntroFinished => IntroStatus is "done" or "cancelled" or "failed";
     public string IntroProgress => $"{IntroDone}/{IntroTotal}";
-    public double IntroPct => IntroTotal == 0 ? 0 : IntroDone * 100.0 / IntroTotal;
+    [ObservableProperty] private double _introFraction;   // how far through the song being listened to
+    partial void OnIntroFractionChanged(double value) => OnPropertyChanged(nameof(IntroPct));
+    public double IntroPct => IntroTotal == 0 ? 0 : Math.Min(100.0, (IntroDone + IntroFraction) * 100.0 / IntroTotal);
 
     // ── File-name reading for MP3s without ID3 tags ───────────────────────────
     public sealed record PatternChoice(FilenamePattern Pattern, string Label);
@@ -491,7 +493,7 @@ public sealed partial class ImportViewModel : ViewModelBase
     private void OnIntroChanged(IntroJob job)
     {
         if (job != _introJob) return;
-        IntroDone = job.Completed;
+        IntroDone = job.Completed; IntroFraction = job.IsRunning ? job.Fraction : 0;
         if (job.IsRunning) return;
         IntroStatus = job.Status;
         if (job.Status == "done")

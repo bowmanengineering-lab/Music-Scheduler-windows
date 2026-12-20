@@ -78,7 +78,7 @@ public sealed class IntroDetector : IDisposable
 
     /// <summary>Detect the first vocal. IntroSeconds null with no error means no vocal was found in
     /// the first maxSeconds: unknown, not an intro of 0.</summary>
-    public async Task<Result> DetectAsync(string filePath, string modelSize = "small", int maxSeconds = MaxSeconds, CancellationToken ct = default)
+    public async Task<Result> DetectAsync(string filePath, string modelSize = "small", int maxSeconds = MaxSeconds, CancellationToken ct = default, IProgress<double>? progress = null)
     {
         if (!AllowedModels.Contains(modelSize)) return new Result(null, "", $"Unsupported Whisper model: {modelSize}");
         if (!IsModelDownloaded(modelSize)) return new Result(null, "", $"Whisper model '{modelSize}' is not downloaded");
@@ -131,15 +131,21 @@ public sealed class IntroDetector : IDisposable
 
         double? bestTime = null;
         var bestWords = new List<string>();
+        progress?.Report(0.05);   // the audio is decoded and prepared; the listening starts
+        int chunkNo = 0;
         foreach (var offset in offsets)
         {
             ct.ThrowIfCancellationRequested();
+            progress?.Report(0.05 + 0.95 * chunkNo++ / offsets.Count);
             var chunk = new float[chunkLen];
             Array.Copy(full, offset, chunk, 0, Math.Min(chunkLen, full.Length - offset));
             var words = new List<(double Time, string Word)>();
             try
             {
-                await using var processor = factory.CreateBuilder().WithLanguage("en").WithTokenTimestamps().WithNoContext().Build();
+                var chunkIndex = chunkNo - 1;
+                var builder = factory.CreateBuilder().WithLanguage("en").WithTokenTimestamps().WithNoContext();
+                if (progress is not null) builder = builder.WithProgressHandler(pct => progress.Report(0.05 + 0.95 * (chunkIndex + Math.Clamp(pct, 0, 100) / 100.0) / offsets.Count));   // a slow processor spends minutes inside one chunk
+                await using var processor = builder.Build();
                 await foreach (var seg in processor.ProcessAsync(chunk, ct))
                 {
                     if (seg.NoSpeechProbability > 0.85) continue;

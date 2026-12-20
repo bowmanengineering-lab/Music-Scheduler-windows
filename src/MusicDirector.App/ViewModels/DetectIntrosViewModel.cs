@@ -57,8 +57,13 @@ public sealed partial class DetectIntrosViewModel : ViewModelBase
     public bool SourceArtist { get => Source == "artist"; set { if (value) Source = "artist"; } }
     public bool IsIdle => Phase == "idle"; public bool IsRunning => Phase == "running"; public bool IsReview => Phase == "review"; public bool IsDone => Phase == "done"; public bool IsCancelled => Phase == "cancelled";
     public bool CanStart => !(Source == "category" && Category?.Id is null) && !(Source == "artist" && (Artist is null || Artist.Id.Length == 0));
-    public string StatusLine => Status switch { "running" => $"Running — {Completed} / {Total}", "done" => "Completed", "cancelled" => "Cancelled", _ => $"Failed: {JobError}" };
-    public double Pct => Total == 0 ? 0 : Completed * 100.0 / Total;
+    private static string SlowNote => System.Runtime.Intrinsics.X86.Avx.IsSupported || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64 ? "" : " (this processor has no AVX, so listening is slow)";
+    public string StatusLine => Status switch { "running" => $"Running — {Completed} / {Total}" + (CurrentTitle.Length > 0 ? $" — listening to {CurrentTitle}" : "") + SlowNote, "done" => "Completed", "cancelled" => "Cancelled", _ => $"Failed: {JobError}" };
+    [ObservableProperty] private double _fraction;       // how far through the song being listened to
+    [ObservableProperty] private string _currentTitle = "";
+    partial void OnFractionChanged(double value) { OnPropertyChanged(nameof(Pct)); OnPropertyChanged(nameof(PctText)); }
+    partial void OnCurrentTitleChanged(string value) => OnPropertyChanged(nameof(StatusLine));
+    public double Pct => Total == 0 ? 0 : Math.Min(100.0, (Completed + Fraction) * 100.0 / Total);
     public string PctText => $"{Pct:0}%";
     public string BarColor => Status switch { "running" => "#4f8ef7", "done" => "#3dbf7d", "cancelled" => "#7f8c8d", _ => "#e05c5c" };
     public int AcceptedCount => Results.Count(r => r.IsOk && r.Accepted);
@@ -121,7 +126,7 @@ public sealed partial class DetectIntrosViewModel : ViewModelBase
             row.PropertyChanged += (_, _) => ResultsChanged();
             if (Phase == "running") Results.Insert(0, row); else Results.Add(row);
         }
-        Completed = job.Completed; Status = job.Status; JobError = job.Error;
+        Completed = job.Completed; Status = job.Status; JobError = job.Error; Fraction = job.IsRunning ? job.Fraction : 0; CurrentTitle = job.IsRunning ? job.CurrentTitle : "";
         if (!job.IsRunning && Phase == "running")
         {
             if (job.Status == "done")

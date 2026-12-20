@@ -206,7 +206,9 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     public bool ShowIntroBar => IntroTotal > 0 && IntroStatus.Length > 0;
     public bool IntroRunning => IntroStatus == "running";
     public string IntroBarText => $"Intro detection: {IntroDone} of {IntroTotal} songs · {IntroPct:0}%" + IntroStatus switch { "running" => " — listening to the audio, this takes a while", "done" => " ✓ complete", "cancelled" => " cancelled", "failed" => " ✗ failed", _ => "" };
-    public double IntroPct => IntroTotal == 0 ? 0 : IntroDone * 100.0 / IntroTotal;
+    [ObservableProperty] private double _introFraction;   // how far through the song being listened to
+    partial void OnIntroFractionChanged(double value) { OnPropertyChanged(nameof(IntroPct)); OnPropertyChanged(nameof(IntroBarText)); }
+    public double IntroPct => IntroTotal == 0 ? 0 : Math.Min(100.0, (IntroDone + IntroFraction) * 100.0 / IntroTotal);
     public string TabAll => $"All ({Rows.Count})"; public string TabHigh => $"High ({Rows.Count(r => r.Confidence == "high")})"; public string TabMedium => $"Medium ({Rows.Count(r => r.Confidence == "medium")})";
     public string TabLow => $"Low ({Rows.Count(r => r.Confidence == "low")})"; public string TabNone => $"No Match ({Rows.Count(r => r.NoMatch)})";
     public bool TabIsAll => Tab == "all"; public bool TabIsHigh => Tab == "high"; public bool TabIsMedium => Tab == "medium"; public bool TabIsLow => Tab == "low"; public bool TabIsNone => Tab == "none";
@@ -550,7 +552,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
         job.Changed += () => OnUi(() =>
         {
             if (job != _introJob) return;
-            IntroDone = job.Completed; IntroStatus = job.Status;
+            IntroDone = job.Completed; IntroStatus = job.Status; IntroFraction = job.IsRunning ? job.Fraction : 0;
             if (job.IsRunning) return;
             _introJob = null;   // the first finished notification handles the job; later ones for it are ignored
             if (job.Status == "done")
