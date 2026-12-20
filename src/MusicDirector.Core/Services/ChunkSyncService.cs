@@ -18,11 +18,11 @@ public sealed class ChunkSyncService
     public ChunkSyncService(Db db) => _db = db;
 
     public Task<ChunkSyncResult> RunAsync(Tenant t, string? categoryId, bool dryRun, string musicFolder, bool allowOutsideMusicFolder,
-        IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default)
-        => Task.Run(() => Run(t, categoryId, dryRun, musicFolder, allowOutsideMusicFolder, progress, ct), ct);
+        IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default, int parallelism = 8)
+        => Task.Run(() => Run(t, categoryId, dryRun, musicFolder, allowOutsideMusicFolder, progress, ct, parallelism), ct);
 
     public ChunkSyncResult Run(Tenant t, string? categoryId, bool dryRun, string musicFolder, bool allowOutsideMusicFolder,
-        IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default)
+        IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default, int parallelism = 8)
     {
         List<Song> songs; Dictionary<string, string> artists;
         using (var c = _db.Open())
@@ -33,65 +33,72 @@ public sealed class ChunkSyncService
         }
         int done = 0, complete = 0, written = 0, added = 0, skipped = 0, failed = 0; var problems = new List<string>();
         var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var s in songs)
+        // Several files at once: on a network drive each one spends most of its time waiting. Each file is still handled by one thread alone.
+        var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, parallelism), CancellationToken = ct };
+        try
         {
-            if (ct.IsCancellationRequested) return new(done, complete, written, added, skipped, failed, problems, true);
-            progress?.Report(new(done, songs.Count, s.Title));
-            done++;
-            var label = string.IsNullOrWhiteSpace(s.Title) ? s.Id : s.Title;
-            try
+            Parallel.ForEach(songs, options, s =>
             {
-                // the song's own file only: a rooted path as stored, or a relative one under the music folder. The fallback to "music folder + file name" is never used
-                var stored = (s.FilePath ?? "").Trim();
-                string? path = null;
-                if (Path.IsPathRooted(stored)) { if (File.Exists(stored)) path = stored; }
-                else if (musicFolder.Length > 0 && File.Exists(Path.Combine(musicFolder, stored))) path = Path.Combine(musicFolder, stored);
-                if (path is null) { skipped++; Note(problems, $"{label}: audio file not found"); continue; }
-                if (!allowOutsideMusicFolder && musicFolder.Length > 0 && !AudioPaths.IsUnder(path, musicFolder)) { skipped++; Note(problems, $"{label}: outside the music folder"); continue; }
-                if (!seenFiles.Add(AudioPaths.NormalizePathKey(path))) { skipped++; Note(problems, $"{label}: another song uses the same file"); continue; }
-                if (!allowOutsideMusicFolder && musicFolder.Length > 0 && !AudioPaths.IsUnder(path, musicFolder)) { skipped++; Note(problems, $"{label}: outside the music folder"); continue; }
-                var parsed = RiffParser.ParseFile(path);
-                // the chunks are found by walking the file, not by the head/tail scan: a CART chunk behind a big trailing tag must not be added twice
-                var cartNow = RiffParser.ReadCartChunk(path);
-                bool hasCart = cartNow is not null;
-                bool hasScot = RiffParser.FindChunk(path, "scot") is not null;
-                int? sr = parsed.Fmt?.SampleRate ?? RiffParser.ReadSampleRate(path);
-                int intro = s.IntroDurationMs ?? 0, eom = s.SeguePointMs;
-                int audioMs = parsed.DurationMs > 0 ? parsed.DurationMs : s.DurationMs;
-                // a value that does not fit the audio is not written into the file (the reader would ignore it anyway)
-                if (audioMs > 0 && intro >= audioMs) { Note(problems, $"{label}: library intro is longer than the song, not written"); intro = 0; }
-                if (audioMs > 0 && eom >= audioMs) { Note(problems, $"{label}: library EOM is past the end of the song, not written"); eom = 0; }
-                bool cartIntroMissing = intro > 0 && (cartNow?.IntroMs(sr ?? 44100) ?? 0) <= 0;
-                bool cartEomMissing = eom > 0 && (cartNow?.SegueMs(sr ?? 44100) ?? 0) <= 0;
-                bool scotIntroMissing = intro >= 500 && intro < 99500 && hasScot && RiffParser.ScotTimerMs(path, "INT") is 0;   // the SCOT chunk holds whole seconds, 1 to 99
-                bool scotEomMissing = eom >= 50 && hasScot && RiffParser.ScotTimerMs(path, "SEG") is 0;
-                if (hasCart && !cartIntroMissing && !cartEomMissing && !scotIntroMissing && !scotEomMissing) { complete++; continue; }
-                if (dryRun) { written++; if (!hasCart) added++; continue; }
+                var n = Interlocked.Increment(ref done);
+                progress?.Report(new(n - 1, songs.Count, s.Title));
+                var label = string.IsNullOrWhiteSpace(s.Title) ? s.Id : s.Title;
+                try
+                {
+                    // the song's own file only: a rooted path as stored, or a relative one under the music folder. The fallback to "music folder + file name" is never used
+                    var stored = (s.FilePath ?? "").Trim();
+                    string? path = null;
+                    if (Path.IsPathRooted(stored)) { if (File.Exists(stored)) path = stored; }
+                    else if (musicFolder.Length > 0 && File.Exists(Path.Combine(musicFolder, stored))) path = Path.Combine(musicFolder, stored);
+                    if (path is null) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: audio file not found"); return; }
+                    if (!allowOutsideMusicFolder && musicFolder.Length > 0 && !AudioPaths.IsUnder(path, musicFolder)) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: outside the music folder"); return; }
+                    if (!SeenFirst(seenFiles, AudioPaths.NormalizePathKey(path))) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: another song uses the same file"); return; }
+                    if (!allowOutsideMusicFolder && musicFolder.Length > 0 && !AudioPaths.IsUnder(path, musicFolder)) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: outside the music folder"); return; }
+                    var parsed = RiffParser.ParseFile(path);
+                    // the chunks are found by walking the file, not by the head/tail scan: a CART chunk behind a big trailing tag must not be added twice
+                    var cartNow = RiffParser.ReadCartChunk(path);
+                    bool hasCart = cartNow is not null;
+                    bool hasScot = RiffParser.FindChunk(path, "scot") is not null;
+                    int? sr = parsed.Fmt?.SampleRate ?? RiffParser.ReadSampleRate(path);
+                    int intro = s.IntroDurationMs ?? 0, eom = s.SeguePointMs;
+                    int audioMs = parsed.DurationMs > 0 ? parsed.DurationMs : s.DurationMs;
+                    // a value that does not fit the audio is not written into the file (the reader would ignore it anyway)
+                    if (audioMs > 0 && intro >= audioMs) { Note(problems, $"{label}: library intro is longer than the song, not written"); intro = 0; }
+                    if (audioMs > 0 && eom >= audioMs) { Note(problems, $"{label}: library EOM is past the end of the song, not written"); eom = 0; }
+                    bool cartIntroMissing = intro > 0 && (cartNow?.IntroMs(sr ?? 44100) ?? 0) <= 0;
+                    bool cartEomMissing = eom > 0 && (cartNow?.SegueMs(sr ?? 44100) ?? 0) <= 0;
+                    bool scotIntroMissing = intro >= 500 && intro < 99500 && hasScot && RiffParser.ScotTimerMs(path, "INT") is 0;   // the SCOT chunk holds whole seconds, 1 to 99
+                    bool scotEomMissing = eom >= 50 && hasScot && RiffParser.ScotTimerMs(path, "SEG") is 0;
+                    if (hasCart && !cartIntroMissing && !cartEomMissing && !scotIntroMissing && !scotEomMissing) { Interlocked.Increment(ref complete); return; }
+                    if (dryRun) { Interlocked.Increment(ref written); if (!hasCart) Interlocked.Increment(ref added); return; }
 
-                var seed = new RiffParser.CartSeed(s.Title ?? "", artists.GetValueOrDefault(s.ArtistId ?? "") ?? "", s.CutId ?? "");
-                var errs = new List<string>(); bool touched = false;
-                if (!hasCart)
-                {
-                    var add = RiffParser.AppendCartChunk(path, seed);
-                    if (add.Ok) { added++; touched = true; cartIntroMissing = intro > 0; cartEomMissing = eom > 0; }
-                    else errs.Add("no CART chunk added: " + add.Detail);
+                    var seed = new RiffParser.CartSeed(s.Title ?? "", artists.GetValueOrDefault(s.ArtistId ?? "") ?? "", s.CutId ?? "");
+                    var errs = new List<string>(); bool touched = false;
+                    if (!hasCart)
+                    {
+                        var add = RiffParser.AppendCartChunk(path, seed);
+                        if (add.Ok) { Interlocked.Increment(ref added); touched = true; cartIntroMissing = intro > 0; cartEomMissing = eom > 0; }
+                        else errs.Add("no CART chunk added: " + add.Detail);
+                    }
+                    if (hasCart || touched)
+                    {
+                        if (cartIntroMissing) Step(RiffParser.WriteCartTimerMs(path, "INT", 'e', intro, onlyIfEmpty: true, seed: seed, cartOnly: true), "intro (CART)", errs, ref touched);
+                        if (cartEomMissing) Step(RiffParser.WriteCartTimerMs(path, "SEG", 's', eom, onlyIfEmpty: true, seed: seed, cartOnly: true), "EOM (CART)", errs, ref touched);
+                    }
+                    if (scotIntroMissing) Step(RiffParser.WriteScotTimerMs(path, "INT", intro, onlyIfEmpty: true), "intro (SCOT)", errs, ref touched);
+                    if (scotEomMissing) Step(RiffParser.WriteScotTimerMs(path, "SEG", eom, onlyIfEmpty: true), "EOM (SCOT)", errs, ref touched);
+                    if (errs.Count > 0) { Interlocked.Increment(ref failed); Note(problems, $"{label}: " + string.Join("; ", errs)); }
+                    if (touched) Interlocked.Increment(ref written);
+                    else if (errs.Count == 0) Interlocked.Increment(ref complete);
                 }
-                if (hasCart || touched)
-                {
-                    if (cartIntroMissing) Step(RiffParser.WriteCartTimerMs(path, "INT", 'e', intro, onlyIfEmpty: true, seed: seed, cartOnly: true), "intro (CART)", errs, ref touched);
-                    if (cartEomMissing) Step(RiffParser.WriteCartTimerMs(path, "SEG", 's', eom, onlyIfEmpty: true, seed: seed, cartOnly: true), "EOM (CART)", errs, ref touched);
-                }
-                if (scotIntroMissing) Step(RiffParser.WriteScotTimerMs(path, "INT", intro, onlyIfEmpty: true), "intro (SCOT)", errs, ref touched);
-                if (scotEomMissing) Step(RiffParser.WriteScotTimerMs(path, "SEG", eom, onlyIfEmpty: true), "EOM (SCOT)", errs, ref touched);
-                if (errs.Count > 0) { failed++; Note(problems, $"{label}: " + string.Join("; ", errs)); }
-                if (touched) written++;
-                else if (errs.Count == 0) complete++;
-            }
-            catch (Exception e) { failed++; Note(problems, $"{label}: {e.Message}"); }
+                catch (Exception e) { Interlocked.Increment(ref failed); Note(problems, $"{label}: {e.Message}"); }
+            });
         }
+        catch (OperationCanceledException) { return new(done, complete, written, added, skipped, failed, problems, true); }
         progress?.Report(new(done, songs.Count, ""));
         return new(done, complete, written, added, skipped, failed, problems, false);
     }
+
+    private static bool SeenFirst(HashSet<string> seen, string key) { lock (seen) return seen.Add(key); }
 
     private static void Step((bool Ok, string Detail) r, string what, List<string> errs, ref bool touched)
     {
@@ -99,5 +106,5 @@ public sealed class ChunkSyncService
         else if (r.Detail != RiffParser.TimerAlreadySet) errs.Add($"{what}: {r.Detail}");
     }
 
-    private static void Note(List<string> problems, string line) { if (problems.Count < 500) problems.Add(line); }
+    private static void Note(List<string> problems, string line) { lock (problems) { if (problems.Count < 500) problems.Add(line); } }
 }
