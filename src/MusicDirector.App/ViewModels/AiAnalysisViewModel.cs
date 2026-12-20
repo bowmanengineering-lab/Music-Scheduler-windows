@@ -331,6 +331,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     private async Task Analyze()
     {
         if (!CanAnalyze) return;
+        if (OptIntros && !await IntroPreflight.EnsureReadyAsync(_main.State, IntroModel)) return;
         var scope = ScopeSongs;
         var genderNeed = OptGender ? GenderCandidates(scope) : new List<Song>();
         if (OptGender && !OptCategory && !OptTitles && genderNeed.Count == 0 && !OptKey && !OptBpm && !OptIntros && !OptEom)

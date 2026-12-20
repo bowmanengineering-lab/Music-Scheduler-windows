@@ -34,6 +34,18 @@ public sealed class IntroDetector : IDisposable
 
     public bool IsModelDownloaded(string modelSize) => File.Exists(ModelPath(modelSize));
 
+    /// <summary>Sizes of the published ggml models, to recognise an incomplete download.</summary>
+    public static readonly IReadOnlyDictionary<string, long> ExpectedModelBytes = new Dictionary<string, long> { ["tiny"] = 77_691_713, ["base"] = 147_951_465, ["small"] = 487_601_967 };
+
+    /// <summary>"missing" or "incomplete" when the model file cannot be used, else null.</summary>
+    public string? ModelProblem(string modelSize)
+    {
+        var path = ModelPath(modelSize);
+        if (!File.Exists(path)) return "missing";
+        if (ExpectedModelBytes.TryGetValue(modelSize, out var expected) && new FileInfo(path).Length < expected * 0.98) return "incomplete";
+        return null;
+    }
+
     /// <summary>Download the ggml model from Hugging Face if it isn't present yet.</summary>
     public async Task EnsureModelAsync(string modelSize, IProgress<string>? progress = null, CancellationToken ct = default)
     {

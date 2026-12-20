@@ -140,4 +140,20 @@ public class ChunkSyncTests
         Assert.Equal(1200, p.Cart!.IntroMs(44100)); Assert.Equal(2500, p.Cart!.SegueMs(44100));
         Assert.Equal(0, svc.Run(env.T, null, false, env.Dir, true, replaceAll: true).Written);  // already matching: nothing to rewrite
     }
+
+    [Fact]
+    public void TheWhisperModelCheckSeesMissingAndIncompleteFiles()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "whisper-check-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var d = new IntroDetector(dir);
+            Assert.Equal("missing", d.ModelProblem("base"));
+            File.WriteAllBytes(d.ModelPath("base"), new byte[1_000_000]);
+            Assert.Equal("incomplete", d.ModelProblem("base"));
+            using (var f = File.OpenWrite(d.ModelPath("base"))) f.SetLength(IntroDetector.ExpectedModelBytes["base"]);
+            Assert.Null(d.ModelProblem("base"));
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
 }

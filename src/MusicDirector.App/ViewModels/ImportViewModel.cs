@@ -471,6 +471,7 @@ public sealed partial class ImportViewModel : ViewModelBase
         if (_importedIds.Count == 0) return;
         try
         {
+            if (!await IntroPreflight.EnsureReadyAsync(_main.State, IntroModel)) return;
             var t = _main.Tenant;
             var songs = await Task.Run(() => _main.State.Library.ListSongs(t));
             var work = songs.Where(s => _importedIds.Contains(s.Id) && s.FilePath.Length > 0).Select(s => (s.Id, s.Title, s.FilePath)).ToList();

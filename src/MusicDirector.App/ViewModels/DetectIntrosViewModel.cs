@@ -141,6 +141,7 @@ public sealed partial class DetectIntrosViewModel : ViewModelBase
         if (!CanStart) return;
         try
         {
+            if (!await IntroPreflight.EnsureReadyAsync(_main.State, Model)) return;   // a missing model is found out now, not after a run that does nothing
             var t = _main.Tenant;
             var songs = await Task.Run(() => _main.State.Library.ListSongs(t));
             IEnumerable<Song> q = songs.Where(s => s.FilePath.Trim().Length > 0);
