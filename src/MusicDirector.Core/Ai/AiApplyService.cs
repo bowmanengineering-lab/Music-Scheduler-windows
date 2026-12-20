@@ -257,7 +257,7 @@ public sealed class AiApplyService
         string? fileNote = cartNote;
         if (path is not null)
         {
-            var (ok, detail) = RiffParser.WriteCartSegueMs(path, eomMs, onlyIfEmpty: !replace);
+            var (ok, detail) = RiffParser.WriteCartSegueMs(path, eomMs, onlyIfEmpty: !replace, seed: SeedFor(c, row));
             if (!ok && detail == RiffParser.TimerAlreadySet) return new("kept");   // the file's own EOM stays; the library is left as it is
             // replacing: the library must not move away from the file. A chunk that cannot be updated leaves both as they were.
             if (!ok && replace && !detail.Contains("no CART chunk")) return new("refused", "the file's CART chunk could not be updated, so the old EOM was left in place: " + detail);
@@ -277,6 +277,13 @@ public sealed class AiApplyService
     /// <summary>The file whose CART chunk may be rewritten for a song, or (null, reason): the basename
     /// fallback is only used when no other song has a file of the same name, and writes stay
     /// inside the music folder when one is configured.</summary>
+    /// <summary>What a new CART chunk for this song is filled with.</summary>
+    public static RiffParser.CartSeed SeedFor(SqliteConnection c, Song row)
+    {
+        var artist = Db.Scalar(c, "SELECT name FROM artists WHERE id = @id", new { id = row.ArtistId })?.ToString() ?? "";
+        return new RiffParser.CartSeed(row.Title ?? "", artist, row.CutId ?? "");
+    }
+
     public static (string? Path, string Reason) CartWriteTarget(SqliteConnection c, Song row, string musicFolder)
     {
         var stored = (row.FilePath ?? "").Trim();
@@ -316,7 +323,7 @@ public sealed class AiApplyService
                     if (path is null) { errors.Add($"{label}: {why}{tail}"); if (!keepLibraryValueWhenCartFails) continue; }
                     else
                     {
-                        var (ok, detail) = RiffParser.WriteCartIntroMs(path, e.IntroMs);
+                        var (ok, detail) = RiffParser.WriteCartIntroMs(path, e.IntroMs, SeedFor(c, row));
                         if (!ok) { errors.Add($"{label}: CART not written ({detail}){tail}"); if (!keepLibraryValueWhenCartFails) continue; }
                         else cartWrites++;
                     }

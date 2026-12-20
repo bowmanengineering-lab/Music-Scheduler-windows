@@ -447,7 +447,10 @@ public static class RiffParser
     public const int TimerSize = 8;
 
     /// <summary>(data offset, chunk size) of the CART chunk, or null.</summary>
-    public static (long Offset, long Size)? FindCartChunk(string path)
+    public static (long Offset, long Size)? FindCartChunk(string path) => FindChunk(path, "cart");
+
+    /// <summary>(data offset, chunk size) of the first chunk with this id (any letter case: the reader accepts CART and cart alike), or null.</summary>
+    public static (long Offset, long Size)? FindChunk(string path, string id)
     {
         using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         var hdr = new byte[12];
@@ -456,10 +459,80 @@ public static class RiffParser
         while (ReadFully(f, ch) == 8)
         {
             long size = BinaryPrimitives.ReadUInt32LittleEndian(ch.AsSpan(4));
-            if (Encoding.ASCII.GetString(ch, 0, 4) == "cart") return (f.Position, size);
+            if (string.Equals(Encoding.ASCII.GetString(ch, 0, 4), id, StringComparison.OrdinalIgnoreCase)) return (f.Position, size);
             f.Seek(size + (size % 2), SeekOrigin.Current);
         }
         return null;
+    }
+
+    // ── SCOT timers (Scott Studios): intro = two text digits of whole seconds at 335, EOM = int32 tenths of a second at 84 ──
+
+    private const int ScotEomOffset = 84, ScotIntroOffset = 335;
+
+    /// <summary>The SCOT chunk's value for "INT" (ms, whole seconds) or "SEG" (ms, tenths), 0 when empty; null when there is no usable SCOT chunk.</summary>
+    public static int? ScotTimerMs(string path, string prefix)
+    {
+        var ch = FindChunk(path, "scot");
+        if (ch is null) return null;
+        var (off, size) = ch.Value;
+        using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (prefix == "INT")
+        {
+            if (size < 337) return null;
+            f.Seek(off + ScotIntroOffset, SeekOrigin.Begin);
+            var b = new byte[2]; ReadFully(f, b);
+            var t = Encoding.ASCII.GetString(b).Trim();
+            return Regex.IsMatch(t, "^[0-9]{1,2}$") ? int.Parse(t) * 1000 : 0;
+        }
+        if (size < 90) return null;
+        f.Seek(off + ScotEomOffset, SeekOrigin.Begin);
+        var e = new byte[4]; ReadFully(f, e);
+        if (e.All(x => x == (byte)' ')) return 0;
+        var v = BinaryPrimitives.ReadInt32LittleEndian(e);
+        return v > 0 ? v * 100 : 0;
+    }
+
+    /// <summary>Write the intro ("INT") or EOM ("SEG") into the file's SCOT chunk. A file with no SCOT chunk is left alone (false, "no SCOT chunk"): that format is never created here.</summary>
+    public static (bool Ok, string Detail) WriteScotTimerMs(string path, string prefix, int ms, bool onlyIfEmpty = false)
+    {
+        try
+        {
+            var ch = FindChunk(path, "scot");
+            if (ch is null) return (false, "no SCOT chunk");
+            var (off, size) = ch.Value;
+            using var f = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+            if (prefix == "INT")
+            {
+                if (size < 337) return (false, "the SCOT chunk is too small to hold an intro");
+                int secs = (int)Math.Round(ms / 1000.0, MidpointRounding.AwayFromZero);
+                if (secs < 1 || secs > 99) return (false, "the intro does not fit the SCOT chunk (whole seconds, 1 to 99)");
+                f.Seek(off + ScotIntroOffset, SeekOrigin.Begin);
+                var cur = new byte[2]; ReadFully(f, cur);
+                var curText = Encoding.ASCII.GetString(cur).Trim('\0', ' ');
+                bool curEmpty = curText.Length == 0 || curText.All(ch => ch == '0');
+                if (!curEmpty && !Regex.IsMatch(curText, "^[0-9]{1,2}$")) return (false, "the SCOT intro field holds something other than digits, so it was left alone");
+                if (onlyIfEmpty && !curEmpty) return (false, TimerAlreadySet);
+                var text = secs.ToString("00");   // Scott's own files hold two zero-padded digits ("08", "31")
+                f.Seek(off + ScotIntroOffset, SeekOrigin.Begin);
+                f.Write(Encoding.ASCII.GetBytes(text), 0, 2);
+            }
+            else
+            {
+                if (size < 90) return (false, "the SCOT chunk is too small to hold an EOM");
+                int tenths = (int)Math.Round(ms / 100.0, MidpointRounding.AwayFromZero);
+                if (tenths < 1) return (false, "EOM out of range for the SCOT chunk");
+                f.Seek(off + ScotEomOffset, SeekOrigin.Begin);
+                var cur = new byte[4]; ReadFully(f, cur);
+                bool blank = cur.All(x => x == (byte)' ');
+                if (onlyIfEmpty && !blank && BinaryPrimitives.ReadInt32LittleEndian(cur) > 0) return (false, TimerAlreadySet);
+                var v = new byte[4]; BinaryPrimitives.WriteInt32LittleEndian(v, tenths);
+                f.Seek(off + ScotEomOffset, SeekOrigin.Begin);
+                f.Write(v, 0, 4);
+            }
+            f.Flush(true);
+            return (true, "SCOT updated");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (false, "the file is in use or read-only (" + e.Message + ")"); }
     }
 
     public static int? ReadSampleRate(string path)
@@ -487,23 +560,129 @@ public static class RiffParser
     /// empty slot. A slot holding another timer is never overwritten. Returns (ok, detail).</summary>
     public static (bool Ok, string Detail) WriteCartIntro(string path, uint introSamples) => WriteCartTimer(path, "INT", 'e', introSamples);
 
+    /// <summary>What a new CART chunk is filled with, so the automation system sees the song's own title, artist and cut.</summary>
+    public sealed record CartSeed(string Title, string Artist, string CutId);
+
+    private const int CartChunkSize = 2048;   // AES46-2002 fixed part: header, 8 post timers, reserved bytes, URL
+
+    /// <summary>UTF-8, cut on a character boundary at the field length, like CartTool's _encode.</summary>
+    private static void PutText(byte[] body, int offset, int length, string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        var bytes = Encoding.UTF8.GetBytes(text);
+        if (bytes.Length > length)
+        {
+            var cut = length;
+            while (cut > 0 && (bytes[cut] & 0xC0) == 0x80) cut--;   // never split a multi-byte character
+            bytes = bytes[..cut];
+        }
+        for (int i = 0; i < length; i++) body[offset + i] = i < bytes.Length ? bytes[i] : (byte)0;
+    }
+
+    /// <summary>
+    /// Add a full CART chunk to the end of a WAV, as CartTool does (cart.py write_cart): "cart" + 2048 bytes, version 0101, the song's title, artist and cut id,
+    /// start date today and start time 00:00:00, producer MusicDirectorTool 1.0, eight empty timers. A smaller CART chunk that is already there is renamed JUNK
+    /// once the new one is in place (its text fields are carried over). The audio is not moved. A file that is not a plain RIFF WAVE, whose chunks do not end
+    /// exactly at the end of the file (an ID3v1 trailer, say) or that is too large is refused untouched.
+    /// </summary>
+    public static (bool Ok, string Detail) AppendCartChunk(string path, CartSeed? seed, long? retireChunkIdOffset = null, long oldDataOffset = 0, long oldDataSize = 0)
+    {
+        try
+        {
+            using var f = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+            var hdr = new byte[12];
+            if (ReadFully(f, hdr) < 12 || Encoding.ASCII.GetString(hdr, 0, 4) != "RIFF" || Encoding.ASCII.GetString(hdr, 8, 4) != "WAVE") return (false, "not a plain RIFF/WAVE file");
+            long riff = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(4));
+            long len = f.Length;
+            // every chunk must be walked and land exactly on the end of the file (allowing a missing final pad byte)
+            long pos = 12; var ch = new byte[8]; int walked = 0;
+            while (pos + 8 <= len && walked++ < 1000)
+            {
+                f.Seek(pos, SeekOrigin.Begin);
+                if (ReadFully(f, ch) < 8) break;
+                long csz = BinaryPrimitives.ReadUInt32LittleEndian(ch.AsSpan(4));
+                pos += 8 + csz + (csz % 2);
+            }
+            if (walked >= 1000) return (false, "too many WAV chunks");
+            if (pos > len + 1) return (false, "a WAV chunk runs past the end of the file");
+            if (pos < len - 1) return (false, "the file has extra data after the end of the WAV");
+            if (riff + 8 != len && riff + 8 != len - 1 && riff + 8 != len + 1) return (false, "the file's size does not match its header");
+            if (len + 8 + CartChunkSize + 1 > uint.MaxValue) return (false, "the file is too large for a RIFF WAV");
+            var body = new byte[CartChunkSize];
+            if (retireChunkIdOffset is not null && oldDataSize > 0)
+            {
+                f.Seek(oldDataOffset, SeekOrigin.Begin);
+                var old = new byte[Math.Min(oldDataSize, CartChunkSize)]; ReadFully(f, old);
+                old.CopyTo(body, 0);   // the old chunk's own fields (title, artist, cut, timers if it had room for them) are kept
+            }
+            if (body[0] == 0) PutText(body, 0, 4, "0101");
+            if (seed is not null)
+            {
+                if (body[4] == 0) PutText(body, 4, 64, seed.Title);
+                if (body[68] == 0) PutText(body, 68, 64, seed.Artist);
+                if (body[132] == 0) PutText(body, 132, 64, seed.CutId);
+            }
+            if (body[452] == 0) PutText(body, 452, 10, DateTime.Today.ToString("yyyy/MM/dd", System.Globalization.CultureInfo.InvariantCulture));   // a carried-over start date/time is kept, as CartTool keeps it
+            if (body[462] == 0) PutText(body, 462, 8, "00:00:00");
+            PutText(body, 488, 64, "MusicDirectorTool");
+            PutText(body, 552, 64, "1.0");
+            var chunk = new byte[8 + CartChunkSize];
+            Encoding.ASCII.GetBytes("cart").CopyTo(chunk, 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(chunk.AsSpan(4), CartChunkSize);
+            body.CopyTo(chunk, 8);
+            try
+            {
+                f.Seek(0, SeekOrigin.End);
+                if (f.Length % 2 != 0) f.WriteByte(0);   // RIFF chunks start on even offsets
+                f.Write(chunk, 0, chunk.Length);
+                f.Flush(true);
+                var size = new byte[4];
+                BinaryPrimitives.WriteUInt32LittleEndian(size, (uint)(f.Length - 8));
+                f.Seek(4, SeekOrigin.Begin);
+                f.Write(size, 0, 4);   // the new size goes in last: until then the file reads as before
+                f.Flush(true);
+            }
+            catch
+            {
+                try { f.SetLength(len); } catch { }   // a failed append must not leave bytes after the end of the RIFF
+                throw;
+            }
+            if (retireChunkIdOffset is long idAt)
+            {
+                f.Seek(idAt, SeekOrigin.Begin);
+                f.Write(Encoding.ASCII.GetBytes("JUNK"), 0, 4);   // only once the new chunk is in place
+                f.Flush(true);
+            }
+            return (true, "CART chunk added");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (false, "the file is in use or read-only (" + e.Message + ")"); }
+    }
+
     /// <summary>Write one CART timer. prefix is "INT" or "SEG"; preferred is the suffix to reuse
     /// first ('e' for INTe, 's' for SEGs), then the bare prefix, else the first empty slot. A slot
     /// holding another timer is never overwritten. Returns (ok, detail).</summary>
     public const string TimerAlreadySet = "timer already set";
 
     /// <param name="onlyIfEmpty">Refuse (Detail = TimerAlreadySet) instead of replacing a value that is already in the slot.</param>
-    public static (bool Ok, string Detail) WriteCartTimer(string path, string prefix, char preferred, uint samples, bool onlyIfEmpty = false)
+    public static (bool Ok, string Detail) WriteCartTimer(string path, string prefix, char preferred, uint samples, bool onlyIfEmpty = false, CartSeed? seed = null)
     {
-        try { return WriteCartTimerCore(path, prefix, preferred, samples, onlyIfEmpty); }
+        try { return WriteCartTimerCore(path, prefix, preferred, samples, onlyIfEmpty, seed); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (false, "the file is in use or read-only (" + e.Message + ")"); }
     }
 
-    private static (bool Ok, string Detail) WriteCartTimerCore(string path, string prefix, char preferred, uint samples, bool onlyIfEmpty)
+    private static (bool Ok, string Detail) WriteCartTimerCore(string path, string prefix, char preferred, uint samples, bool onlyIfEmpty, CartSeed? seed)
     {
         if (prefix.Length != 3) return (false, "bad timer prefix");
         var cart = FindCartChunk(path);
-        if (cart is null) return (false, "no CART chunk");
+        if (cart is null || cart.Value.Size < CartPostTimerOffset + NumTimers * TimerSize)
+        {
+            // a WAV without a CART chunk, or with one too small to hold the timers, gets a full one (the small one is retired as JUNK): the automation system reads its timers from there
+            var retire = cart is null ? (long?)null : cart.Value.Offset - 8;
+            var add = AppendCartChunk(path, seed, retire, cart?.Offset ?? 0, cart?.Size ?? 0);
+            if (!add.Ok) return (false, "the CART chunk could not be added: " + add.Detail);
+            cart = FindCartChunk(path);
+            if (cart is null || cart.Value.Size < CartPostTimerOffset + NumTimers * TimerSize) return (false, "no CART chunk");
+        }
         var (cartOffset, cartSize) = cart.Value;
         if (cartSize < CartPostTimerOffset + NumTimers * TimerSize) return (false, "CART chunk too small");
         var timers = new List<(byte[] Usage, uint Value)>();
@@ -517,58 +696,58 @@ public static class RiffParser
                 timers.Add((buf[..4], BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(4))));
             }
         }
-        if (onlyIfEmpty)
+        // the timers of this kind, best first, as CartTool ranks them: <prefix><suffix> (INTe, SEGs) 0, the bare code ("INT ") 1, numbered (INT1...) 2+n.
+        // Other suffixes (INTs = intro start) are not this marker.
+        var ranked = new List<(int Rank, int Slot)>();
+        for (int i = 0; i < timers.Count; i++)
         {
-            // any timer of this kind that holds a value counts, whichever slot the reader would pick ('SEGs', 'SEG ', SEG1...)
-            var other = preferred == 's' ? 'e' : 's';
-            foreach (var (usage, value) in timers)
-            {
-                var u = Encoding.Latin1.GetString(usage);
-                if (value != 0 && u.StartsWith(prefix, StringComparison.Ordinal) && u != prefix + other) return (false, TimerAlreadySet);
-            }
+            var usage = Encoding.Latin1.GetString(timers[i].Usage).TrimEnd('\0');
+            if (!usage.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            var rest = usage[prefix.Length..].Trim('\0', ' ');
+            int rank = rest == preferred.ToString() ? 0 : rest.Length == 0 ? 1 : rest.All(char.IsAsciiDigit) ? 2 + int.Parse(rest) : -1;
+            if (rank >= 0) ranked.Add((rank, i));
         }
-        int? idx = null;
-        var full = prefix + preferred;
-        byte[] code = Encoding.ASCII.GetBytes(full);
-        foreach (var wanted in new[] { full, prefix + " ", prefix + "\0" })
+        ranked.Sort((x, y) => x.Rank != y.Rank ? x.Rank.CompareTo(y.Rank) : x.Slot.CompareTo(y.Slot));
+        bool IsSet(int slot) => timers[slot].Value != 0 && timers[slot].Value != 0xFFFFFFFF;
+        if (onlyIfEmpty && ranked.Any(r => IsSet(r.Slot))) return (false, TimerAlreadySet);   // any timer of this kind holding a value counts
+        // set every preferred and bare timer, so readers of either agree; failing those, the numbered one that is shown; failing that, the first empty slot
+        var targets = ranked.Where(r => r.Rank <= 1).Select(r => r.Slot).ToList();
+        byte[]? newCode = null;
+        if (targets.Count == 0)
         {
-            var wb = Encoding.Latin1.GetBytes(wanted);
-            for (int i = 0; i < timers.Count; i++)
-            {
-                if (timers[i].Usage.AsSpan().SequenceEqual(wb))
-                {
-                    idx = i;
-                    code = Encoding.ASCII.GetBytes(wanted == full ? full : prefix + " ");
-                    break;
-                }
-            }
-            if (idx is not null) break;
+            var shown = ranked.FirstOrDefault(r => IsSet(r.Slot));
+            if (shown != default) targets.Add(shown.Slot);
         }
-        if (idx is null)
+        if (targets.Count == 0)
         {
-            for (int i = 0; i < timers.Count; i++)
-                if (timers[i].Usage.All(b => b == 0 || b == (byte)' ')) { idx = i; break; }
+            int free = timers.FindIndex(t => t.Usage.All(b => b == 0 || b == (byte)' '));
+            if (free < 0) return (false, "no free CART timer slot");
+            targets.Add(free);
+            newCode = Encoding.ASCII.GetBytes(prefix == "INT" ? "INT " : prefix + preferred);   // a new intro is "INT " like CartTool always wrote; a new EOM is SEGs
         }
-        if (idx is null) return (false, "no free CART timer slot");
-        if (onlyIfEmpty && timers[idx.Value].Value != 0) return (false, TimerAlreadySet);
         using (var f = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
         {
-            f.Seek(cartOffset + CartPostTimerOffset + idx.Value * TimerSize, SeekOrigin.Begin);
-            f.Write(code, 0, 4);
             var v = new byte[4];
             BinaryPrimitives.WriteUInt32LittleEndian(v, samples);
-            f.Write(v, 0, 4);
+            foreach (var slot in targets)
+            {
+                f.Seek(cartOffset + CartPostTimerOffset + slot * TimerSize, SeekOrigin.Begin);
+                if (newCode is not null) f.Write(newCode, 0, 4); else f.Seek(4, SeekOrigin.Current);
+                f.Write(v, 0, 4);
+            }
             f.Flush(true);
         }
-        return (true, $"timer[{idx}]");
+        return (true, "timer[" + string.Join(",", targets) + "]");
     }
 
-    public static (bool Ok, string Detail) WriteCartIntroMs(string path, int introMs) => WriteCartTimerMs(path, "INT", 'e', introMs);
+    public static (bool Ok, string Detail) WriteCartIntroMs(string path, int introMs, CartSeed? seed = null) => WriteCartTimerMs(path, "INT", 'e', introMs, seed: seed);
 
     /// <summary>EOM / segue start: the SEGs timer.</summary>
-    public static (bool Ok, string Detail) WriteCartSegueMs(string path, int segueMs, bool onlyIfEmpty = false) => WriteCartTimerMs(path, "SEG", 's', segueMs, onlyIfEmpty);
+    public static (bool Ok, string Detail) WriteCartSegueMs(string path, int segueMs, bool onlyIfEmpty = false, CartSeed? seed = null) => WriteCartTimerMs(path, "SEG", 's', segueMs, onlyIfEmpty, seed);
 
-    public static (bool Ok, string Detail) WriteCartTimerMs(string path, string prefix, char preferred, int ms, bool onlyIfEmpty = false)
+    /// <summary>Write an intro ("INT") or EOM ("SEG") into the file's chunks: the CART chunk (added when the WAV has none) and, when the file has one, the SCOT chunk too.
+    /// With <paramref name="onlyIfEmpty"/> a value already in either chunk is kept (Detail = TimerAlreadySet).</summary>
+    public static (bool Ok, string Detail) WriteCartTimerMs(string path, string prefix, char preferred, int ms, bool onlyIfEmpty = false, CartSeed? seed = null, bool cartOnly = false)
     {
         int? sr;
         try { sr = ReadSampleRate(path); }
@@ -576,6 +755,23 @@ public static class RiffParser
         if (sr is null) return (false, "no fmt chunk / sample rate");
         var samples = Math.Round(ms / 1000.0 * sr.Value);
         if (!(samples > 0 && samples < 0xFFFFFFFF)) return (false, "time out of range");
-        return WriteCartTimer(path, prefix, preferred, (uint)samples, onlyIfEmpty);
+        bool hasScot;
+        try
+        {
+            hasScot = !cartOnly && FindChunk(path, "scot") is not null;
+            if (onlyIfEmpty && hasScot && ScotTimerMs(path, prefix) is > 0) return (false, TimerAlreadySet);   // the file's own value stays
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (false, "the file is in use or unreadable (" + e.Message + ")"); }
+        var cart = WriteCartTimer(path, prefix, preferred, (uint)samples, onlyIfEmpty, seed);
+        if (!cart.Ok && cart.Detail == TimerAlreadySet) return cart;
+        if (!hasScot) return cart;
+        var scot = WriteScotTimerMs(path, prefix, ms, onlyIfEmpty);
+        if (scot.Ok) return (true, cart.Ok ? cart.Detail + " + SCOT" : "SCOT only (" + cart.Detail + ")");
+        if (scot.Detail == TimerAlreadySet) return cart;
+        // the SCOT chunk could not take the value: the file is not "done" unless the CART chunk is, and the reason is passed on
+        // the reader prefers SCOT: if the SCOT chunk holds a different value that could not be replaced, that is not a success
+        var stale = ScotTimerMs(path, prefix) is > 0 and var held && Math.Abs(held - ms) > (prefix == "INT" ? 500 : 50);
+        if (stale) return (false, (cart.Ok ? cart.Detail + "; " : "") + "SCOT not updated and still holds its old value: " + scot.Detail);
+        return cart.Ok ? (true, cart.Detail + "; SCOT not written: " + scot.Detail) : (false, cart.Detail + "; SCOT: " + scot.Detail);
     }
 }

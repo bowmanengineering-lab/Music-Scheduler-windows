@@ -53,11 +53,98 @@ public class ScannerAndCryptoTests
     }
 
     [Fact]
-    public void Cart_write_refuses_file_without_cart_chunk()
+    public void Cart_write_adds_a_cart_chunk_to_a_wav_that_has_none()
     {
-        var (ok, detail) = RiffParser.WriteCartIntroMs(Fix("scot_tail.wav"), 5000);
-        Assert.False(ok);
-        Assert.Equal("no CART chunk", detail);
+        var tmp = Path.Combine(Path.GetTempPath(), "nocart-" + Guid.NewGuid().ToString("N") + ".wav");
+        File.Copy(Fix("scot_tail.wav"), tmp);
+        try
+        {
+            Assert.Null(RiffParser.FindCartChunk(tmp));
+            var lenBefore = new FileInfo(tmp).Length;
+            var (ok, detail) = RiffParser.WriteCartIntroMs(tmp, 5000, new RiffParser.CartSeed("A Title", "An Artist", "CUT42"));
+            Assert.True(ok, detail);
+            Assert.True(RiffParser.WriteCartSegueMs(tmp, 9000).Ok);
+            var parsed = RiffParser.ParseFile(tmp);
+            Assert.NotNull(parsed.Cart);
+            Assert.Equal(5000, parsed.Cart!.IntroMs(parsed.Fmt!.SampleRate));
+            Assert.Equal(9000, parsed.Cart!.SegueMs(parsed.Fmt!.SampleRate));
+            // the file is still a well-formed RIFF whose declared size matches, the audio is where it was, and the new chunk carries the song's own fields
+            var bytes = File.ReadAllBytes(tmp);
+            Assert.Equal(lenBefore + 8 + 2048, bytes.Length);
+            Assert.Equal((uint)(bytes.Length - 8), BitConverter.ToUInt32(bytes, 4));
+            var (off, size) = RiffParser.FindCartChunk(tmp)!.Value;
+            Assert.Equal(2048, size);
+            Assert.Equal("0101", System.Text.Encoding.ASCII.GetString(bytes, (int)off, 4));
+            Assert.Equal("A Title", System.Text.Encoding.ASCII.GetString(bytes, (int)off + 4, 7));
+            Assert.Equal("An Artist", System.Text.Encoding.ASCII.GetString(bytes, (int)off + 68, 9));
+            Assert.Equal("CUT42", System.Text.Encoding.ASCII.GetString(bytes, (int)off + 132, 5));
+            using (var r = new NAudio.Wave.WaveFileReader(tmp)) Assert.True(r.TotalTime > TimeSpan.Zero);
+        }
+        finally { File.Delete(tmp); }
+    }
+
+    [Fact]
+    public void Intro_and_EOM_go_into_both_the_CART_chunk_and_the_SCOT_chunk_the_way_CartTool_writes_CART()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "both-" + Guid.NewGuid().ToString("N") + ".wav");
+        File.Copy(Fix("scot_tail.wav"), tmp);
+        try
+        {
+            Assert.True(RiffParser.WriteCartIntroMs(tmp, 1000).Ok);
+            Assert.True(RiffParser.WriteCartSegueMs(tmp, 2000).Ok);
+            var parsed = RiffParser.ParseFile(tmp);
+            Assert.Equal(1000, parsed.Cart!.IntroMs(parsed.Fmt!.SampleRate));
+            Assert.Equal(2000, parsed.Cart!.SegueMs(parsed.Fmt!.SampleRate));
+            Assert.Equal(1000, parsed.Scot!.IntroMs);      // the reader prefers SCOT, so it has to hold the value too
+            Assert.Equal(2000, parsed.Scot!.SegueMs);
+            Assert.Equal(1000, parsed.IntroMs); Assert.Equal(2000, parsed.SegueMs);
+            // a value already in either chunk is never replaced by an "only if empty" write
+            Assert.Equal(RiffParser.TimerAlreadySet, RiffParser.WriteCartSegueMs(tmp, 1500, onlyIfEmpty: true).Detail);
+            Assert.Equal(2000, RiffParser.ParseFile(tmp).Scot!.SegueMs);
+        }
+        finally { File.Delete(tmp); }
+    }
+
+    [Fact]
+    public void A_new_intro_timer_is_INT_with_a_trailing_space_and_both_INTe_and_bare_INT_are_kept_in_step()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "intcode-" + Guid.NewGuid().ToString("N") + ".wav");
+        File.Copy(Fix("scot_tail.wav"), tmp);
+        try
+        {
+            Assert.True(RiffParser.WriteCartIntroMs(tmp, 3000).Ok);
+            var (off, _) = RiffParser.FindCartChunk(tmp)!.Value;
+            var bytes = File.ReadAllBytes(tmp);
+            Assert.Equal("INT ", System.Text.Encoding.ASCII.GetString(bytes, (int)off + 684, 4));   // a new intro is "INT " like CartTool always wrote
+            // now give the chunk an INTe slot as well: one write must update both so readers of either agree
+            var sr = RiffParser.ReadSampleRate(tmp)!.Value;
+            System.Text.Encoding.ASCII.GetBytes("INTe").CopyTo(bytes, (int)off + 684 + 8);
+            File.WriteAllBytes(tmp, bytes);
+            Assert.True(RiffParser.WriteCartIntroMs(tmp, 4000).Ok);
+            bytes = File.ReadAllBytes(tmp);
+            Assert.Equal((uint)Math.Round(4.0 * sr), BitConverter.ToUInt32(bytes, (int)off + 684 + 4));
+            Assert.Equal((uint)Math.Round(4.0 * sr), BitConverter.ToUInt32(bytes, (int)off + 684 + 8 + 4));
+        }
+        finally { File.Delete(tmp); }
+    }
+
+    [Fact]
+    public void Cart_write_adds_no_chunk_to_a_wav_whose_chunks_do_not_end_at_the_end_of_the_file_but_still_fills_its_SCOT_chunk()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "odd-" + Guid.NewGuid().ToString("N") + ".wav");
+        File.Copy(Fix("scot_tail.wav"), tmp);
+        File.AppendAllText(tmp, "xx");   // bytes after the end of the RIFF
+        try
+        {
+            var len = new FileInfo(tmp).Length;
+            Assert.False(RiffParser.AppendCartChunk(tmp, null).Ok);
+            var (ok, detail) = RiffParser.WriteCartIntroMs(tmp, 5000);
+            Assert.True(ok, detail); Assert.StartsWith("SCOT only", detail);   // no CART chunk could be added, the SCOT chunk took the value
+            Assert.Null(RiffParser.FindCartChunk(tmp));
+            Assert.Equal(len, new FileInfo(tmp).Length);
+            Assert.Equal(5000, RiffParser.ScotTimerMs(tmp, "INT"));
+        }
+        finally { File.Delete(tmp); }
     }
 
     [Fact]

@@ -1,0 +1,101 @@
+using MusicDirector.Core.Data;
+using MusicDirector.Core.Models;
+using MusicDirector.Core.Scanner;
+
+namespace MusicDirector.Core.Services;
+
+public sealed record ChunkSyncProgress(int Done, int Total, string Title);
+public sealed record ChunkSyncResult(int Checked, int Complete, int Written, int CartChunksAdded, int Skipped, int Failed, List<string> Problems, bool Cancelled);
+
+/// <summary>
+/// Brings the audio files' own chunks up to date with the library: for each WAV song, a CART chunk is added when the file has none (as CartTool does),
+/// and the library's intro and EOM are written into every chunk that lacks them (CART timers, and the SCOT chunk when the file has one).
+/// A value already in a chunk is never replaced. MP3s and files that cannot be found are skipped. With <c>dryRun</c> nothing is written and the result says what would be.
+/// </summary>
+public sealed class ChunkSyncService
+{
+    private readonly Db _db;
+    public ChunkSyncService(Db db) => _db = db;
+
+    public Task<ChunkSyncResult> RunAsync(Tenant t, string? categoryId, bool dryRun, string musicFolder, bool allowOutsideMusicFolder,
+        IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default)
+        => Task.Run(() => Run(t, categoryId, dryRun, musicFolder, allowOutsideMusicFolder, progress, ct), ct);
+
+    public ChunkSyncResult Run(Tenant t, string? categoryId, bool dryRun, string musicFolder, bool allowOutsideMusicFolder,
+        IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default)
+    {
+        List<Song> songs; Dictionary<string, string> artists;
+        using (var c = _db.Open())
+        {
+            songs = Db.Query<Song>(c, "SELECT * FROM songs WHERE group_id = @g" + (categoryId is null ? "" : " AND category_id = @c") + " ORDER BY title", new { g = t.GroupId, c = categoryId ?? "" })
+                .Where(s => AudioFormats.IsWav(s.FilePath)).ToList();
+            artists = Db.Rows(c, "SELECT id, name FROM artists WHERE group_id = @g", new { g = t.GroupId }).ToDictionary(r => r[0]!.ToString()!, r => r[1]?.ToString() ?? "");
+        }
+        int done = 0, complete = 0, written = 0, added = 0, skipped = 0, failed = 0; var problems = new List<string>();
+        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in songs)
+        {
+            if (ct.IsCancellationRequested) return new(done, complete, written, added, skipped, failed, problems, true);
+            progress?.Report(new(done, songs.Count, s.Title));
+            done++;
+            var label = string.IsNullOrWhiteSpace(s.Title) ? s.Id : s.Title;
+            try
+            {
+                // the song's own file only: a rooted path as stored, or a relative one under the music folder. The fallback to "music folder + file name" is never used
+                var stored = (s.FilePath ?? "").Trim();
+                string? path = null;
+                if (Path.IsPathRooted(stored)) { if (File.Exists(stored)) path = stored; }
+                else if (musicFolder.Length > 0 && File.Exists(Path.Combine(musicFolder, stored))) path = Path.Combine(musicFolder, stored);
+                if (path is null) { skipped++; Note(problems, $"{label}: audio file not found"); continue; }
+                if (!allowOutsideMusicFolder && musicFolder.Length > 0 && !AudioPaths.IsUnder(path, musicFolder)) { skipped++; Note(problems, $"{label}: outside the music folder"); continue; }
+                if (!seenFiles.Add(AudioPaths.NormalizePathKey(path))) { skipped++; Note(problems, $"{label}: another song uses the same file"); continue; }
+                if (!allowOutsideMusicFolder && musicFolder.Length > 0 && !AudioPaths.IsUnder(path, musicFolder)) { skipped++; Note(problems, $"{label}: outside the music folder"); continue; }
+                var parsed = RiffParser.ParseFile(path);
+                bool hasCart = parsed.ChunksFound.Contains("cart");
+                bool hasScot = parsed.ChunksFound.Contains("scot");
+                int? sr = parsed.Fmt?.SampleRate ?? RiffParser.ReadSampleRate(path);
+                int intro = s.IntroDurationMs ?? 0, eom = s.SeguePointMs;
+                int audioMs = parsed.DurationMs > 0 ? parsed.DurationMs : s.DurationMs;
+                // a value that does not fit the audio is not written into the file (the reader would ignore it anyway)
+                if (audioMs > 0 && intro >= audioMs) { Note(problems, $"{label}: library intro is longer than the song, not written"); intro = 0; }
+                if (audioMs > 0 && eom >= audioMs) { Note(problems, $"{label}: library EOM is past the end of the song, not written"); eom = 0; }
+                bool cartIntroMissing = intro > 0 && (parsed.Cart?.IntroMs(sr ?? 44100) ?? 0) <= 0;
+                bool cartEomMissing = eom > 0 && (parsed.Cart?.SegueMs(sr ?? 44100) ?? 0) <= 0;
+                bool scotIntroMissing = intro >= 500 && intro < 99500 && hasScot && RiffParser.ScotTimerMs(path, "INT") is 0;   // the SCOT chunk holds whole seconds, 1 to 99
+                bool scotEomMissing = eom >= 50 && hasScot && RiffParser.ScotTimerMs(path, "SEG") is 0;
+                if (hasCart && !cartIntroMissing && !cartEomMissing && !scotIntroMissing && !scotEomMissing) { complete++; continue; }
+                if (dryRun) { written++; if (!hasCart) added++; continue; }
+
+                var seed = new RiffParser.CartSeed(s.Title ?? "", artists.GetValueOrDefault(s.ArtistId ?? "") ?? "", s.CutId ?? "");
+                var errs = new List<string>(); bool touched = false;
+                if (!hasCart)
+                {
+                    var add = RiffParser.AppendCartChunk(path, seed);
+                    if (add.Ok) { added++; touched = true; cartIntroMissing = intro > 0; cartEomMissing = eom > 0; }
+                    else errs.Add("no CART chunk added: " + add.Detail);
+                }
+                if (hasCart || touched)
+                {
+                    if (cartIntroMissing) Step(RiffParser.WriteCartTimerMs(path, "INT", 'e', intro, onlyIfEmpty: true, seed: seed, cartOnly: true), "intro (CART)", errs, ref touched);
+                    if (cartEomMissing) Step(RiffParser.WriteCartTimerMs(path, "SEG", 's', eom, onlyIfEmpty: true, seed: seed, cartOnly: true), "EOM (CART)", errs, ref touched);
+                }
+                if (scotIntroMissing) Step(RiffParser.WriteScotTimerMs(path, "INT", intro, onlyIfEmpty: true), "intro (SCOT)", errs, ref touched);
+                if (scotEomMissing) Step(RiffParser.WriteScotTimerMs(path, "SEG", eom, onlyIfEmpty: true), "EOM (SCOT)", errs, ref touched);
+                if (errs.Count > 0) { failed++; Note(problems, $"{label}: " + string.Join("; ", errs)); }
+                if (touched) written++;
+                else if (errs.Count == 0) complete++;
+            }
+            catch (Exception e) { failed++; Note(problems, $"{label}: {e.Message}"); }
+        }
+        progress?.Report(new(done, songs.Count, ""));
+        return new(done, complete, written, added, skipped, failed, problems, false);
+    }
+
+    private static void Step((bool Ok, string Detail) r, string what, List<string> errs, ref bool touched)
+    {
+        if (r.Ok) touched = true;
+        else if (r.Detail != RiffParser.TimerAlreadySet) errs.Add($"{what}: {r.Detail}");
+    }
+
+    private static void Note(List<string> problems, string line) { if (problems.Count < 500) problems.Add(line); }
+}

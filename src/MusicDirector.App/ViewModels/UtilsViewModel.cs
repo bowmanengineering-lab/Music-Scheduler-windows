@@ -44,6 +44,49 @@ public sealed partial class UtilsViewModel : ViewModelBase
 
     public bool HasBackups => Backups.Count > 0;
 
+    // ── chunk files (CART / SCOT) ──
+    public ObservableCollection<NamedChoice> ChunkCategories { get; } = new();
+    [ObservableProperty] private NamedChoice? _chunkCategory;
+    [ObservableProperty] private bool _chunkAllowOutside = true;
+    [ObservableProperty] private bool _chunkBusy;
+    [ObservableProperty] private string _chunkStatus = "";
+    public ObservableCollection<string> ChunkProblems { get; } = new();
+    public bool HasChunkProblems => ChunkProblems.Count > 0;
+    private CancellationTokenSource? _chunkCts;
+
+    private void LoadChunkCategories()
+    {
+        var keep = ChunkCategory?.Id;
+        ChunkCategories.Clear(); ChunkCategories.Add(new NamedChoice("", "All songs"));
+        try { foreach (var c in _main.State.Library.ListCategories(_main.Tenant).OrderBy(x => x.Name)) ChunkCategories.Add(new NamedChoice(c.Id, c.Name)); } catch { }
+        ChunkCategory = ChunkCategories.FirstOrDefault(x => x.Id == keep) ?? ChunkCategories[0];
+    }
+
+    private async Task RunChunks(bool dryRun)
+    {
+        if (ChunkBusy) return;
+        ChunkBusy = true; ChunkProblems.Clear(); OnPropertyChanged(nameof(HasChunkProblems));
+        ChunkStatus = dryRun ? "Checking…" : "Writing…";
+        _chunkCts = new CancellationTokenSource();
+        var cat = string.IsNullOrEmpty(ChunkCategory?.Id) ? null : ChunkCategory!.Id;
+        var progress = new Progress<MusicDirector.Core.Services.ChunkSyncProgress>(p => ChunkStatus = $"{(dryRun ? "Checking" : "Writing")}… {p.Done} of {p.Total}  {p.Title}");
+        try
+        {
+            var r = await _main.State.ChunkSync.RunAsync(_main.Tenant, cat, dryRun, _main.State.Settings.MusicFolder, ChunkAllowOutside, progress, _chunkCts.Token);
+            ChunkStatus = (r.Cancelled ? "Stopped. " : "") + (dryRun
+                ? $"{r.Checked} WAV songs looked at: {r.Complete} already complete, {r.Written} need chunk data ({r.CartChunksAdded} of them have no CART chunk), {r.Skipped} skipped, {r.Failed} with problems. Nothing was changed."
+                : $"{r.Checked} WAV songs looked at: {r.Written} files updated ({r.CartChunksAdded} got a new CART chunk), {r.Complete} already complete, {r.Skipped} skipped, {r.Failed} with problems.");
+            foreach (var line in r.Problems.Take(200)) ChunkProblems.Add(line);
+            OnPropertyChanged(nameof(HasChunkProblems));
+        }
+        catch (Exception e) { ChunkStatus = "Failed: " + e.Message; }
+        finally { ChunkBusy = false; }
+    }
+
+    [RelayCommand] private Task CheckChunks() => RunChunks(true);
+    [RelayCommand] private Task WriteChunks() => RunChunks(false);
+    [RelayCommand] private void StopChunks() => _chunkCts?.Cancel();
+
     // ── watched folders ──
     public ObservableCollection<WatchEventRow> WatchEvents { get; } = new();
     [ObservableProperty] private string _watchStatus = "";
@@ -106,7 +149,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
 
     public override async Task OnActivatedAsync()
     {
-        RefreshTexts(); RefreshWatch();
+        RefreshTexts(); RefreshWatch(); LoadChunkCategories();
         await RefreshListAsync();
     }
 

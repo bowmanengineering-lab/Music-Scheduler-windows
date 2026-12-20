@@ -11,6 +11,30 @@
 
       <Border Classes="card">
         <StackPanel Spacing="8">
+          <TextBlock Classes="h2" Text="Chunk files (CART / SCOT)" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Writes the library's intro and EOM into the WAV files themselves, where the automation system reads them. A file with no CART chunk gets one; a file that has a SCOT chunk gets its intro and EOM there too. A value already in a file is never replaced." />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <ComboBox ItemsSource="{Binding ChunkCategories}" SelectedItem="{Binding ChunkCategory}" MinWidth="220">
+              <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+            <CheckBox IsChecked="{Binding ChunkAllowOutside}" Content="Include files outside the music folder" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Content="Check (changes nothing)" Command="{Binding CheckChunksCommand}" IsEnabled="{Binding !ChunkBusy}" />
+            <Button Classes="primary" Content="Write missing chunk data" Command="{Binding WriteChunksCommand}" IsEnabled="{Binding !ChunkBusy}" />
+            <Button Content="Stop" Command="{Binding StopChunksCommand}" IsEnabled="{Binding ChunkBusy}" />
+          </StackPanel>
+          <TextBlock Text="{Binding ChunkStatus}" TextWrapping="Wrap" IsVisible="{Binding ChunkStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <ScrollViewer MaxHeight="160" IsVisible="{Binding HasChunkProblems}">
+            <ItemsControl ItemsSource="{Binding ChunkProblems}">
+              <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Classes="muted" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Watched folders" />
           <TextBlock Text="{Binding WatchStatus}" TextWrapping="Wrap" />
           <StackPanel Orientation="Horizontal" Spacing="10">

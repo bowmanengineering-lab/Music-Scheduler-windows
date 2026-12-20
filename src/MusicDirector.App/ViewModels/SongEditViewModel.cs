@@ -144,8 +144,9 @@ public sealed partial class SongEditViewModel : ViewModelBase
         using var c = _main.State.Db.Open();
         var (path, why) = AiApplyService.CartWriteTarget(c, song, _main.State.Settings.MusicFolder);
         if (path is null) { problems.Add(why); return problems; }
-        if (introMs is int im && im > 0) { var r = RiffParser.WriteCartIntroMs(path, im); if (!r.Ok && !r.Detail.Contains("no CART chunk")) problems.Add("intro (INT): " + r.Detail); }
-        if (eomMs is int em && em > 0) { var r = RiffParser.WriteCartSegueMs(path, em); if (!r.Ok && !r.Detail.Contains("no CART chunk")) problems.Add("EOM (SEG): " + r.Detail); }
+        var seed = AiApplyService.SeedFor(c, song);
+        if (introMs is int im && im > 0) { var r = RiffParser.WriteCartIntroMs(path, im, seed); if (!r.Ok && !r.Detail.Contains("no CART chunk")) problems.Add("intro (INT): " + r.Detail); }
+        if (eomMs is int em && em > 0) { var r = RiffParser.WriteCartSegueMs(path, em, seed: seed); if (!r.Ok && !r.Detail.Contains("no CART chunk")) problems.Add("EOM (SEG): " + r.Detail); }
         return problems;
     }
 

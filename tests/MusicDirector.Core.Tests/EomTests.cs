@@ -96,7 +96,7 @@ public class EomTests
     {
         using var env = new TestEnv();
         var cat = env.Cat("Cat", 1, 120); var art = env.Artist("A");
-        var cart = EmptyCartCopy(env.Dir); var plain = MakeWav(2, 0, 0, 0, dir: env.Dir);
+        var cart = EmptyCartCopy(env.Dir); var plain = MakeWav(2, 0, 0, 0, dir: env.Dir); File.AppendAllText(plain, "xx");   // odd structure: no chunk can be added
         var withCart = env.Song(cat, art, "with cart", s => s.FilePath = cart);
         var noCart = env.Song(cat, art, "plain wav", s => s.FilePath = plain);
         using var c = env.Db.Open();
@@ -166,7 +166,7 @@ public class EomTests
     {
         using var env = new TestEnv();
         var cat = env.Cat("Cat", 1, 120); var art = env.Artist("A");
-        var cart = CartCopy(env.Dir); var plain = MakeWav(2, 0, 0, 0, dir: env.Dir);
+        var cart = CartCopy(env.Dir); var plain = MakeWav(2, 0, 0, 0, dir: env.Dir); File.AppendAllText(plain, "xx");   // odd structure: no chunk can be added
         var a = env.Song(cat, art, "a", s => s.FilePath = cart); var b = env.Song(cat, art, "b", s => s.FilePath = plain);
         var svc = new MusicDirector.Core.Ai.AiApplyService(env.Db);
         var entries = new[] { new MusicDirector.Core.Ai.AiApplyService.IntroEntry(a.Id, 900), new MusicDirector.Core.Ai.AiApplyService.IntroEntry(b.Id, 800) };
@@ -175,6 +175,24 @@ public class EomTests
         Assert.Null(env.GetSong(b.Id).IntroDurationMs);               // old behaviour: not applied without the chunk
         var lenient = svc.ApplyIntros(env.T, entries, true, "", keepLibraryValueWhenCartFails: true);
         Assert.Equal(2, lenient.Applied); Assert.Equal(800, env.GetSong(b.Id).IntroDurationMs);
+    }
+
+    [Fact]
+    public void AWavWithoutACartChunkGetsOne_WhenItsIntroAndEomAreSaved()
+    {
+        using var env = new TestEnv();
+        var cat = env.Cat("Cat", 1, 120); var art = env.Artist("Some Artist");
+        var plain = MakeWav(3, 0, 0, 0, dir: env.Dir);
+        var s = env.Song(cat, art, "Plain Song", x => { x.FilePath = plain; x.CutId = "XM01"; x.DurationMs = 3000; });
+        var svc = new MusicDirector.Core.Ai.AiApplyService(env.Db);
+        var r = svc.ApplyIntros(env.T, new[] { new MusicDirector.Core.Ai.AiApplyService.IntroEntry(s.Id, 900) }, true, "");
+        Assert.Equal(1, r.CartWrites); Assert.Empty(r.Errors);
+        using var c = env.Db.Open();
+        Assert.True(MusicDirector.Core.Ai.AiApplyService.StoreEom(c, env.GetSong(s.Id), 2000, true, "").Saved);
+        var parsed = RiffParser.ParseFile(plain);
+        Assert.Equal(900, parsed.Cart!.IntroMs(parsed.Fmt!.SampleRate));
+        Assert.Equal(2000, parsed.Cart!.SegueMs(parsed.Fmt!.SampleRate));
+        Assert.Equal("Plain Song", parsed.Cart!.Title); Assert.Equal("Some Artist", parsed.Cart!.Artist); Assert.Equal("XM01", parsed.Cart!.CutId);
     }
 
     [Fact]
