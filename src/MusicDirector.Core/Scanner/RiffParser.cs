@@ -449,6 +449,17 @@ public static class RiffParser
     /// <summary>(data offset, chunk size) of the CART chunk, or null.</summary>
     public static (long Offset, long Size)? FindCartChunk(string path) => FindChunk(path, "cart");
 
+    /// <summary>The file's CART chunk read by walking its chunks (the head/tail scan of <see cref="ParseFile"/> can miss one behind a large trailing tag), or null.</summary>
+    public static CartChunk? ReadCartChunk(string path)
+    {
+        var ch = FindCartChunk(path);
+        if (ch is null) return null;
+        using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        f.Seek(ch.Value.Offset, SeekOrigin.Begin);
+        var buf = new byte[Math.Min(ch.Value.Size, 8192)]; ReadFully(f, buf);
+        return ParseCart(buf).Cart;
+    }
+
     /// <summary>(data offset, chunk size) of the first chunk with this id (any letter case: the reader accepts CART and cart alike), or null.</summary>
     public static (long Offset, long Size)? FindChunk(string path, string id)
     {

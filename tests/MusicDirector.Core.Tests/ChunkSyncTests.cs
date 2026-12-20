@@ -97,4 +97,27 @@ public class ChunkSyncTests
         Assert.Equal("2001/02/03", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(small), (int)off + 452, 10));
         Assert.Equal(2048, size);
     }
+
+    [Fact]
+    public void AFileWithABigTrailingTagIsNotGivenASecondCartChunkOnTheNextRun()
+    {
+        using var env = new TestEnv();
+        var cat = env.Cat("Xmas", 0, 60); var art = env.Artist("A");
+        var f = Wav(env.Dir, "tagged.wav", 3);
+        using (var fs = new FileStream(f, FileMode.Open, FileAccess.ReadWrite))
+        {
+            var tag = new byte[150_000];
+            var hdr = new byte[8]; System.Text.Encoding.ASCII.GetBytes("id3 ").CopyTo(hdr, 0); BitConverter.GetBytes((uint)tag.Length).CopyTo(hdr, 4);
+            fs.Seek(0, SeekOrigin.End); fs.Write(hdr, 0, 8); fs.Write(tag, 0, tag.Length);
+            fs.Seek(4, SeekOrigin.Begin); fs.Write(BitConverter.GetBytes((uint)(fs.Length - 8)), 0, 4);
+        }
+        env.Song(cat, art, "Tagged", s => { s.FilePath = f; s.IntroDurationMs = 900; s.SeguePointMs = 2000; s.DurationMs = 3000; });
+        var svc = new ChunkSyncService(env.Db);
+        Assert.Equal(1, svc.Run(env.T, null, false, env.Dir, true).Written);
+        var bytes = File.ReadAllBytes(f);
+        var second = svc.Run(env.T, null, false, env.Dir, true);
+        Assert.Equal(0, second.Written); Assert.Equal(0, second.CartChunksAdded);
+        Assert.Equal(bytes, File.ReadAllBytes(f));   // not a byte changed, no second chunk
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(bytes[(bytes.Length - 2056 - 4)..]), "cart").Count);
+    }
 }

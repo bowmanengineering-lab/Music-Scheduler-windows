@@ -51,16 +51,18 @@ public sealed class ChunkSyncService
                 if (!seenFiles.Add(AudioPaths.NormalizePathKey(path))) { skipped++; Note(problems, $"{label}: another song uses the same file"); continue; }
                 if (!allowOutsideMusicFolder && musicFolder.Length > 0 && !AudioPaths.IsUnder(path, musicFolder)) { skipped++; Note(problems, $"{label}: outside the music folder"); continue; }
                 var parsed = RiffParser.ParseFile(path);
-                bool hasCart = parsed.ChunksFound.Contains("cart");
-                bool hasScot = parsed.ChunksFound.Contains("scot");
+                // the chunks are found by walking the file, not by the head/tail scan: a CART chunk behind a big trailing tag must not be added twice
+                var cartNow = RiffParser.ReadCartChunk(path);
+                bool hasCart = cartNow is not null;
+                bool hasScot = RiffParser.FindChunk(path, "scot") is not null;
                 int? sr = parsed.Fmt?.SampleRate ?? RiffParser.ReadSampleRate(path);
                 int intro = s.IntroDurationMs ?? 0, eom = s.SeguePointMs;
                 int audioMs = parsed.DurationMs > 0 ? parsed.DurationMs : s.DurationMs;
                 // a value that does not fit the audio is not written into the file (the reader would ignore it anyway)
                 if (audioMs > 0 && intro >= audioMs) { Note(problems, $"{label}: library intro is longer than the song, not written"); intro = 0; }
                 if (audioMs > 0 && eom >= audioMs) { Note(problems, $"{label}: library EOM is past the end of the song, not written"); eom = 0; }
-                bool cartIntroMissing = intro > 0 && (parsed.Cart?.IntroMs(sr ?? 44100) ?? 0) <= 0;
-                bool cartEomMissing = eom > 0 && (parsed.Cart?.SegueMs(sr ?? 44100) ?? 0) <= 0;
+                bool cartIntroMissing = intro > 0 && (cartNow?.IntroMs(sr ?? 44100) ?? 0) <= 0;
+                bool cartEomMissing = eom > 0 && (cartNow?.SegueMs(sr ?? 44100) ?? 0) <= 0;
                 bool scotIntroMissing = intro >= 500 && intro < 99500 && hasScot && RiffParser.ScotTimerMs(path, "INT") is 0;   // the SCOT chunk holds whole seconds, 1 to 99
                 bool scotEomMissing = eom >= 50 && hasScot && RiffParser.ScotTimerMs(path, "SEG") is 0;
                 if (hasCart && !cartIntroMissing && !cartEomMissing && !scotIntroMissing && !scotEomMissing) { complete++; continue; }
