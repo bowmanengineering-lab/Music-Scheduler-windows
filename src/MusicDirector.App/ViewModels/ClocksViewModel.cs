@@ -117,10 +117,22 @@ public sealed partial class PositionVm : ObservableObject
         get => SpotBreakChoices.FirstOrDefault(c => c.EventId == EventId);
         set { if (value is null) return; if (EventId != value.EventId) EventId = value.EventId; }
     }
+    public const string RefreshChoiceId = "\u0001refresh";
     public EventChoice? FaaiChoice
     {
         get => FaaiChoices.FirstOrDefault(c => c.EventId == EventId);
-        set { if (value is null) return; if (EventId != value.EventId) EventId = value.EventId; }
+        set
+        {
+            if (value is null) return;
+            if (value.EventId == RefreshChoiceId)
+            {
+                // the first entry of the list is an action, not a breaknote: pull the latest from FAAI and show the line's own choice again
+                _owner.RefreshFaaiCommand.Execute(null);
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(FaaiChoice)));
+                return;
+            }
+            if (EventId != value.EventId) EventId = value.EventId;
+        }
     }
     public bool IsNote => Type == "note";
     public bool IsFaai => Type == "faai";
@@ -289,7 +301,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
             _categories = cats; _stats = stats;
             foreach (var e in breaks) _eventCache[e.EventId] = e;
             foreach (var e in faai) _eventCache[e.EventId] = e;
-            FaaiChoices.Clear(); FaaiChoices.Add(new EventChoice("", "— select breaknote —"));
+            FaaiChoices.Clear(); FaaiChoices.Add(new EventChoice(PositionVm.RefreshChoiceId, "⟳  Refresh breaknotes from FAAI")); FaaiChoices.Add(new EventChoice("", "— select breaknote —"));
             foreach (var e in faai.OrderBy(x => x.Title, StringComparer.OrdinalIgnoreCase)) FaaiChoices.Add(new EventChoice(e.EventId, e.Title));
             MusicChoices.Clear(); MusicChoices.Add(new CategoryChoice(null, "— none —"));
             foreach (var c in cats.Where(c => c.IsMusic && !c.IsUncategorized)) MusicChoices.Add(new CategoryChoice(c.Id, $"{c.ShortCode} — {c.Name}"));

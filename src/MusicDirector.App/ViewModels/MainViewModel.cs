@@ -34,13 +34,31 @@ public sealed partial class MainViewModel : ObservableObject
         FolderWatch.Imported += n => OnUiPost(() => ShowTransient($"Folder watch: {n} new song{(n == 1 ? "" : "s")} added to the library."));
         RefreshStations();
         if (state.StartupNotes.Count > 0) Notice = string.Join(" ", state.StartupNotes);
+        RefreshFaaiInBackground();   // the station's FAAI breaknotes are brought up to date when the program starts
         state.TenantChanged += () =>
         {
             RefreshStations();
             FolderWatch.Refresh();
+            RefreshFaaiInBackground();
             if (Current is not null) _ = Current.OnActivatedAsync();
         };
         _ = Navigate("schedule");
+    }
+
+    /// <summary>Pull the active breaknotes from FAAI for the current station when its address and key are saved. Quiet: no credentials, no network or a refusal just leaves the breaknotes pulled earlier.</summary>
+    public void RefreshFaaiInBackground()
+    {
+        var t = State.Tenant; if (t?.StationId is not { } sid) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var cfg = State.Faai.GetConfig(sid);
+                if (cfg.Url.Length == 0 || !cfg.HasKey) return;
+                await State.Faai.SyncAsync(t);
+            }
+            catch { /* the clock editor's refresh shows the reason when it is needed */ }
+        });
     }
 
     public void RefreshStations()
