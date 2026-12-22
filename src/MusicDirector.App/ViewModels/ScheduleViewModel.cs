@@ -119,7 +119,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
     {
         var t = _main.Tenant;
         var clocks = _main.State.Clocks.ListClocks(t);
-        var logs = _main.State.Schedule.ListLogs(t);
+        var logs = _main.State.Schedule.ListVisibleLogs(t);
         OnUi(() =>
         {
             Clocks.Clear(); Clocks.Add(new ClockChoice("", "Use Clock Grid"));
@@ -249,7 +249,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
     public async Task UnscheduleFromDay()
     {
         var t = _main.State.Tenant; if (t is null) return;
-        var days = (await Task.Run(() => _main.State.Schedule.LogsFrom(t, DateOnly.MinValue))).Select(l => l.ScheduleDate).ToList();
+        var days = (await Task.Run(() => _main.State.Schedule.ListVisibleLogs(t))).Select(l => l.ScheduleDate).OrderBy(d => d).ToList();
         if (days.Count == 0) { UnscheduleOk = false; UnscheduleMessage = "Nothing is scheduled."; return; }
         if (await UnscheduleDialog.PickAsync(days) is { } from) await UnscheduleForward(from, delete: false, alreadyConfirmed: true);
     }
@@ -264,10 +264,10 @@ public sealed partial class ScheduleViewModel : ViewModelBase
             var verb = delete ? "delete" : "unschedule";
             if (!alreadyConfirmed && !await Dialogs.ConfirmAsync(UnscheduleDialog.Describe(run, verb) + " The songs' play history is recomputed. Do you want to go ahead?",
                     delete ? "Delete" : "Unschedule", run.Count == 1 ? $"{(delete ? "Delete" : "Unschedule")} 1 day" : $"{(delete ? "Delete" : "Unschedule")} {run.Count} days")) return;
-            await Task.Run(() => _main.State.Schedule.UnscheduleFrom(t, from, null, true, delete));
-            var fresh = await Task.Run(() => _main.State.Schedule.ListLogs(t));
+            var done = await Task.Run(() => _main.State.Schedule.UnscheduleFrom(t, from, null, true, delete));
+            var fresh = await Task.Run(() => _main.State.Schedule.ListVisibleLogs(t));
             FillLogs(fresh); PruneResults(fresh);
-            UnscheduleOk = true; UnscheduleMessage = run.Count == 1 ? $"{(delete ? "Deleted" : "Unscheduled")} {run[0]:yyyy-MM-dd}" : $"{(delete ? "Deleted" : "Unscheduled")} {run.Count} days from {run[0]:yyyy-MM-dd}";
+            UnscheduleOk = true; UnscheduleMessage = $"{(delete ? "Deleted" : "Unscheduled")} {string.Join(", ", done.OrderBy(d => d).Select(d => d.ToString("yyyy-MM-dd")))}. The exported files stay as they are.";
         }
         catch (Exception e) { UnscheduleOk = false; UnscheduleMessage = e.Message; }
     }
@@ -307,7 +307,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         UnscheduledReport.Clear();
         foreach (var g in groups) UnscheduledReport.Add(g);
         ShowUnscheduled = groups.Count > 0;
-        var logs = await Task.Run(() => _main.State.Schedule.ListLogs(t));
+        var logs = await Task.Run(() => _main.State.Schedule.ListVisibleLogs(t));
         FillLogs(logs);
         var alive = logs.Select(l => l.Id).ToHashSet();   // a day unscheduled while this ran must not come back in the report
         foreach (var g in UnscheduledReport.Where(x => !alive.Contains(x.LogId)).ToList()) UnscheduledReport.Remove(g);
@@ -375,15 +375,21 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         if (!await Dialogs.ConfirmAsync(msg, "Unschedule", run.Count == 1 ? "Unschedule 1 day" : $"Unschedule {run.Count} days")) return;
         Unscheduling = true; UnscheduleMessage = null;
         var failures = new List<string>();
+        var cleared = new List<DateOnly>();
         await Task.Run(() =>
         {
-            try { _main.State.Schedule.UnscheduleFrom(t, from, cats, wholeDay); }
+            try { cleared = _main.State.Schedule.UnscheduleFrom(t, from, cats, wholeDay); }
             catch (Exception e) { failures.Add(e.Message); }
         });
         Unscheduling = false;
         if (failures.Count > 0) { UnscheduleOk = false; UnscheduleMessage = "Stopped: " + string.Join("; ", failures); }
-        else { UnscheduleOk = true; UnscheduleMessage = "Done"; _ = Task.Delay(3000).ContinueWith(_ => OnUi(() => { if (UnscheduleMessage == "Done") UnscheduleMessage = null; })); }
+        else
+        {
+            var doneMsg = $"Done: unscheduled {string.Join(", ", cleared.OrderBy(d => d).Select(d => d.ToString("yyyy-MM-dd")))}. The exported files stay as they are.";
+            UnscheduleOk = true; UnscheduleMessage = doneMsg;
+            _ = Task.Delay(15000).ContinueWith(_ => OnUi(() => { if (UnscheduleMessage == doneMsg) UnscheduleMessage = null; }));
+        }
         foreach (var l in Logs) l.IsSelected = false;
-        try { var fresh = await Task.Run(() => _main.State.Schedule.ListLogs(t)); FillLogs(fresh); PruneResults(fresh); } catch (Exception e) { UnscheduleOk = false; UnscheduleMessage = "Unscheduled, but the log list could not be refreshed: " + e.Message; }
+        try { var fresh = await Task.Run(() => _main.State.Schedule.ListVisibleLogs(t)); FillLogs(fresh); PruneResults(fresh); } catch (Exception e) { UnscheduleOk = false; UnscheduleMessage = "Unscheduled, but the log list could not be refreshed: " + e.Message; }
     }
 }

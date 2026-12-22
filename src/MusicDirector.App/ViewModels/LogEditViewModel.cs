@@ -310,7 +310,7 @@ public sealed partial class LogEditViewModel : ViewModelBase
         await RunAsync(() =>
         {
             var t = _main.Tenant;
-            var logs = _main.State.Schedule.ListLogs(t);
+            var logs = _main.State.Schedule.ListVisibleLogs(t);
             var cats = _main.State.Library.ListCategories(t).Where(c => c.IsMusic).ToList();
             var today = DateOnly.FromDateTime(DateTime.Today);
             OnUi(() =>

@@ -356,4 +356,138 @@ public class UnscheduleTraceTests
         Assert.True(cap.Capacity < cap.Slots);
         Assert.True(cap.Short);
     }
+
+    // ── Unscheduling a day unschedules every later day; logs without music are not listed ─────────────────────────────
+
+    private static (List<DateOnly> Days, List<ScheduleLog> Logs) GenDays(TestEnv env, Clock clk, int n, Tenant? station = null)
+    {
+        var days = Enumerable.Range(0, n).Select(i => TestEnv.Day.AddDays(i)).ToList();
+        return (days, days.Select(d => env.Gen(clk, d, station).Log!).ToList());
+    }
+
+    private static DateTime Start(DateOnly d) => d.ToDateTime(TimeOnly.MinValue);
+    private static DateTime EndOf(DateOnly d) => d.ToDateTime(new TimeOnly(23, 59, 59));
+
+    private static int SongsIn(TestEnv env, string logId, string? categoryId = null)
+    {
+        using var c = env.Db.Open();
+        return (int)(categoryId is null
+            ? Db.ScalarLong(c, "SELECT COUNT(*) FROM schedule_entries WHERE log_id = @l AND song_id IS NOT NULL", new { l = logId })
+            : Db.ScalarLong(c, "SELECT COUNT(*) FROM schedule_entries WHERE log_id = @l AND song_id IS NOT NULL AND category_id = @k", new { l = logId, k = categoryId }));
+    }
+
+    private static long LogRows(TestEnv env) { using var c = env.Db.Open(); return Db.ScalarLong(c, "SELECT COUNT(*) FROM schedule_logs"); }
+
+    [Fact]
+    public void Unscheduling_a_day_also_unschedules_every_later_day()
+    {
+        using var env = new TestEnv();
+        var clk = BuildStation(env); var svc = Svc(env);
+        var (days, _) = GenDays(env, clk, 5);
+        var before = Snapshot(env, days);
+        var res = svc.UnscheduleRange(env.T, Start(days[1]), EndOf(days[1]), null, wholeDay: true);
+        Assert.Equal(days.Skip(1).ToList(), res.Days);
+        Assert.Empty(Snapshot(env, days.Skip(1)));                                  // the records are deleted: no empty shell
+        Assert.Equal(1, LogRows(env));
+        Assert.Equal(before.Where(x => x.Day == days[0]).ToList(), Snapshot(env, days));   // the earlier day is untouched
+        AssertHistoryMatchesEntries(env);
+        foreach (var d in days.Skip(1)) env.Gen(clk, d);
+        Assert.Equal(before, Snapshot(env, days));                                   // and regenerating gives the identical schedule
+    }
+
+    [Fact]
+    public void A_category_subset_cascades_to_all_later_days_and_keeps_the_logs()
+    {
+        using var env = new TestEnv();
+        var clk = BuildStation(env); var svc = Svc(env);
+        var (days, logs) = GenDays(env, clk, 4);
+        using var c = env.Db.Open();
+        var anc = Db.Query<Category>(c, "SELECT * FROM categories WHERE short_code = 'ANC'").Single();
+        var reg = Db.Query<Category>(c, "SELECT * FROM categories WHERE short_code = 'REG'").Single();
+        var regBefore = logs.Select(l => SongsIn(env, l.Id, reg.Id)).ToList();
+        var ancFirst = SongsIn(env, logs[0].Id, anc.Id);
+        var res = svc.UnscheduleRange(env.T, Start(days[1]), EndOf(days[1]), new[] { anc.Id });
+        Assert.Equal(days.Skip(1).ToList(), res.Days);
+        Assert.Equal(4, LogRows(env));                                               // the logs stay
+        Assert.All(logs.Skip(1), l => Assert.Equal(0, SongsIn(env, l.Id, anc.Id)));
+        Assert.Equal(regBefore, logs.Select(l => SongsIn(env, l.Id, reg.Id)).ToList());   // other categories untouched
+        Assert.Equal(ancFirst, SongsIn(env, logs[0].Id, anc.Id));                     // earlier day untouched
+        AssertHistoryMatchesEntries(env);
+    }
+
+    [Fact]
+    public void A_time_window_cascades_as_that_window_then_the_whole_later_days()
+    {
+        using var env = new TestEnv();
+        var clk = BuildStation(env); var svc = Svc(env);
+        var (days, logs) = GenDays(env, clk, 4);
+        var noon = Start(days[1]).AddHours(12);
+        var res = svc.UnscheduleMusicDays(env.T, logs[1].Id, noon, null, null);
+        Assert.Equal(days.Skip(1).ToList(), res.Days);
+        Assert.Equal(2, LogRows(env));                                               // later days: every category, so the logs are gone
+        var d1 = env.MusicEntries(logs[1].Id);
+        Assert.Contains(d1, e => e.ScheduledTime < noon && e.SongId is not null);
+        Assert.DoesNotContain(d1, e => e.ScheduledTime >= noon && e.SongId is not null);
+        AssertHistoryMatchesEntries(env);
+    }
+
+    [Fact]
+    public void Other_stations_are_untouched_by_the_cascade()
+    {
+        using var env = new TestEnv();
+        var clk = BuildStation(env); var svc = Svc(env);
+        var (days, _) = GenDays(env, clk, 3);
+        var s2 = env.OtherStation("S2", "S2");
+        using var c = env.Db.Open();
+        var anc = Db.Query<Category>(c, "SELECT * FROM categories WHERE short_code = 'ANC'").Single();
+        var reg = Db.Query<Category>(c, "SELECT * FROM categories WHERE short_code = 'REG'").Single();
+        var clk2 = env.Clock(new[] { ("music", (Category?)anc, 0), ("music", reg, 600) }, station: s2);
+        GenDays(env, clk2, 3, s2);
+        long Songs2() => Db.ScalarLong(c, "SELECT COUNT(*) FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id WHERE l.station_id = @s AND e.song_id IS NOT NULL", new { s = s2.StationId });
+        long Logs2() => Db.ScalarLong(c, "SELECT COUNT(*) FROM schedule_logs WHERE station_id = @s", new { s = s2.StationId });
+        long songs = Songs2(), logs2 = Logs2();
+        Assert.True(songs > 0 && logs2 == 3);
+        svc.UnscheduleRange(env.T, Start(days[0]), EndOf(days[0]), null, wholeDay: true);
+        Assert.Equal(0, Db.ScalarLong(c, "SELECT COUNT(*) FROM schedule_logs WHERE station_id = @s", new { s = env.T.StationId }));
+        Assert.Equal(songs, Songs2());
+        Assert.Equal(logs2, Logs2());
+    }
+
+    [Fact]
+    public void The_log_list_hides_logs_without_music_and_generation_reuses_them()
+    {
+        using var env = new TestEnv();
+        var clk = BuildStation(env); var svc = Svc(env);
+        var (days, logs) = GenDays(env, clk, 2);
+        using var c = env.Db.Open();
+        var music = Db.Query<Category>(c, "SELECT * FROM categories WHERE category_type = 'music'").Select(x => x.Id).ToList();
+        svc.UnscheduleRange(env.T, Start(days[1]), EndOf(days[1]), music);            // every music category: only the liners (songs, but not music) are left
+        Assert.Equal(new[] { logs[0].Id }, svc.ListVisibleLogs(env.T).Select(l => l.Id));   // hidden, not deleted
+        Assert.Equal(2, svc.ListLogs(env.T).Count);
+        Assert.NotNull(svc.GetLog(env.T, logs[1].Id));                                 // still opens by id
+        var again = env.Gen(clk, days[1]).Log!;
+        Assert.Equal(logs[1].Id, again.Id);                                            // generation reuses the row: no duplicate, no unique-index error
+        Assert.Equal(2, LogRows(env));
+        Assert.Equal(2, svc.ListVisibleLogs(env.T).Count);                             // music again: listed again
+    }
+
+    [Fact]
+    public void Unscheduling_never_touches_the_exported_files()
+    {
+        using var env = new TestEnv();
+        var clk = BuildStation(env); var svc = Svc(env);
+        var dir = Path.Combine(env.Dir, "exports"); Directory.CreateDirectory(dir);
+        var sep = Path.DirectorySeparatorChar.ToString();
+        new SettingsService(env.Db).Save(new SettingsService.Update { ExportFormat = "csv", ExportOutputPath = dir + sep, Export2Format = "print_html", Export2OutputPath = dir + sep });
+        var (days, logs) = GenDays(env, clk, 3);
+        foreach (var l in logs) Assert.All(svc.AutoExport(env.T, l.Id), r => Assert.True(r.Ok, r.Error));
+        Dictionary<string, byte[]> Files() => Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).ToDictionary(f => Path.GetRelativePath(dir, f), File.ReadAllBytes);
+        var before = Files();
+        Assert.NotEmpty(before);
+        svc.UnscheduleRange(env.T, Start(days[0]), EndOf(days[0]), null, wholeDay: true);
+        Assert.Equal(0, LogRows(env));
+        var after = Files();
+        Assert.Equal(before.Keys.OrderBy(k => k), after.Keys.OrderBy(k => k));
+        Assert.All(before, kv => Assert.Equal(kv.Value, after[kv.Key]));               // byte-identical
+    }
 }

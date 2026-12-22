@@ -28,6 +28,57 @@ public sealed class ScheduleService
         return Db.Query<ScheduleLog>(c, "SELECT * FROM schedule_logs WHERE station_id = @s ORDER BY schedule_date DESC", new { s = t.StationId });
     }
 
+    /// <summary>The logs the lists show: those with at least one music entry that holds a song (liners and spots alone do not count). A log without one is
+    /// only hidden, never deleted: it still opens by id and generation still finds and reuses it (<see cref="ListLogs"/> returns every log).</summary>
+    public List<ScheduleLog> ListVisibleLogs(Tenant t)
+    {
+        var logs = ListLogs(t);
+        if (logs.Count == 0) return logs;
+        using var c = _db.Open();
+        var cats = Db.Query<Category>(c, "SELECT * FROM categories WHERE group_id = @g", new { g = t.GroupId }).ToDictionary(x => x.Id);
+        var withMusic = new HashSet<string>();
+        foreach (var row in Db.Rows(c, "SELECT e.log_id, e.clock_position_type, e.category_id FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id WHERE l.station_id = @s AND e.song_id IS NOT NULL", new { s = t.StationId }))
+        {
+            var lid = row[0]!.ToString()!;
+            if (withMusic.Contains(lid)) continue;
+            var probe = new ScheduleEntry { ClockPositionType = row[1]?.ToString() ?? "", CategoryId = row[2]?.ToString() };
+            if (Engine.IsMusicEntry(probe, cats)) withMusic.Add(lid);
+        }
+        return logs.Where(l => withMusic.Contains(l.Id)).ToList();
+    }
+
+    /// <summary>Dates of the station's logs after a day (hidden empty ones included): the days an unschedule of that day also clears.</summary>
+    public List<DateOnly> LaterDays(Tenant t, DateOnly after) => ListLogs(t).Where(l => l.ScheduleDate > after).Select(l => l.ScheduleDate).OrderBy(d => d).ToList();
+
+    /// <summary>Unscheduling a day unschedules every LATER day of the station too (a schedule is a run of days: the next day's rotation was built on this one),
+    /// inside the caller's transaction. Every category (no set): the later logs are removed completely, entries and log row. A category set: those categories are
+    /// cleared on all later days and the logs stay. The affected songs are added to <paramref name="historySongs"/> for the single recount. Returns the later dates.</summary>
+    private static List<DateOnly> CascadeLater(SqliteConnection c, SqliteTransaction tx, Tenant t, DateOnly after, HashSet<string>? catSet, List<string> historySongs)
+    {
+        var later = Db.Query<ScheduleLog>(c, "SELECT * FROM schedule_logs WHERE station_id = @s AND schedule_date > @d ORDER BY schedule_date",
+            new { s = t.StationId, d = Db.FormatDate(after) }, tx);
+        if (later.Count == 0) return new();
+        if (catSet is not null)
+        {
+            foreach (var e in MusicEntriesIn(c, t, later.Select(l => l.Id).ToList(), null, null, catSet, tx))
+            {
+                historySongs.Add(e.SongId!);
+                e.SongId = null; e.WasManual = false; e.RotationScore = null; e.RuleViolations = new JsonArray();
+                Db.Update(c, e, tx);
+            }
+        }
+        else
+        {
+            foreach (var l in later)
+            {
+                historySongs.AddRange(Db.Rows(c, "SELECT DISTINCT song_id FROM schedule_entries WHERE log_id = @l AND song_id IS NOT NULL", new { l = l.Id }, tx).Select(r => r[0]!.ToString()!));
+                Db.Execute(c, "DELETE FROM schedule_entries WHERE log_id = @l", new { l = l.Id }, tx);
+                Db.Execute(c, "DELETE FROM schedule_logs WHERE id = @l", new { l = l.Id }, tx);
+            }
+        }
+        return later.Select(l => l.ScheduleDate).ToList();
+    }
+
     /// <summary>How many music positions are still empty in each of the station's logs (log id to count; logs with none are left out).</summary>
     public Dictionary<string, int> UnscheduledCounts(Tenant t)
     {
@@ -368,20 +419,28 @@ public sealed class ScheduleService
 
     /// <summary>Clear music (never spots, liners or notes) from one log, optionally in a time window / category set.</summary>
     public int UnscheduleMusic(Tenant t, string logId, DateTime? start = null, DateTime? end = null, IEnumerable<string>? categoryIds = null)
+        => UnscheduleMusicDays(t, logId, start, end, categoryIds).Cleared;
+
+    /// <summary>As <see cref="UnscheduleMusic"/>, and reports the days cleared: this day plus every later one (the window and categories apply to this day;
+    /// the later days get the categories fully, or are removed completely when no categories are named).</summary>
+    public (int Cleared, List<DateOnly> Days) UnscheduleMusicDays(Tenant t, string logId, DateTime? start = null, DateTime? end = null, IEnumerable<string>? categoryIds = null)
     {
         using var c = _db.Open();
         using var tx = c.BeginTransaction();
-        ScopedLog(c, t, logId);
-        var entries = MusicEntriesIn(c, t, new List<string> { logId }, start, end, categoryIds?.ToHashSet(), tx);
+        var log = ScopedLog(c, t, logId);
+        var catSet = categoryIds?.ToHashSet();
+        if (catSet is { Count: 0 }) catSet = null;
+        var entries = MusicEntriesIn(c, t, new List<string> { logId }, start, end, catSet, tx);
         var songIds = entries.Select(e => e.SongId!).Distinct().ToList();   // before the ids are cleared
         foreach (var e in entries)
         {
             e.SongId = null; e.WasManual = false; e.RotationScore = null; e.RuleViolations = new JsonArray();
             Db.Update(c, e, tx);
         }
-        Engine.RecomputeSongHistory(c, songIds, tx: tx);
+        var later = CascadeLater(c, tx, t, log.ScheduleDate, catSet, songIds);
+        Engine.RecomputeSongHistory(c, songIds.Distinct().ToList(), tx: tx);
         tx.Commit();
-        return entries.Count;
+        return (entries.Count, new List<DateOnly> { log.ScheduleDate }.Concat(later).ToList());
     }
 
     public sealed record ClearedSong(string Title, string Artist, string Time, string Date);
@@ -408,19 +467,18 @@ public sealed class ScheduleService
     /// <summary>Clear music across a datetime range for the station; logs left with no songs are deleted.
     /// With wholeDay (and a range that covers each day completely) the logs are removed outright, spots and notes included,
     /// and the history of every song in them is recomputed: as if the day had never been generated.</summary>
-    public (int Cleared, List<ClearedSong> Songs) UnscheduleRange(Tenant t, DateTime start, DateTime end, IEnumerable<string>? categoryIds = null, bool wholeDay = false)
+    public (int Cleared, List<ClearedSong> Songs, List<DateOnly> Days) UnscheduleRange(Tenant t, DateTime start, DateTime end, IEnumerable<string>? categoryIds = null, bool wholeDay = false)
     {
         if (end < start) throw new DomainException("End must be on or after start");
         using var c = _db.Open();
         using var tx = c.BeginTransaction();
         var logs = Db.Query<ScheduleLog>(c, "SELECT * FROM schedule_logs WHERE station_id = @s AND schedule_date >= @a AND schedule_date <= @b",
             new { s = t.StationId, a = Db.FormatDate(DateOnly.FromDateTime(start)), b = Db.FormatDate(DateOnly.FromDateTime(end)) }, tx);
-        if (logs.Count == 0) { tx.Commit(); return (0, new()); }
         var catSet = categoryIds?.ToHashSet();
         if (catSet is { Count: 0 }) catSet = null;
         var entries = MusicEntriesIn(c, t, logs.Select(l => l.Id).ToList(), start, end, catSet, tx);
         var songIds = entries.Select(e => e.SongId!).Distinct().ToList();
-        var songs = Db.QueryIn<Song>(c, "SELECT * FROM songs WHERE id IN ({IN})", songIds, tx: tx).ToDictionary(s => s.Id);
+        var songs = songIds.Count == 0 ? new Dictionary<string, Song>() : Db.QueryIn<Song>(c, "SELECT * FROM songs WHERE id IN ({IN})", songIds, tx: tx).ToDictionary(s => s.Id);
         var artists = Db.Query<Artist>(c, "SELECT * FROM artists WHERE group_id = @g", new { g = t.GroupId }, tx).ToDictionary(a => a.Id);
         var cleared = new List<ClearedSong>();
         foreach (var e in entries)
@@ -444,9 +502,11 @@ public sealed class ScheduleService
                 Db.Execute(c, "DELETE FROM schedule_logs WHERE id = @l", new { l = log.Id }, tx);
             }
         }
+        // every later day goes too, whatever the chosen range: the chosen categories fully (no categories: the logs completely)
+        var later = CascadeLater(c, tx, t, DateOnly.FromDateTime(end), catSet, historySongs);
         Engine.RecomputeSongHistory(c, historySongs.Distinct().ToList(), tx: tx);
         tx.Commit();
-        return (entries.Count, cleared);
+        return (entries.Count, cleared, logs.Select(l => l.ScheduleDate).Concat(later).Distinct().OrderBy(d => d).ToList());
     }
 
     /// <summary>For every empty music position, in order, take the best song that breaks NO hard rule (the fewest soft rules, then the best rotation

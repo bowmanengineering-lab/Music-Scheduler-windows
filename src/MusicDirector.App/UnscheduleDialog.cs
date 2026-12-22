@@ -14,8 +14,9 @@ public static class UnscheduleDialog
     {
         if (daysFromChosen.Count == 0) return "Nothing is scheduled from that day.";
         var first = daysFromChosen[0]; var last = daysFromChosen[^1];
-        if (daysFromChosen.Count == 1) return $"{first:ddd d MMM yyyy} is the last day scheduled. This will {verb} it.";
-        return $"This will {verb} {first:ddd d MMM yyyy} and every day after it: {daysFromChosen.Count} days, through {last:ddd d MMM yyyy}. A day in the middle cannot be {verb}d on its own.";
+        const string Stay = " The exported files stay as they are.";
+        if (daysFromChosen.Count == 1) return $"{first:ddd d MMM yyyy} is the last day scheduled. This will {verb} it.{Stay}";
+        return $"This will {verb} {first:ddd d MMM yyyy} and every day after it: {daysFromChosen.Count} days, through {last:ddd d MMM yyyy}. A day in the middle cannot be {verb}d on its own.{Stay}";
     }
 
     public static async Task<DateOnly?> PickAsync(IReadOnlyList<DateOnly> scheduledDays)
