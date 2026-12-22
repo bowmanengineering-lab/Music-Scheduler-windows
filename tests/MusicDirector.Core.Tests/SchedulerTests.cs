@@ -30,6 +30,20 @@ public class SchedulerTests
     }
 
     [Fact]
+    public void Same_timestamp_plays_count_for_rotation_so_one_song_does_not_repeat_inside_the_hour()
+    {
+        // clock positions with no offsets share one time; with a short pool and separation relaxed, a song just placed must not look rested
+        using var env = new TestEnv();
+        var a = env.Cat("ANC", 1, 400);
+        for (int i = 0; i < 8; i++) env.Song(a, env.Artist($"sametime{i}"));
+        var clk = env.Clock(new[] { ("music", (Category?)a, 0), ("music", a, 0), ("music", a, 0) });
+        var (log, _) = env.Gen(clk);
+        var byHour = env.MusicEntries(log!.Id).GroupBy(e => e.Hour).ToList();
+        Assert.NotEmpty(byHour);
+        Assert.All(byHour, g => { Assert.Equal(3, g.Count()); Assert.Equal(3, g.Select(e => e.SongId).Distinct().Count()); });
+    }
+
+    [Fact]
     public void Order0_category_enforces_daypart()
     {
         using var env = new TestEnv();

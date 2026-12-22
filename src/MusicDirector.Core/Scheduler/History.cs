@@ -210,10 +210,12 @@ public sealed class History
 
     public double? NearestKeyword(string kw, DateTime t, double windowMin) => Nearest(_kwTimes.GetValueOrDefault(kw), t, windowMin);
 
+    /// <summary>The song's latest placement at or before <paramref name="t"/>. A placement at exactly t counts: clock
+    /// positions without offsets share one time, and a song just placed there has just played.</summary>
     public DateTime? LastPlayBefore(string songId, DateTime t)
     {
         if (!_songTimes.TryGetValue(songId, out var times) || times.Count == 0) return null;
-        int i = BisectLeft(times, t, DtCmp);
+        int i = BisectRight(times, t, DtCmp);
         return i > 0 ? times[i - 1] : null;
     }
 
