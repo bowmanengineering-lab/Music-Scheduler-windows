@@ -9,7 +9,9 @@ public sealed class Placed
     public int Seq { get; }
     public Song Song { get; }
     public string? CategoryId { get; }
-    public Placed(DateTime time, int seq, Song song, string? categoryId) { Time = time; Seq = seq; Song = song; CategoryId = categoryId; }
+    /// <summary>The hard adjacency rules of this song's own slot (key mixing, runs, BPM change, mood): what it asks of the song placed next to it.</summary>
+    public List<Rule>? AdjRules { get; set; }
+    public Placed(DateTime time, int seq, Song song, string? categoryId, List<Rule>? adjRules = null) { Time = time; Seq = seq; Song = song; CategoryId = categoryId; AdjRules = adjRules; }
 }
 
 /// <summary>Placed music kept sorted by (time, position), with per-song, per-artist and
@@ -28,6 +30,41 @@ public sealed class History
     private readonly Dictionary<string, List<(DateTime T, string SongId)>> _artistPlays = new();
     private readonly Dictionary<string, List<DateTime>> _kwTimes = new();
     private readonly Dictionary<(string, DateOnly), int> _dayCounts = new();
+
+    // Every music slot known to the day, filled or not, sorted. Adjacency rules walk SLOTS: the neighbour of a slot is the song in
+    // the next slot, and an empty slot is a gap that ends the walk (there is nothing there to compare with).
+    private readonly List<(DateTime T, int Seq)> _slotKeys = new();
+    private readonly HashSet<(DateTime, int)> _slotSet = new();
+
+    public bool RegisterSlot(DateTime t, int seq)
+    {
+        if (!_slotSet.Add((t, seq))) return false;
+        _slotKeys.Insert(BisectRight(_slotKeys, (t, seq), CompareKey), (t, seq));
+        return true;
+    }
+
+    public bool HasSlot(DateTime t, int seq) => _slotSet.Contains((t, seq));
+
+    public void DropSlot(DateTime t, int seq)
+    {
+        if (!_slotSet.Remove((t, seq))) return;
+        int i = BisectLeft(_slotKeys, (t, seq), CompareKey);
+        if (i < _slotKeys.Count && CompareKey(_slotKeys[i], (t, seq)) == 0) _slotKeys.RemoveAt(i);
+    }
+
+    public void CopySlotsFrom(History other)
+    {
+        _slotKeys.Clear(); _slotKeys.AddRange(other._slotKeys);
+        _slotSet.Clear(); _slotSet.UnionWith(other._slotSet);
+    }
+
+    private List<Placed> PlacedAt((DateTime T, int Seq) key)
+    {
+        int i = BisectLeft(_keys, key, CompareKey);
+        var got = new List<Placed>();
+        while (i < _keys.Count && CompareKey(_keys[i], key) == 0) { got.Add(_items[i]); i++; }
+        return got;
+    }
 
     private readonly Dictionary<string, HashSet<string>> _links;
 
@@ -85,12 +122,13 @@ public sealed class History
     private static readonly Comparison<(DateTime T, string SongId)> ArtistCmp = (a, b) => { var c = a.T.CompareTo(b.T); return c != 0 ? c : string.CompareOrdinal(a.SongId, b.SongId); };
     private static readonly Comparison<(DateTime T, string SongId)> ArtistTimeCmp = (a, b) => a.T.CompareTo(b.T);
 
-    public void Add(DateTime t, int seq, Song song, string? categoryId)
+    public void Add(DateTime t, int seq, Song song, string? categoryId, List<Rule>? adjRules = null)
     {
         var key = (t, seq);
+        RegisterSlot(t, seq);
         int i = BisectRight(_keys, key, CompareKey);
         _keys.Insert(i, key);
-        _items.Insert(i, new Placed(t, seq, song, categoryId));
+        _items.Insert(i, new Placed(t, seq, song, categoryId, adjRules));
         if (!_songTimes.TryGetValue(song.Id, out var st)) _songTimes[song.Id] = st = new List<DateTime>();
         st.Insert(BisectRight(st, t, DtCmp), t);
         foreach (var aid in song.AllArtistIds())   // the main artist and every secondary artist: the play counts for each of them
@@ -114,7 +152,7 @@ public sealed class History
     public Dictionary<string, HashSet<string>> Links => _links;
 
     /// <summary>Take one placement back out: the inverse of <see cref="Add"/>. False when it is not there.</summary>
-    public bool Remove(DateTime t, int seq, Song song)
+    public bool Remove(DateTime t, int seq, Song song, bool keepSlot = true)
     {
         var key = (t, seq);
         int i = BisectLeft(_keys, key, CompareKey);
@@ -133,21 +171,32 @@ public sealed class History
         foreach (var kw in song.Keywords.Distinct()) { _kwTimes.TryGetValue(kw, out var kt); Drop(kt, t, DtCmp); }
         var dk = (song.Id, DateOnly.FromDateTime(t));
         if (_dayCounts.TryGetValue(dk, out var n) && n > 0) _dayCounts[dk] = n - 1;
+        if (!keepSlot && PlacedAt(key).Count == 0) DropSlot(t, seq);
         return true;
     }
 
-    /// <summary>Placed music strictly before (t, seq), newest first.</summary>
+    /// <summary>The songs in the slots strictly before (t, seq), nearest first, for as long as the slots are filled: the walk stops at the first empty slot.</summary>
     public IEnumerable<Placed> Before(DateTime t, int seq)
     {
-        int i = BisectLeft(_keys, (t, seq), CompareKey);
-        for (int j = i - 1; j >= 0; j--) yield return _items[j];
+        int i = BisectLeft(_slotKeys, (t, seq), CompareKey);
+        for (int j = i - 1; j >= 0; j--)
+        {
+            var got = PlacedAt(_slotKeys[j]);
+            if (got.Count == 0) yield break;
+            for (int k = got.Count - 1; k >= 0; k--) yield return got[k];
+        }
     }
 
-    /// <summary>Placed music strictly after (t, seq), oldest first.</summary>
+    /// <summary>The songs in the slots strictly after (t, seq), nearest first, for as long as the slots are filled.</summary>
     public IEnumerable<Placed> After(DateTime t, int seq)
     {
-        int i = BisectRight(_keys, (t, seq), CompareKey);
-        for (int j = i; j < _items.Count; j++) yield return _items[j];
+        int i = BisectRight(_slotKeys, (t, seq), CompareKey);
+        for (int j = i; j < _slotKeys.Count; j++)
+        {
+            var got = PlacedAt(_slotKeys[j]);
+            if (got.Count == 0) yield break;
+            foreach (var p in got) yield return p;
+        }
     }
 
     private static double? Nearest(List<DateTime>? times, DateTime t, double windowMin)

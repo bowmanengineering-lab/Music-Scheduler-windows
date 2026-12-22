@@ -149,6 +149,7 @@ public static class Audit
     private static History CopyHistory(Engine.Context ctx, HashSet<(DateTime, int, string)>? skip = null)
     {
         var h = new History(ctx.StationLast, ctx.ArtistLinks);
+        h.CopySlotsFrom(ctx.Hist);          // every slot stays known, so a skipped placement is a gap, as in the engine
         foreach (var p in ctx.Hist.Items)
         {
             if (skip is not null && skip.Contains((p.Time, p.Seq, p.Song.Id))) continue;
@@ -563,7 +564,7 @@ public static class Audit
             L.AddRange(rs.Rules.Select(x => "  " + x));
         }
         L.Add(""); L.Add("## Notes");
-        L.Add("- A hard Key Mixing, min-run or mood-average rule is checked when each song is placed and again here against the whole log, but it is not re-checked by the scheduler on the song after a gap that a later pass filled: the audit reports such a break, the scheduler cannot yet prevent it.");
+        L.Add("- Rules about the song next to a slot (Key Mixing, BPM change, runs, mood) compare neighbouring slots: an empty slot is a gap, not a neighbour. When a later pass fills a slot, the song after it is re-checked with its own hard rules, and this report checks the finished log again as a safety net.");
         L.Add("- Logs generated before this change are judged by the current rules, so an older log can read red.");
         L.Add("- Removing a middle day on the web can break a hard same-hour rule on the next day; the desktop app always unschedules from a day forward.");
         L.Add(""); L.Add("## Pool capacity (upper bound per category)");

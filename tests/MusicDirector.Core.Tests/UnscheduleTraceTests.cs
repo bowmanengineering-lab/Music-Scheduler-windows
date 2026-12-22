@@ -236,12 +236,18 @@ public class UnscheduleTraceTests
     [Fact]
     public void The_audit_reports_a_backward_only_break_that_a_later_pass_made()
     {
-        // pass 2 puts an F# song in front of an already placed pass-1 C song: the key rule only looks backward, so the pass-limited view misses it
+        // an F# song ends up in front of an already placed pass-1 C song (a hand edit, an old log): the key rule only looks backward, so the pass-limited view misses it
         using var env = new TestEnv();
         var one = env.Cat("ONE", 1, 60); var two = env.Cat("TWO", 2, 60);
         for (int i = 0; i < 30; i++) env.Song(one, env.Artist($"c{i}"), setup: s => s.Key = "C");
         for (int i = 0; i < 30; i++) env.Song(two, env.Artist($"f{i}"), setup: s => s.Key = "F#");
         var log = env.Gen(env.Clock(new[] { ("music", (Category?)two, 0), ("music", one, 600) }, rules: HardKeyMix())).Log!;
+        using (var c0 = env.Db.Open())
+        {
+            var victim = env.MusicEntries(log.Id).First(e => e.CategoryId == two.Id);
+            victim.SongId = Db.QueryOne<Song>(c0, "SELECT * FROM songs WHERE category_id = @k LIMIT 1", new { k = two.Id })!.Id;
+            Db.Update(c0, victim);
+        }
         var rep = Svc(env).AuditLog(env.T, log.Id);
         var broken = rep.Slots.Where(x => x.Violations.Any(v => v.RuleName == "key_mix" && v.IsHard)).ToList();
         Assert.NotEmpty(broken);

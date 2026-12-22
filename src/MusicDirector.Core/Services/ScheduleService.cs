@@ -461,24 +461,6 @@ public sealed class ScheduleService
             var log = ScopedLog(c, t, logId);
             var view = BuildView(c, t, log);
             var ctx = Engine.BuildLogContext(c, t, log);
-            var byKey = new Dictionary<(DateTime, int), ScheduleEntry>();
-            foreach (var pe in view.Entries) if (pe.Entry.SongId is not null && pe.Entry.ScheduledTime is not null) byKey[(pe.Entry.ScheduledTime.Value, pe.Entry.Position)] = pe.Entry;
-            // The song after the gap must still satisfy its rules that look backward (key mixing, min run, mood average) with the candidate in front of it.
-            bool SuccessorStillFits(ScheduleEntry gap, Song cand, DateTime when)
-            {
-                ctx.Hist.Add(when, gap.Position, cand, gap.CategoryId);
-                try
-                {
-                    var next = ctx.Hist.After(when, gap.Position).FirstOrDefault(p => byKey.ContainsKey((p.Time, p.Seq)));
-                    if (next is null) return true;
-                    var ne = byKey[(next.Time, next.Seq)];
-                    if (string.IsNullOrEmpty(ne.CategoryId)) return true;
-                    var (_, nclock) = ctx.EntryPosition(ne);
-                    var nrules = ctx.RulesFor(nclock, ne.CategoryId!).Where(r => r.Type is "min_run" or "mood_avg" or "key_mix").ToList();
-                    return nrules.Count == 0 || !ctx.Evaluate(next.Song, next.Time, next.Seq, nrules).Any(v => v.IsHard && Scheduler.Audit.IsBackwardViolation(v));
-                }
-                finally { ctx.Hist.Remove(when, gap.Position, cand); }
-            }
             foreach (var ev in view.Entries.OrderBy(x => x.Entry.Position))
             {
                 var e = ev.Entry;
@@ -489,10 +471,9 @@ public sealed class ScheduleService
                 var best = Engine.EvaluateEntry(ctx, e)
                     .Where(x => x.Violations.All(v => !v.IsHard))
                     .OrderBy(x => x.Violations.Count).ThenByDescending(x => x.Score)
-                    .FirstOrDefault(x => SuccessorStillFits(e, x.Song, when));
+                    .FirstOrDefault();       // EvaluateEntry already includes what the song after the slot would newly break
                 if (best is null) continue;
-                ctx.Hist.Add(when, e.Position, best.Song, e.CategoryId);
-                if (e.ScheduledTime is not null) byKey[(when, e.Position)] = e;
+                ctx.Hist.Add(when, e.Position, best.Song, e.CategoryId, ctx.AdjRulesFor(e));
                 plan.Add((e.Id, best.Song, best.Score, best.Violations));
             }
         }

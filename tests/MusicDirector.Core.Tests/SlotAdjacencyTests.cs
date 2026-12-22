@@ -1,0 +1,174 @@
+using System.Text.Json.Nodes;
+using MusicDirector.Core.Models;
+using MusicDirector.Core.Scheduler;
+using MusicDirector.Core.Services;
+
+namespace MusicDirector.Core.Tests;
+
+/// <summary>Adjacency rules (key mixing, BPM change, runs, mood) compare neighbouring SLOTS. An empty slot is a gap, not a neighbour, and a later pass
+/// that fills a slot must not break the hard rules of the song placed in the next slot. Mirrors the web app's tests.</summary>
+public class SlotAdjacencyTests
+{
+    private static ScheduleService Svc(TestEnv env) => new(env.Db, new SettingsService(env.Db));
+
+    private static JsonObject Bpm(bool hard, int pct = 10) => new() { ["id"] = "bpm", ["type"] = "bpm_change", ["label"] = "BPM Change", ["enabled"] = true, ["is_hard"] = hard, ["priority"] = 3, ["max_pct"] = pct };
+    private static JsonObject KeyMix() => new() { ["id"] = "km", ["type"] = "key_mix", ["label"] = "Key Mixing", ["enabled"] = true, ["is_hard"] = true, ["priority"] = 3 };
+
+    [Fact]
+    public void History_walks_slots_and_an_empty_slot_is_a_gap()
+    {
+        using var env = new TestEnv();
+        var a = env.Cat("AAA", 0, 60);
+        var songs = Enumerable.Range(0, 5).Select(i => env.Song(a, env.Artist($"h{i}"))).ToList();
+        var h = new History(new Dictionary<string, DateTime>());
+        var t0 = new DateTime(2026, 12, 14, 8, 0, 0);
+        var keys = Enumerable.Range(0, 5).Select(i => (T: t0.AddMinutes(10 * i), Seq: i)).ToList();
+        foreach (var k in keys) h.RegisterSlot(k.T, k.Seq);
+        foreach (var i in new[] { 0, 1, 3, 4 }) h.Add(keys[i].T, keys[i].Seq, songs[i], null);       // slot 2 stays empty
+        Assert.Equal(new[] { songs[3].Id }, h.Before(keys[4].T, keys[4].Seq).Select(p => p.Song.Id));   // stops at the empty slot
+        Assert.Empty(h.After(keys[1].T, keys[1].Seq));                                                  // the next slot is empty
+        Assert.Equal(new[] { songs[0].Id }, h.Before(keys[1].T, keys[1].Seq).Select(p => p.Song.Id));
+        Assert.Equal(new[] { songs[4].Id }, h.After(keys[3].T, keys[3].Seq).Select(p => p.Song.Id));
+        h.Add(keys[2].T, keys[2].Seq, songs[2], null);                                                  // once filled, the walk goes through
+        Assert.Equal(new[] { songs[3].Id, songs[2].Id, songs[1].Id, songs[0].Id }, h.Before(keys[4].T, keys[4].Seq).Select(p => p.Song.Id));
+    }
+
+    [Fact]
+    public void A_finished_log_is_judged_as_before()
+    {
+        using var env = new TestEnv();
+        var a = env.Cat("AAA", 0, 60);
+        var songs = Enumerable.Range(0, 8).Select(i => env.Song(a, env.Artist($"f{i}"))).ToList();
+        var h = new History(new Dictionary<string, DateTime>());
+        var t0 = new DateTime(2026, 12, 14, 8, 0, 0);
+        for (int i = 0; i < songs.Count; i++) h.Add(t0.AddMinutes(7 * i), i, songs[i], null);
+        for (int i = 0; i < songs.Count; i++)
+        {
+            var t = t0.AddMinutes(7 * i);
+            Assert.Equal(songs.Take(i).Reverse().Select(s => s.Id), h.Before(t, i).Select(p => p.Song.Id));
+            Assert.Equal(songs.Skip(i + 1).Select(s => s.Id), h.After(t, i).Select(p => p.Song.Id));
+        }
+    }
+
+    [Fact]
+    public void First_pass_anchors_in_non_adjacent_slots_do_not_block_each_other()
+    {
+        // during pass 1 the log holds only anchors: two anchors with an empty slot between them are not neighbours, so a hard BPM rule must not compare them
+        using var env = new TestEnv();
+        var one = env.Cat("ONE", 1, 90); var two = env.Cat("TWO", 2, 90);
+        env.Song(one, env.Artist("slow"), setup: s => s.Bpm = 100);
+        env.Song(one, env.Artist("fast"), setup: s => s.Bpm = 200);
+        env.Song(two, env.Artist("mid"), setup: s => s.Bpm = 150);
+        var clk = env.Clock(new[] { ("music", (Category?)one, 0), ("music", two, 300), ("music", one, 1800) }, rules: new JsonArray(Bpm(true)));
+        var log = env.Gen(clk).Log!;
+        var es = env.MusicEntries(log.Id);
+        var firstHour = es.Where(e => e.CategoryId == one.Id && e.ScheduledTime!.Value.Hour == 0).ToList();
+        Assert.Equal(2, firstHour.Count);
+        Assert.All(firstHour, e => Assert.NotNull(e.SongId));                                           // 100 bpm and 200 bpm anchors both placed
+        var mids = es.Where(e => e.CategoryId == two.Id && e.ScheduledTime!.Value.Hour == 0).ToList();
+        Assert.NotEmpty(mids);
+        Assert.All(mids, e => Assert.Null(e.SongId));                                                   // 150 bpm cannot sit between 100 and 200 (hard, 10%)
+    }
+
+    [Fact]
+    public void A_later_pass_cannot_break_the_hard_bpm_rule_of_the_anchor_after_it()
+    {
+        // the anchor's BPM rule is hard, the later pass's is soft (it may relax it for itself), but it may not break the anchor's
+        using var env = new TestEnv();
+        var one = env.Cat("ONE", 1, 90); var two = env.Cat("TWO", 2, 60);
+        env.Song(one, env.Artist("slow"), setup: s => s.Bpm = 100);
+        env.Song(one, env.Artist("fast"), setup: s => s.Bpm = 200);
+        for (int i = 0; i < 6; i++) env.Song(two, env.Artist($"low{i}"), setup: s => s.Bpm = 102);
+        env.Song(two, env.Artist("high"), setup: s => s.Bpm = 195);
+        var rules = new JsonObject { [one.Id] = new JsonArray(Bpm(true)), [two.Id] = new JsonArray(Bpm(false)) };
+        var clk = env.Clock(new[] { ("music", (Category?)one, 0), ("music", two, 300), ("music", one, 1800) }, categoryRules: rules);
+        var log = env.Gen(clk).Log!;
+        var es = env.MusicEntries(log.Id);
+        int checkedPairs = 0;
+        using var c = env.Db.Open();
+        int BpmOf(string id) => Data.Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE id = @id", new { id })!.Bpm;
+        for (int i = 0; i + 1 < es.Count; i++)
+        {
+            var a = es[i]; var b = es[i + 1];
+            if (a.CategoryId != two.Id || b.CategoryId != one.Id || a.SongId is null || b.SongId is null) continue;
+            int ba = BpmOf(a.SongId), bb = BpmOf(b.SongId);
+            Assert.True(Math.Abs(ba - bb) * 100.0 / Math.Min(ba, bb) <= 10, $"{ba} then {bb}");        // the anchor after it is not broken
+            checkedPairs++;
+        }
+        Assert.True(checkedPairs >= 1);
+        Assert.Equal(0, Svc(env).AuditLog(env.T, log.Id).Count("HARD-VIOLATION"));
+    }
+
+    [Fact]
+    public void A_later_pass_never_breaks_the_key_rule_of_the_song_after_it()
+    {
+        using var env = new TestEnv();
+        var one = env.Cat("ONE", 1, 60); var two = env.Cat("TWO", 2, 60);
+        for (int i = 0; i < 30; i++) env.Song(one, env.Artist($"c{i}"), setup: s => s.Key = "C");
+        for (int i = 0; i < 30; i++) env.Song(two, env.Artist($"f{i}"), setup: s => s.Key = "F#");
+        var clk = env.Clock(new[] { ("music", (Category?)two, 0), ("music", one, 600) }, rules: new JsonArray(KeyMix()));
+        var log = env.Gen(clk).Log!;
+        var es = env.MusicEntries(log.Id);
+        Assert.DoesNotContain(es, e => e.CategoryId == two.Id && e.ScheduledTime!.Value.Hour == 0 && e.SongId is not null);   // nothing may sit in front of the 00:10 anchor
+        var rep = Svc(env).AuditLog(env.T, log.Id);
+        Assert.Equal(0, rep.Count("HARD-VIOLATION"));
+        Assert.Empty(rep.Disagreements);
+        using var c = env.Db.Open();
+        string? KeyOf(string? id) => id is null ? null : Data.Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE id = @id", new { id })!.Key;
+        for (int i = 0; i + 1 < es.Count; i++)
+        {
+            var kp = KeyOf(es[i].SongId); var kn = KeyOf(es[i + 1].SongId);
+            if (kp is null || kn is null) continue;
+            Assert.True(KeyMixing.RelationshipOk(kn, kp, "overtone"), $"{kp} then {kn}");
+        }
+    }
+
+    [Fact]
+    public void A_later_pass_never_breaks_the_min_run_of_the_song_after_it()
+    {
+        using var env = new TestEnv();
+        var one = env.Cat("ONE", 1, 60); var two = env.Cat("TWO", 2, 60);
+        for (int i = 0; i < 30; i++) env.Song(one, env.Artist($"m{i}"), setup: s => s.Gender = "male");
+        for (int i = 0; i < 30; i++) env.Song(two, env.Artist($"w{i}"), setup: s => s.Gender = "female");
+        var rule = new JsonObject { ["id"] = "mr", ["type"] = "min_run", ["attr"] = "gender", ["min"] = 2, ["label"] = "Gender min/row", ["enabled"] = true, ["is_hard"] = true, ["priority"] = 3 };
+        // only the anchors carry the rule: the later pass is free to place a female song, but not in front of a male anchor
+        var clk = env.Clock(new[] { ("music", (Category?)two, 0), ("music", one, 600) }, categoryRules: new JsonObject { [one.Id] = new JsonArray(rule) });
+        var log = env.Gen(clk).Log!;
+        var rep = Svc(env).AuditLog(env.T, log.Id);
+        Assert.Equal(0, rep.Count("HARD-VIOLATION"));
+        Assert.Empty(rep.Disagreements);
+    }
+
+    [Fact]
+    public void A_later_pass_never_breaks_the_mood_average_of_the_song_after_it()
+    {
+        using var env = new TestEnv();
+        var one = env.Cat("ONE", 1, 60); var two = env.Cat("TWO", 2, 60);
+        for (int i = 0; i < 30; i++) env.Song(one, env.Artist($"n{i}"), setup: s => s.Mood = "neutral");
+        for (int i = 0; i < 30; i++) env.Song(two, env.Artist($"i{i}"), setup: s => s.Mood = "intense");
+        var rule = new JsonObject { ["id"] = "ma", ["type"] = "mood_avg", ["mood"] = "neutral", ["window"] = 2, ["label"] = "Mood Average", ["enabled"] = true, ["is_hard"] = true, ["priority"] = 3 };
+        var clk = env.Clock(new[] { ("music", (Category?)two, 0), ("music", one, 600) }, categoryRules: new JsonObject { [one.Id] = new JsonArray(rule) });
+        var log = env.Gen(clk).Log!;
+        var rep = Svc(env).AuditLog(env.T, log.Id);
+        Assert.Equal(0, rep.Count("HARD-VIOLATION"));
+        Assert.Empty(rep.Disagreements);
+    }
+
+    [Fact]
+    public void The_candidate_list_shows_a_break_of_the_song_after_the_slot()
+    {
+        using var env = new TestEnv();
+        var one = env.Cat("ONE", 1, 60); var two = env.Cat("TWO", 2, 60);
+        for (int i = 0; i < 30; i++) env.Song(one, env.Artist($"c{i}"), setup: s => s.Key = "C");
+        for (int i = 0; i < 5; i++) env.Song(two, env.Artist($"f{i}"), setup: s => s.Key = "F#");
+        for (int i = 0; i < 5; i++) env.Song(two, env.Artist($"g{i}"), setup: s => s.Key = "C");
+        var clk = env.Clock(new[] { ("music", (Category?)two, 0), ("music", one, 600) }, rules: new JsonArray(KeyMix()));
+        var log = env.Gen(clk).Log!;
+        var target = env.MusicEntries(log.Id).First(e => e.CategoryId == two.Id && e.ScheduledTime!.Value.Hour == 3);
+        var rows = Svc(env).Candidates(env.T, log.Id, target.Id);
+        var bad = rows.Where(r => r.Song.Key == "F#").ToList();
+        Assert.NotEmpty(bad);
+        Assert.All(bad, r => Assert.False(r.PassesHard));
+        Assert.Contains(bad.SelectMany(r => r.Violations), v => v.RuleName == "key_mix_next");
+    }
+}
