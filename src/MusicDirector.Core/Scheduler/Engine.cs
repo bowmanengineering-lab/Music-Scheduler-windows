@@ -40,36 +40,65 @@ public static class Engine
     /// <summary>The enabled hard adjacency rules of a rule list: what a placed song asks of the song placed next to it.</summary>
     public static List<Rule> HardAdjacency(List<Rule> rules) => rules.Where(r => r.Enabled && r.IsHard && AdjacencyTypes.Contains(r.Type)).ToList();
 
-    /// <summary>Hard violations the song in the NEXT slot would get if <paramref name="song"/> were placed here. Passes fill out of time order, so a song can be
-    /// put in front of one placed earlier; that song has a new neighbour nobody validated. This checks it with its own slot's hard adjacency rules and reports
-    /// only what <paramref name="song"/> newly causes. An empty next slot has nothing to check.</summary>
-    public static List<Violation> SuccessorViolations(Song song, History hist, DateTime t, int? seq, string? categoryId = null)
+    private static readonly string[] TwoSidedTypes = { "bpm_change", "run_limit" };   // look at both neighbours; the others only at the songs before
+
+    /// <summary>Hard violations the songs in the NEIGHBOURING slots would get if <paramref name="song"/> were placed here. Passes fill out of time order, so a
+    /// song can be put next to one placed earlier; that song has a new neighbour nobody validated. The song after the slot is checked with all of its own hard
+    /// adjacency rules, the song before it with those of its rules that also look forward (BPM change, run limit). Only what <paramref name="song"/> newly causes
+    /// is reported. An empty neighbouring slot has nothing to check. <paramref name="cache"/> holds the baselines for one slot (the history does not change
+    /// between its candidates).</summary>
+    public static List<Violation> NeighbourViolations(Song song, History hist, DateTime t, int? seq, string? categoryId = null,
+                                                      Dictionary<(Placed, string), Dictionary<string, Violation>>? cache = null)
     {
         int sq = seq ?? History.SeqEnd;
         var nxt = hist.After(t, sq).FirstOrDefault();
-        if (nxt?.AdjRules is not { Count: > 0 } rules) return new List<Violation>();
-        var others = rules.Where(r => r.Type != "key_mix").ToList();
-        Dictionary<string, Violation> HardOfNext()
+        var prv = hist.Before(t, sq).FirstOrDefault();
+        var checks = new List<(Placed Nb, List<Rule> Rules, string Suffix, string Label)>();
+        if (nxt?.AdjRules is { Count: > 0 } nr) checks.Add((nxt, nr, "next", "song after"));
+        if (prv?.AdjRules is { Count: > 0 } pr)
         {
-            var v = others.Count > 0 ? RuleChecks.CheckConfigurableRules(nxt.Song, hist, nxt.Time, others, null, null, nxt.Seq) : new List<Violation>();
-            var km = RuleChecks.KeyMixViolation(nxt.Song, hist, nxt.Time, nxt.Seq, rules);
+            var two = pr.Where(r => TwoSidedTypes.Contains(r.Type)).ToList();
+            if (two.Count > 0) checks.Add((prv, two, "prev", "song before"));
+        }
+        if (checks.Count == 0) return new List<Violation>();
+
+        Dictionary<string, Violation> HardOf(Placed nb, List<Rule> rules)
+        {
+            var others = rules.Where(r => r.Type != "key_mix").ToList();
+            var v = others.Count > 0 ? RuleChecks.CheckConfigurableRules(nb.Song, hist, nb.Time, others, null, null, nb.Seq) : new List<Violation>();
+            var km = RuleChecks.KeyMixViolation(nb.Song, hist, nb.Time, nb.Seq, rules);
             if (km is not null) v.Add(km);
             return v.Where(x => x.IsHard).GroupBy(x => x.RuleName).ToDictionary(g => g.Key, g => g.First());
         }
-        var baseline = HardOfNext();
+
+        var bases = new List<Dictionary<string, Violation>>();
+        foreach (var (nb, rules, suffix, _) in checks)
+        {
+            Dictionary<string, Violation>? bs = null;
+            if (cache is null || !cache.TryGetValue((nb, suffix), out bs))
+            {
+                bs = HardOf(nb, rules);
+                if (cache is not null) cache[(nb, suffix)] = bs;
+            }
+            bases.Add(bs!);
+        }
         bool known = hist.HasSlot(t, sq);
         hist.Add(t, sq, song, categoryId);
-        Dictionary<string, Violation> withSong;
-        try { withSong = HardOfNext(); }
+        var withs = new List<Dictionary<string, Violation>>();
+        try { foreach (var (nb, rules, _, _) in checks) withs.Add(HardOf(nb, rules)); }
         finally { hist.Remove(t, sq, song, keepSlot: known); }
         var outList = new List<Violation>();
-        foreach (var (name, v) in withSong)
+        for (int i = 0; i < checks.Count; i++)
         {
-            if (baseline.ContainsKey(name)) continue;
-            var nv = new Violation { RuleName = name + "_next", Label = (v.Label.Length > 0 ? v.Label : name) + " (song after)", Severity = "hard", Color = v.Color };
-            foreach (var (k, val) in v.Extra) nv.Extra[k] = val;
-            nv.Extra["next_title"] = nxt.Song.Title;
-            outList.Add(nv);
+            var (nb, _, suffix, label) = checks[i];
+            foreach (var (name, v) in withs[i])
+            {
+                if (bases[i].ContainsKey(name)) continue;
+                var nv = new Violation { RuleName = name + "_" + suffix, Label = (v.Label.Length > 0 ? v.Label : name) + " (" + label + ")", Severity = "hard", Color = v.Color };
+                foreach (var (k, val) in v.Extra) nv.Extra[k] = val;
+                nv.Extra[suffix + "_title"] = nb.Song.Title;
+                outList.Add(nv);
+            }
         }
         return outList;
     }
@@ -91,6 +120,7 @@ public static class Engine
         var softLevels = RuleLists.ActiveSoftPriorities(otherRules);
         int never = softLevels.Count + 1;
         var needCache = new Dictionary<string, int>();
+        var nbCache = new Dictionary<(Placed, string), Dictionary<string, Violation>>();   // neighbour baselines for this slot
 
         int Need(Song candidate)
         {
@@ -105,7 +135,7 @@ public static class Engine
                 if (i < 0) i = softLevels.Count;
                 k = i < softLevels.Count ? i + 1 : never;
             }
-            if (k != never && SuccessorViolations(candidate, hist, contextDt, sq).Count > 0) k = never;   // it would break a hard rule of the song placed right after this slot
+            if (k != never && NeighbourViolations(candidate, hist, contextDt, sq, null, nbCache).Count > 0) k = never;   // it would break a hard rule of a song placed next to this slot
             needCache[candidate.Id] = k;
             return k;
         }
@@ -283,6 +313,8 @@ public static class Engine
         public List<ScheduleEntry> LogEntries { get; } = new();
         public Dictionary<string, ClockPosition> CpById { get; } = new();
         public string? DefaultClockId { get; }
+        /// <summary>The clock of each neighbouring day's log: that day's songs follow its clock's rules.</summary>
+        public Dictionary<string, string?> AdjLogClock { get; } = new();
         private readonly Dictionary<string, Clock> _clocks = new();
         private readonly Dictionary<(string?, string), List<Rule>> _ruleCache = new();
 
@@ -326,8 +358,10 @@ public static class Engine
             Hist = new History(StationLast, ArtistLinks);
             NmHist = new History(StationLast, ArtistLinks);
 
-            var adjIds = Db.Rows(c, "SELECT id FROM schedule_logs WHERE station_id = @s AND schedule_date IN (@a, @b)",
-                new { s = station.StationId, a = Db.FormatDate(scheduleDate.AddDays(-1)), b = Db.FormatDate(scheduleDate.AddDays(1)) }).Select(r => r[0]!.ToString()!).ToList();
+            var adjRows = Db.Rows(c, "SELECT id, clock_id FROM schedule_logs WHERE station_id = @s AND schedule_date IN (@a, @b)",
+                new { s = station.StationId, a = Db.FormatDate(scheduleDate.AddDays(-1)), b = Db.FormatDate(scheduleDate.AddDays(1)) });
+            var adjIds = adjRows.Select(r => r[0]!.ToString()!).ToList();
+            foreach (var r in adjRows) AdjLogClock[r[0]!.ToString()!] = r[1]?.ToString();
             if (log is not null)
                 LogEntries = Db.Query<ScheduleEntry>(c, "SELECT * FROM schedule_entries WHERE log_id = @l ORDER BY position", new { l = log.Id });
             var adjEntries = adjIds.Count > 0
@@ -360,21 +394,20 @@ public static class Engine
                 if (song is not null) NmHist.Add(e.ScheduledTime!.Value, e.Position, song, e.CategoryId);
             }
 
-            var cpIds = LogEntries.Where(e => e.ClockPositionId is not null).Select(e => e.ClockPositionId!).Distinct().ToList();
+            var cpIds = LogEntries.Concat(adjEntries).Where(e => e.ClockPositionId is not null).Select(e => e.ClockPositionId!).Distinct().ToList();
             if (cpIds.Count > 0)
             {
                 foreach (var cp in Db.QueryIn<ClockPosition>(c, "SELECT cp.* FROM clock_positions cp JOIN clocks k ON k.id = cp.clock_id WHERE k.station_id = @s AND cp.id IN ({IN})", cpIds, new { s = station.StationId }))
                     CpById[cp.Id] = cp;
             }
             DefaultClockId = log?.ClockId;
-            LoadClocks(CpById.Values.Select(cp => cp.ClockId).Append(DefaultClockId));
+            LoadClocks(CpById.Values.Select(cp => cp.ClockId).Append(DefaultClockId).Concat(AdjLogClock.Values));
 
-            // What each song already in this log asks of the song next to it
-            var inThisLog = LogEntries.Select(e => e.Id).ToHashSet();
+            // What each song already in this log, and in the neighbouring days' logs, asks of the song next to it
             var byKey = new Dictionary<(DateTime, int, string), Placed>();
             foreach (var p in Hist.Items) byKey[(p.Time, p.Seq, p.Song.Id)] = p;
             foreach (var e in placed)
-                if (inThisLog.Contains(e.Id) && byKey.TryGetValue((e.ScheduledTime!.Value, e.Position, e.SongId!), out var pl)) pl.AdjRules = AdjRulesFor(e);
+                if (byKey.TryGetValue((e.ScheduledTime!.Value, e.Position, e.SongId!), out var pl)) pl.AdjRules = AdjRulesFor(e);
         }
 
         public void LoadClocks(IEnumerable<string?> ids)
@@ -394,7 +427,7 @@ public static class Engine
         {
             var cp = e.ClockPositionId is not null ? CpById.GetValueOrDefault(e.ClockPositionId) : null;
             var clock = cp is not null ? Clock(cp.ClockId) : null;
-            return (cp, clock ?? Clock(DefaultClockId));
+            return (cp, clock ?? Clock(AdjLogClock.GetValueOrDefault(e.LogId) ?? DefaultClockId));
         }
 
         /// <summary>The rules a clock sets for one non-music category (its own Rules tab entry), or null when it sets none: station and clock-wide rules describe the music flow and do not apply to liners, news and promos.</summary>
@@ -433,14 +466,14 @@ public static class Engine
         }
 
         /// <summary>Every violation (hard and soft) for song at this slot, as the engine would see it.</summary>
-        public List<Violation> Evaluate(Song song, DateTime contextDt, int seq, List<Rule> rules)
+        public List<Violation> Evaluate(Song song, DateTime contextDt, int seq, List<Rule> rules, Dictionary<(Placed, string), Dictionary<string, Violation>>? cache = null)
         {
             var viols = RuleChecks.CheckConfigurableRules(song, Hist, contextDt, rules, null, SameHourByDate, seq);
             var km = RuleChecks.KeyMixViolation(song, Hist, contextDt, seq, rules);
             if (km is not null) viols.Add(km);
             if (RuleChecks.AtDailyLimit(song, Hist, contextDt))
                 viols.Add(new Violation { RuleName = "max_plays_per_day", Label = "Max Plays Per Day", Severity = "hard", Color = "#dc3545", Extra = { ["limit"] = song.MaxPlaysPerDay } });
-            viols.AddRange(SuccessorViolations(song, Hist, contextDt, seq));
+            viols.AddRange(NeighbourViolations(song, Hist, contextDt, seq, null, cache));
             return viols;
         }
 
@@ -676,7 +709,11 @@ public static class Engine
                 }
                 rows.Add((slot, null, pick));
             }
-            else rows.Add((slot, null, null));
+            else
+            {
+                if (pos.PositionType == "music" && (posCat is null || posCat.IsMusic)) ctx.Hist.RegisterSlot(slot.Time, slot.Seq);   // no usable category: it stays empty, a permanent gap, as it does afterwards
+                rows.Add((slot, null, null));
+            }
         }
 
         // Empty music slots already in an existing log (within range) get filled too
@@ -799,7 +836,7 @@ public static class Engine
             ctx.Hist.RegisterSlot(e.ScheduledTime.Value, e.Position);
             if (e.SongId is null) continue;
             var song = ctx.SongById.GetValueOrDefault(e.SongId!) ?? LoadSong(c, e.SongId!, ctx);
-            if (song is not null) ctx.Hist.Add(e.ScheduledTime.Value, e.Position, song, e.CategoryId);
+            if (song is not null) ctx.Hist.Add(e.ScheduledTime.Value, e.Position, song, e.CategoryId, ctx.AdjRulesFor(e));
         }
     }
 
@@ -871,8 +908,9 @@ public static class Engine
         var rules = ctx.RulesFor(clock, entry.CategoryId);
         var t = entry.ScheduledTime ?? ctx.ScheduleDate.ToDateTime(TimeOnly.MinValue).AddHours(entry.Hour);
         var list = new List<Evaluated>();
+        var cache = new Dictionary<(Placed, string), Dictionary<string, Violation>>();   // the neighbours' baselines are the same for every candidate of this slot
         foreach (var song in ctx.CandidatesFor(entry.CategoryId, cp?.AlternateCategoryIds))
-            list.Add(new Evaluated(song, RuleChecks.RotationScore(song, t, ctx.Hist), ctx.Evaluate(song, t, entry.Position, rules)));
+            list.Add(new Evaluated(song, RuleChecks.RotationScore(song, t, ctx.Hist), ctx.Evaluate(song, t, entry.Position, rules, cache)));
         return list;
     }
 }

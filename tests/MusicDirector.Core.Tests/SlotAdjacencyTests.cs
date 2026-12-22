@@ -171,4 +171,114 @@ public class SlotAdjacencyTests
         Assert.All(bad, r => Assert.False(r.PassesHard));
         Assert.Contains(bad.SelectMany(r => r.Violations), v => v.RuleName == "key_mix_next");
     }
+
+    private static bool BpmOk(int a, int b, int pct = 10) => Math.Abs(a - b) * 100.0 / Math.Min(a, b) <= pct;
+
+    [Fact]
+    public void A_later_pass_cannot_break_the_hard_bpm_rule_of_the_anchor_before_it()
+    {
+        // the two-sided rules of the song BEFORE the slot count too: a 195 bpm song right after a 100 bpm anchor breaks that anchor's hard 10% rule
+        using var env = new TestEnv();
+        var one = env.Cat("ONE", 1, 90); var two = env.Cat("TWO", 2, 60);
+        env.Song(one, env.Artist("slow"), setup: s => s.Bpm = 100);
+        env.Song(one, env.Artist("fast"), setup: s => s.Bpm = 200);
+        for (int i = 0; i < 6; i++) env.Song(two, env.Artist($"high{i}"), setup: s => s.Bpm = 195);
+        var rules = new JsonObject { [one.Id] = new JsonArray(Bpm(true)), [two.Id] = new JsonArray(Bpm(false)) };
+        var clk = env.Clock(new[] { ("music", (Category?)one, 0), ("music", two, 300), ("music", one, 1800) }, categoryRules: rules);
+        var log = env.Gen(clk).Log!;
+        var es = env.MusicEntries(log.Id);
+        using var c = env.Db.Open();
+        int BpmOf(string id) => Data.Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE id = @id", new { id })!.Bpm;
+        for (int i = 0; i < es.Count; i++)
+        {
+            if (es[i].CategoryId != two.Id || es[i].SongId is null) continue;
+            foreach (var nb in new[] { i > 0 ? es[i - 1] : null, i + 1 < es.Count ? es[i + 1] : null })
+                if (nb is not null && nb.CategoryId == one.Id && nb.SongId is not null)
+                    Assert.True(BpmOk(BpmOf(nb.SongId), BpmOf(es[i].SongId!)), "the anchor next to it is broken");
+        }
+        Assert.Equal(0, Svc(env).AuditLog(env.T, log.Id).Count("HARD-VIOLATION"));
+    }
+
+    [Fact]
+    public void The_audit_reports_a_hard_bpm_break_in_the_finished_log()
+    {
+        using var env = new TestEnv();
+        var one = env.Cat("ONE", 1, 90); var two = env.Cat("TWO", 2, 60);
+        env.Song(one, env.Artist("slow"), setup: s => s.Bpm = 100);
+        env.Song(one, env.Artist("fast"), setup: s => s.Bpm = 200);
+        for (int i = 0; i < 3; i++) env.Song(two, env.Artist($"h{i}"), setup: s => s.Bpm = 195);
+        var rules = new JsonObject { [one.Id] = new JsonArray(Bpm(true)), [two.Id] = new JsonArray(Bpm(false)) };
+        var log = env.Gen(env.Clock(new[] { ("music", (Category?)one, 0), ("music", two, 300), ("music", one, 1800) }, categoryRules: rules)).Log!;
+        using (var c = env.Db.Open())
+        {
+            var victim = env.MusicEntries(log.Id).First(e => e.CategoryId == two.Id && e.ScheduledTime!.Value.Hour == 5);
+            victim.SongId = Data.Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE category_id = @k LIMIT 1", new { k = two.Id })!.Id;   // a 195 bpm song right after the 100 bpm anchor
+            Data.Db.Update(c, victim);
+        }
+        var rep = Svc(env).AuditLog(env.T, log.Id);
+        Assert.Contains(rep.Slots, x => x.Violations.Any(v => v.RuleName == "bpm_change" && v.IsHard));
+        Assert.Equal("error", Scheduler.Audit.Summarize(rep).Level);
+    }
+
+    // The slot at the day boundary has an EMPTY slot (not an anchor) on its other side, so only the neighbouring day can protect the anchor.
+    private static (Category One, Category Two, Clock Clk) BoundaryEnv(TestEnv env, bool anchorsFirst)
+    {
+        var one = env.Cat("ONE", 1, 60); var two = env.Cat("TWO", 2, 60);
+        for (int i = 0; i < 12; i++) env.Song(two, env.Artist($"high{i}"), setup: s => s.Bpm = 195);   // first in the pool: they win every tie unless a hard rule blocks them
+        for (int i = 0; i < 12; i++) env.Song(two, env.Artist($"low{i}"), setup: s => s.Bpm = 100);
+        for (int i = 0; i < 12; i++) env.Song(one, env.Artist($"anc{i}"), setup: s => s.Bpm = 100);
+        var noop = new JsonObject { ["id"] = "ks", ["type"] = "keyword_sep", ["label"] = "Keyword Sep", ["enabled"] = true, ["is_hard"] = false, ["priority"] = 9, ["minutes"] = 0 };
+        var rules = new JsonObject { [one.Id] = new JsonArray(Bpm(true)), [two.Id] = new JsonArray(noop) };   // the later pass has no BPM rule of its own
+        var pos = anchorsFirst ? new[] { ("music", (Category?)one, 0), ("music", two, 900), ("music", two, 1800) }
+                               : new[] { ("music", (Category?)two, 0), ("music", two, 900), ("music", one, 1800) };
+        return (one, two, env.Clock(pos, categoryRules: rules));
+    }
+
+    [Fact]
+    public void The_previous_days_last_anchor_protects_the_next_days_first_song()
+    {
+        using var env = new TestEnv();
+        var (one, two, clk) = BoundaryEnv(env, anchorsFirst: false);
+        var d0 = env.Gen(clk, TestEnv.Day).Log!;
+        var d1 = env.Gen(clk, TestEnv.Day.AddDays(1)).Log!;
+        var last = env.MusicEntries(d0.Id).Last(e => e.SongId is not null);
+        var first = env.MusicEntries(d1.Id).First();
+        Assert.True(last.CategoryId == one.Id && first.CategoryId == two.Id && first.SongId is not null);
+        using var c = env.Db.Open();
+        int BpmOf(string id) => Data.Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE id = @id", new { id })!.Bpm;
+        Assert.True(BpmOk(BpmOf(last.SongId!), BpmOf(first.SongId!)));
+    }
+
+    [Fact]
+    public void The_next_days_first_anchor_protects_the_previous_days_last_song()
+    {
+        // regenerating D while D+1 exists: D's last later-pass song sits in front of D+1's first anchor (hard 10%)
+        using var env = new TestEnv();
+        var (one, two, clk) = BoundaryEnv(env, anchorsFirst: true);
+        var d1 = env.Gen(clk, TestEnv.Day.AddDays(1)).Log!;
+        var d0 = env.Gen(clk, TestEnv.Day).Log!;
+        var first = env.MusicEntries(d1.Id).First();
+        var last = env.MusicEntries(d0.Id).Last();
+        Assert.True(first.CategoryId == one.Id && first.SongId is not null && last.CategoryId == two.Id && last.SongId is not null);
+        using var c = env.Db.Open();
+        int BpmOf(string id) => Data.Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE id = @id", new { id })!.Bpm;
+        Assert.True(BpmOk(BpmOf(last.SongId!), BpmOf(first.SongId!)));
+    }
+
+    [Fact]
+    public void A_music_position_without_a_category_is_a_gap_at_generation_too()
+    {
+        using var env = new TestEnv();
+        var one = env.Cat("ONE", 1, 90);
+        env.Song(one, env.Artist("slow"), setup: s => s.Bpm = 100);
+        env.Song(one, env.Artist("fast"), setup: s => s.Bpm = 200);
+        var clk = env.Clock(new[] { ("music", (Category?)one, 0), ("music", (Category?)null, 300), ("music", one, 1800) }, rules: new JsonArray(Bpm(true)));
+        var log = env.Gen(clk).Log!;
+        var firstHour = env.MusicEntries(log.Id).Where(e => e.CategoryId == one.Id && e.ScheduledTime!.Value.Hour == 0).ToList();
+        Assert.Equal(2, firstHour.Count);
+        Assert.All(firstHour, e => Assert.NotNull(e.SongId));                       // 100 and 200 bpm anchors: the category-less slot between them is a gap
+        using var c = env.Db.Open();
+        var ctx = Engine.BuildLogContext(c, env.T, log);
+        Assert.Empty(ctx.Hist.After(firstHour[0].ScheduledTime!.Value, firstHour[0].Position));   // afterwards the same gap
+    }
 }

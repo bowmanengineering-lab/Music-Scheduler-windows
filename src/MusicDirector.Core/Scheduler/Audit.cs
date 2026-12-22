@@ -171,13 +171,16 @@ public static class Audit
     // Rules that look only BACKWARD in time (at the songs before the slot). The engine checks them when a slot is filled, but a later
     // pass or a gap fill can put a song in front of an already placed one, so they are also checked against everything in the final
     // log: a break in the log must always be reported.
-    private static readonly string[] BackwardTypes = { "min_run", "mood_avg", "key_mix" };
-    internal static bool IsBackwardViolation(Violation v) => v.RuleName.EndsWith("_min_run", StringComparison.Ordinal) || v.RuleName is "mood_avg" or "key_mix";
+    private static readonly string[] BackwardTypes = { "min_run", "mood_avg", "key_mix", "bpm_change", "run_limit" };
+    internal static bool IsBackwardViolation(Violation v) => v.RuleName.EndsWith("_run", StringComparison.Ordinal) || v.RuleName is "mood_avg" or "key_mix" or "bpm_change";
+    // BPM change and run limit look at both neighbours and are judged where each song was placed: here only a HARD break of theirs in the finished log is
+    // added (a soft one next to a later song is that song's own relaxation, counted on that song).
+    private static bool IsTwoSided(Violation v) => v.RuleName == "bpm_change" || (v.RuleName.EndsWith("_run", StringComparison.Ordinal) && !v.RuleName.EndsWith("_min_run", StringComparison.Ordinal));
 
     private static List<Violation> BackwardViolations(Engine.Context ctx, History full, Song song, DateTime t, int seq, List<Rule> rules)
     {
         var subset = rules.Where(r => BackwardTypes.Contains(r.Type)).ToList();
-        return subset.Count == 0 ? new() : EvaluateAt(ctx, full, song, t, seq, subset).Where(IsBackwardViolation).ToList();
+        return subset.Count == 0 ? new() : EvaluateAt(ctx, full, song, t, seq, subset).Where(v => IsBackwardViolation(v) && (v.IsHard || !IsTwoSided(v))).ToList();
     }
 
     private static Rule? Active(List<Rule> rules, string type) => rules.FirstOrDefault(r => r.Type == type && r.Enabled);
@@ -564,7 +567,7 @@ public static class Audit
             L.AddRange(rs.Rules.Select(x => "  " + x));
         }
         L.Add(""); L.Add("## Notes");
-        L.Add("- Rules about the song next to a slot (Key Mixing, BPM change, runs, mood) compare neighbouring slots: an empty slot is a gap, not a neighbour. When a later pass fills a slot, the song after it is re-checked with its own hard rules, and this report checks the finished log again as a safety net.");
+        L.Add("- Rules about the song next to a slot (Key Mixing, BPM change, runs, mood) compare neighbouring slots: an empty slot is a gap, not a neighbour. When a later pass fills a slot, the songs next to it are re-checked with their own hard rules (the one after it with all of them, the one before it with the BPM and run rules), and this report checks the finished log again as a safety net.");
         L.Add("- Logs generated before this change are judged by the current rules, so an older log can read red.");
         L.Add("- Removing a middle day on the web can break a hard same-hour rule on the next day; the desktop app always unschedules from a day forward.");
         L.Add(""); L.Add("## Pool capacity (upper bound per category)");
