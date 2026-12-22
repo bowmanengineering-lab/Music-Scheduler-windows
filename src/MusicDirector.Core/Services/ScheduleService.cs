@@ -446,36 +446,50 @@ public sealed class ScheduleService
         return (entries.Count, cleared);
     }
 
-    /// <summary>For every empty music position, in order, take the song that fits best: the fewest hard rules broken, then the fewest soft ones, then the best rotation score.
-    /// Each fill is seen by the next, so a song is not put in twice in a row. Returns how many were filled and how many of those still break a rule.</summary>
+    /// <summary>For every empty music position, in order, take the best song that breaks NO hard rule (the fewest soft rules, then the best rotation
+    /// score). A hard rule is never broken: when no song passes, the slot stays empty. The first pass is never touched: it breaks no rule at all.
+    /// One context is built for the whole log and each fill is added to its history, so the next sees it and the cost does not grow with the
+    /// number of empty slots. Returns how many were filled; the second number is always 0 (nothing placed here breaks a hard rule).</summary>
     public (int Filled, int Broken) FillBestFit(Tenant t, string logId)
     {
-        int filled = 0, broken = 0;
-        foreach (var u in Unscheduled(t, logId))
+        var plan = new List<(string EntryId, Song Song, double Score, List<Violation> Violations)>();
+        using (var c = _db.Open())
         {
-            var ranked = Candidates(t, logId, u.Id)
-                .OrderBy(x => x.Violations.Count(v => v.IsHard)).ThenBy(x => x.Violations.Count).ThenByDescending(x => x.RotationScore);
-            foreach (var cand in ranked)
+            var log = ScopedLog(c, t, logId);
+            var view = BuildView(c, t, log);
+            var ctx = Engine.BuildLogContext(c, t, log);
+            foreach (var ev in view.Entries.OrderBy(x => x.Entry.Position))
             {
-                try
-                {
-                    using var c = _db.Open();
-                    using var tx = c.BeginTransaction();
-                    var entry = ScopedEntry(c, t, logId, u.Id);
-                    if (entry.SongId is not null) break;
-                    ValidateManualSong(c, t, entry, cand.Song.Id, tx);
-                    entry.SongId = cand.Song.Id; entry.WasManual = false; entry.RotationScore = RuleChecks.ScoreString(cand.RotationScore);
-                    entry.RuleViolations = new JsonArray(cand.Violations.Select(v => (JsonNode)v.ToJson()).ToArray());
-                    Db.Update(c, entry, tx);
-                    Engine.RecomputeSongHistory(c, new[] { cand.Song.Id }, keepLaterLast: true, tx: tx);
-                    tx.Commit();
-                    filled++; if (cand.Violations.Count > 0) broken++;
-                    break;
-                }
-                catch (DomainException) { }   // not usable here (inactive, held back): the next best
+                var e = ev.Entry;
+                if (e.SongId is not null || !ev.IsMusic || string.IsNullOrEmpty(e.CategoryId)) continue;
+                var cat = ctx.Cats.GetValueOrDefault(e.CategoryId);
+                if (cat is not null && ctx.FirstPassOrder is int fp && cat.SchedulingOrder == fp) continue;   // the first pass breaks no rule: nothing here can help it
+                var best = Engine.EvaluateEntry(ctx, e)
+                    .Where(x => x.Violations.All(v => !v.IsHard))
+                    .OrderBy(x => x.Violations.Count).ThenByDescending(x => x.Score)
+                    .FirstOrDefault();
+                if (best is null) continue;
+                var when = e.ScheduledTime ?? log.ScheduleDate.ToDateTime(TimeOnly.MinValue).AddHours(e.Hour);
+                ctx.Hist.Add(when, e.Position, best.Song, e.CategoryId);
+                plan.Add((e.Id, best.Song, best.Score, best.Violations));
             }
         }
-        return (filled, broken);
+        if (plan.Count == 0) return (0, 0);
+        using (var c = _db.Open())
+        using (var tx = c.BeginTransaction())
+        {
+            foreach (var p in plan)
+            {
+                var entry = ScopedEntry(c, t, logId, p.EntryId);
+                if (entry.SongId is not null) continue;
+                entry.SongId = p.Song.Id; entry.WasManual = false; entry.RotationScore = RuleChecks.ScoreString(p.Score);
+                entry.RuleViolations = new JsonArray(p.Violations.Select(v => (JsonNode)v.ToJson()).ToArray());
+                Db.Update(c, entry, tx);
+            }
+            Engine.RecomputeSongHistory(c, plan.Select(p => p.Song.Id).Distinct().ToList(), keepLaterLast: true, tx: tx);
+            tx.Commit();
+        }
+        return (plan.Count, 0);
     }
 
     /// <summary>Fill every empty music slot in the log.</summary>

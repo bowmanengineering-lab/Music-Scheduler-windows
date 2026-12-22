@@ -213,7 +213,6 @@ public static class RuleLists
     }
 
     public static readonly HashSet<string> ValuelessTypes = new() { "daypart", "yesterday_hour", "key_mix", "title_sep", "artist_sep" };
-    public static readonly string[] PrioritySoftTypes = { "title_sep", "artist_sep", "yesterday_hour", "same_hour_diff_day" };
     public static readonly Dictionary<string, int> MoodScore = new() { ["melancholy"] = 1, ["neutral"] = 2, ["romantic"] = 3, ["upbeat"] = 4, ["intense"] = 5 };
 
     public static List<Rule> EnsureSeparationDefaults(List<Rule> rules)
@@ -226,19 +225,16 @@ public static class RuleLists
         return outList;
     }
 
-    /// <summary>Rule set for a priority category: daypart as configured, separation and same-hour rules relaxed to soft.</summary>
-    public static List<Rule> PriorityRules(List<Rule> rules)
+    /// <summary>The rules of a first-pass category: every enabled rule is enforced as hard.</summary>
+    public static List<Rule> Harden(List<Rule> rules)
     {
         var outList = new List<Rule>();
         foreach (var r in rules)
         {
-            if (r.Type == "daypart") outList.Add(r);
-            else if (PrioritySoftTypes.Contains(r.Type))
-            {
-                var c = r.Clone();
-                c.IsHard = false;
-                outList.Add(c);
-            }
+            if (!r.Enabled || r.IsHard) { outList.Add(r); continue; }
+            var c = r.Clone();
+            c.IsHard = true;
+            outList.Add(c);
         }
         return outList;
     }

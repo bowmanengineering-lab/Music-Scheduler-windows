@@ -102,6 +102,8 @@ public static class Engine
                     chosen = TryPool(scored.Where(c => string.IsNullOrEmpty(c.Key) || KeyMixing.RelationshipOk(c.Key, prevKey, tier)));
                     if (chosen is not null) break;
                 }
+                // All key tiers exhausted: a soft key_mix falls through to unconstrained selection; a hard one leaves the slot empty.
+                if (chosen is null && keyMixRule.IsHard) return (null, new List<Violation>());
             }
         }
         chosen ??= TryPool(scored);
@@ -222,6 +224,8 @@ public static class Engine
         public DateOnly ScheduleDate { get; }
         public StationRules? StationRules { get; }
         public Dictionary<string, Category> Cats { get; }
+        /// <summary>The lowest pass order among music categories (null when none has one). That pass fills onto an empty log, so it breaks no rule at all.</summary>
+        public int? FirstPassOrder { get; }
         public Dictionary<string, Song> SongById { get; }
         public Dictionary<string, List<Song>> MusicByCat { get; } = new();
         public Dictionary<string, List<Song>> NonMusicByCat { get; } = new();
@@ -253,6 +257,10 @@ public static class Engine
                 if (!dict.TryGetValue(s.CategoryId, out var l)) dict[s.CategoryId] = l = new List<Song>();
                 l.Add(s);
             }
+            // The first pass is the lowest pass order among active music categories that actually have songs to schedule:
+            // an empty or unused category must not leave the pass that really fills first unprotected.
+            var passes = Cats.Values.Where(x => x.SchedulingOrder > 0 && x.IsActive && x.IsMusic && MusicByCat.TryGetValue(x.Id, out var inCat) && inCat.Count > 0).Select(x => x.SchedulingOrder).ToList();
+            FirstPassOrder = passes.Count > 0 ? passes.Min() : null;
             SameHourByDate = SameHourHistory(c, station.StationId, scheduleDate);
             var asOf = excludeEntryId is null ? null : Db.ParseDateTime(Db.Scalar(c, "SELECT scheduled_time FROM schedule_entries WHERE id = @id", new { id = excludeEntryId }));
             StationLast = asOf is DateTime slotTime ? StationLastPlaysBefore(c, station.StationId, slotTime, excludeEntryId!) : StationLastPlays(c, station.StationId);
@@ -335,8 +343,9 @@ public static class Engine
             if (_ruleCache.TryGetValue(key, out var cached)) return cached;
             var baseRules = RuleLists.Build(StationRules, clock?.Rules, clock?.CategoryRules ?? new JsonObject(), catId);
             var cat = Cats.GetValueOrDefault(catId);
-            bool isPriority = cat is not null && cat.SchedulingOrder > 0;
-            var result = isPriority ? RuleLists.PriorityRules(baseRules) : baseRules;
+            // Pass order only decides when a category is filled. Every category keeps its rules as configured and a hard
+            // rule is never broken: a slot with no legal song stays empty. The first pass breaks no rule, soft ones included.
+            var result = cat is not null && FirstPassOrder is int fp && cat.SchedulingOrder == fp ? RuleLists.Harden(baseRules) : baseRules;
             _ruleCache[key] = result;
             return result;
         }

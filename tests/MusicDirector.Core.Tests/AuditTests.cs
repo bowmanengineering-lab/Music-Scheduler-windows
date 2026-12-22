@@ -90,7 +90,7 @@ public class AuditTests
         var rep = Build(env, log);
         var by = rep.Slots.ToDictionary(s => s.EntryId, s => s.Status);
         Assert.Equal("MANUAL-BREAKS", by[es[1].Id]);
-        Assert.Equal("AFFECTED-BY-MANUAL", by[es[0].Id]);        // not a scheduler error
+        Assert.Equal("OK", by[es[0].Id]);                        // the scheduler's own slot never saw the hand pick
         Assert.Equal(0, Audit.Summarize(rep).Hard);
         Assert.Contains(rep.RuleSummary, r => r.Rule == "Artist Separation" && r.Manual);
 
@@ -122,7 +122,7 @@ public class AuditTests
         var rep = Build(env, log);
         var by = rep.Slots.ToDictionary(s => s.EntryId, s => s.Status);
         Assert.Equal("BEST-FIT-BREAKS", by[es[1].Id]);
-        Assert.Equal("AFFECTED-BY-MANUAL", by[es[0].Id]);
+        Assert.Equal("OK", by[es[0].Id]);
         var sm = Audit.Summarize(rep);
         Assert.Equal(0, sm.Hard);
         Assert.Equal("warn", sm.Level);                                  // intentional, but a broken hard rule must never read "Rules followed"

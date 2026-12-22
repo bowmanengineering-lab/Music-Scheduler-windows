@@ -34,9 +34,9 @@ public class SchedulerTests
     {
         // clock positions with no offsets share one time; with a short pool and separation relaxed, a song just placed must not look rested
         using var env = new TestEnv();
-        var a = env.Cat("ANC", 1, 400);
+        var a = env.Cat("ANC", 0, 400);
         for (int i = 0; i < 8; i++) env.Song(a, env.Artist($"sametime{i}"));
-        var clk = env.Clock(new[] { ("music", (Category?)a, 0), ("music", a, 0), ("music", a, 0) });
+        var clk = env.Clock(new[] { ("music", (Category?)a, 0), ("music", a, 0), ("music", a, 0) }, rules: new JsonArray(new JsonObject { ["id"] = "title_sep", ["type"] = "title_sep", ["label"] = "Title Separation", ["enabled"] = true, ["is_hard"] = false, ["priority"] = 1, ["minutes"] = 400 }));
         var (log, _) = env.Gen(clk);
         var byHour = env.MusicEntries(log!.Id).GroupBy(e => e.Hour).ToList();
         Assert.NotEmpty(byHour);
@@ -59,7 +59,7 @@ public class SchedulerTests
     }
 
     [Fact]
-    public void Order0_artist_separation_checks_priority_categories()
+    public void Order0_artist_separation_checks_first_pass_songs()
     {
         using var env = new TestEnv();
         var p = env.Cat("PRI", 1, 60);
@@ -76,17 +76,27 @@ public class SchedulerTests
     }
 
     [Fact]
-    public void Priority_category_relaxed_violations_are_recorded()
+    public void First_pass_breaks_no_rule_and_later_passes_relax_soft_rules()
     {
+        // Pass 1 fills first and never breaks a rule, soft ones included: a slot with no legal song stays empty.
+        // A later pass keeps the rules as configured, so a soft rule can still be relaxed there.
         using var env = new TestEnv();
-        var p = env.Cat("PRI", 1, 240);
-        env.Song(p, env.Artist("only"));
-        var clk = env.Clock(new[] { ("music", (Category?)p, 0) });
+        var first = env.Cat("ONE", 1, 240);
+        var later = env.Cat("TWO", 2, 240);
+        env.Song(first, env.Artist("only1"));
+        env.Song(later, env.Artist("only2"));
+        var clk = env.Clock(new[] { ("music", (Category?)first, 0), ("music", later, 0) }, rules: new JsonArray(new JsonObject { ["id"] = "title_sep", ["type"] = "title_sep", ["label"] = "Title Separation", ["enabled"] = true, ["is_hard"] = false, ["priority"] = 1, ["minutes"] = 240 }));
         var (log, _) = env.Gen(clk);
-        var placed = env.MusicEntries(log!.Id).Where(e => e.SongId is not null).ToList();
-        Assert.Equal(24, placed.Count);
-        foreach (var e in placed.Skip(1))
-            Assert.Contains(e.RuleViolations.OfType<JsonObject>(), v => v["rule"]!.GetValue<string>() == "title_separation" && v["severity"]!.GetValue<string>() == "soft");
+        var es = env.MusicEntries(log!.Id);
+        var ones = es.Where(e => e.CategoryId == first.Id).ToList();
+        var twos = es.Where(e => e.CategoryId == later.Id).ToList();
+        var placed1 = ones.Where(e => e.SongId is not null).ToList();
+        Assert.InRange(placed1.Count, 1, ones.Count - 1);   // only every 4th hour is legal: the rest stay empty
+        Assert.All(placed1, e => Assert.Empty(e.RuleViolations));
+        var placed2 = twos.Where(e => e.SongId is not null).ToList();
+        Assert.Equal(24, placed2.Count);                    // the later pass relaxes the soft rule to fill
+        Assert.Equal(24, twos.Count);
+        Assert.Contains(placed2.Skip(1).SelectMany(e => e.RuleViolations.OfType<JsonObject>()), v => v["rule"]!.GetValue<string>() == "title_separation" && v["severity"]!.GetValue<string>() == "soft");
     }
 
     [Fact]

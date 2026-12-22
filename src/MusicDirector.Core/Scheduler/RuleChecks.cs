@@ -228,6 +228,6 @@ public static class RuleChecks
         var prev = hist.Before(contextDt, seq ?? History.SeqEnd).FirstOrDefault();
         if (prev is null || string.IsNullOrEmpty(prev.Song.Key)) return null;
         if (KeyMixing.RelationshipOk(song.Key, prev.Song.Key, "overtone")) return null;
-        return Violation.Of(rule, "key_mix", "Key Mixing", false).With("value", song.Key).With("prev", prev.Song.Key);
+        return Violation.Of(rule, "key_mix", "Key Mixing", rule.IsHard).With("value", song.Key).With("prev", prev.Song.Key);
     }
 }

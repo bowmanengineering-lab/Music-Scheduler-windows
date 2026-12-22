@@ -31,7 +31,7 @@ public sealed class AutoScheduler
                 if (have.Contains(d)) { outcomes.Add(new(t.StationName, d, "skipped", "already scheduled")); continue; }
                 try
                 {
-                    var res = (await _schedule.GenerateAsync(t, new ScheduleService.GenerateRequest { ScheduleDate = d, EndDate = d, CreateOnly = true, FillBestFit = true }, null, null, ct)).FirstOrDefault();
+                    var res = (await _schedule.GenerateAsync(t, new ScheduleService.GenerateRequest { ScheduleDate = d, EndDate = d, CreateOnly = true }, null, null, ct)).FirstOrDefault();
                     if (res is null) outcomes.Add(new(t.StationName, d, "error", "nothing was generated"));
                     else if (res.Status == "created")
                     {

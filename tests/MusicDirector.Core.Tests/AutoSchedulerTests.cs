@@ -74,7 +74,7 @@ public class AutoSchedulerTests
     }
 
     [Fact]
-    public async Task AutomaticRunsFillWhatTheRulesLeftEmptyWithTheBestFit_AndExportAfterwards()
+    public async Task AutomaticRunsNeverBreakAHardRuleToFillAPosition_TheyLeaveItEmptyAndSayWhy()
     {
         using var env = new TestEnv();
         var mus = env.Cat("MUS", 0, 60);
@@ -84,10 +84,14 @@ public class AutoSchedulerTests
         var svc = new ScheduleService(env.Db, new SettingsService(env.Db));
         var plain = (await svc.GenerateAsync(env.T, new ScheduleService.GenerateRequest { ScheduleDate = TestEnv.Day, EndDate = TestEnv.Day, CreateOnly = true }, null, null, default)).Single();
         Assert.True(plain.Unscheduled > 0, "the setup must leave positions empty without best fit");
-        var withFit = (await new AutoScheduler(svc, () => new List<Tenant> { env.T }).RunAsync(TestEnv.Day.AddDays(-2), 1)).Single();
-        Assert.Equal("created", withFit.Status);
+        var auto = (await new AutoScheduler(svc, () => new List<Tenant> { env.T }).RunAsync(TestEnv.Day.AddDays(-2), 1)).Single();
+        Assert.Equal("created", auto.Status);
         var log = svc.ListLogs(env.T).Single(l => l.ScheduleDate == TestEnv.Day.AddDays(-1));
-        Assert.Empty(svc.Unscheduled(env.T, log.Id));   // nothing is left empty
+        Assert.NotEmpty(svc.Unscheduled(env.T, log.Id));              // what the rules forbid stays empty
+        Assert.DoesNotContain("best fit", auto.Message);
+        var rep = svc.AuditLog(env.T, log.Id);
+        Assert.Equal(0, rep.Count("HARD-VIOLATION") + rep.Count("BEST-FIT-BREAKS"));   // and nothing hard was broken to fill it
+        Assert.Empty(rep.Disagreements);
     }
 
     [Fact]

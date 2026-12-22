@@ -297,19 +297,28 @@ public static class Audit
         var placedByKey = new Dictionary<(DateTime, int), Placed>();
         foreach (var p in ctx.Hist.Items) placedByKey[(p.Time, p.Seq)] = p;
 
-        // Entries put there on purpose: hand-picked, or filled by best fit (which records the hard rule it had to break).
+        // Each slot is judged against what the scheduler had placed when it chose that song: the neighbouring days, every earlier
+        // pass, and the same pass up to this slot (passes fill in pass order, then time). A later pass that legitimately relaxed a
+        // soft rule next to a first-pass song is then reported on the later song, never as a break by the first-pass one.
+        // Entries put there on purpose (hand-picked, or filled by best fit, which records the hard rule it had to break) came after
+        // the run: they see everything and nothing before them saw them.
         static bool HasStoredHard(ScheduleEntry e) => e.RuleViolations.OfType<JsonObject>().Any(v => Rule.Str(v, "severity") == "hard");
-        var intentionalKeys = ents.Where(e => (e.WasManual || HasStoredHard(e)) && e.SongId is not null && e.ScheduledTime is not null)
-            .Select(e => (e.ScheduledTime!.Value, e.Position, e.SongId!)).ToHashSet();
-
-        var hist = CopyHistory(ctx);
-        History? withoutIntentional = null;          // built only when a break might come from a deliberate placement
+        var thisLog = ents.Where(e => e.SongId is not null && e.ScheduledTime is not null).Select(e => (e.ScheduledTime!.Value, e.Position, e.SongId!)).ToHashSet();
+        var hist = CopyHistory(ctx, thisLog);
+        (int, double, DateTime, int) ViewKey(ScheduleEntry e)
+        {
+            var when = e.ScheduledTime ?? log.ScheduleDate.ToDateTime(TimeOnly.MinValue).AddHours(e.Hour);
+            var rank = Engine.PassRank(e.CategoryId is not null ? ctx.Cats.GetValueOrDefault(e.CategoryId) : null);
+            return e.WasManual || HasStoredHard(e) ? (1, 0, when, e.Position) : (0, rank, when, e.Position);
+        }
+        var viewOrder = ents.OrderBy(ViewKey).ToList();
+        var slotOf = new Dictionary<string, AuditSlot>();
         var perRule = new Dictionary<(string, string, bool), int>();
         var ruleSets = new Dictionary<(string?, string?), AuditRuleSet>();
 
         void Count(string status) => rep.Status[status] = rep.Status.GetValueOrDefault(status) + 1;
 
-        foreach (var e in ents)
+        foreach (var e in viewOrder)
         {
             var cat = e.CategoryId is not null ? ctx.Cats.GetValueOrDefault(e.CategoryId) : null;
             var t = e.ScheduledTime ?? log.ScheduleDate.ToDateTime(TimeOnly.MinValue).AddHours(e.Hour);
@@ -318,7 +327,7 @@ public static class Audit
                 EntryId = e.Id, Position = e.Position, Time = t.ToString("HH:mm", CultureInfo.InvariantCulture),
                 Category = cat?.ShortCode, CategoryName = cat?.Name, Manual = e.WasManual, Locked = e.IsLocked,
             };
-            rep.Slots.Add(slot);
+            slotOf[e.Id] = slot;
 
             if (e.SongId is null)
             {
@@ -350,18 +359,13 @@ public static class Audit
                 ruleSets[rsKey] = rs = new AuditRuleSet
                 {
                     Clock = clock?.Name, Category = cat.Name, Source = RuleSource(ctx, clock, e.CategoryId),
-                    PriorityCategory = cat.SchedulingOrder > 0, Rules = rules.Select(FormatRule).ToList(),
+                    PriorityCategory = ctx.FirstPassOrder is int fpo && cat.SchedulingOrder == fpo, Rules = rules.Select(FormatRule).ToList(),
                 };
             rs.Slots++;
 
-            bool removed = hist.Remove(t, e.Position, song);
-            List<Violation> viols; Dictionary<string, Raw> raw;
-            try
-            {
-                viols = EvaluateAt(ctx, hist, song, t, e.Position, rules);
-                raw = RawChecks(ctx, hist.Items, song, t, rules);
-            }
-            finally { if (removed) hist.Add(t, e.Position, song, e.CategoryId); }
+            var viols = EvaluateAt(ctx, hist, song, t, e.Position, rules);
+            var raw = RawChecks(ctx, hist.Items, song, t, rules);
+            hist.Add(t, e.Position, song, e.CategoryId);     // the slots after this one see it
 
             var engNames = viols.Select(v => v.RuleName).ToHashSet();
             foreach (var (name, ev) in raw)
@@ -377,20 +381,7 @@ public static class Audit
             if (e.WasManual) status = viols.Count > 0 ? "MANUAL-BREAKS" : "MANUAL-OK";
             else if (viols.Count == 0) status = "OK";
             else if (hard.Count > 0 && hard.All(v => storedHard.Contains(v.RuleName))) status = "BEST-FIT-BREAKS";   // filled on purpose with the fewest broken rules, and recorded then
-            else
-            {
-                // A break that only exists because of a hand-picked or best-fit neighbour is that edit's doing, not the scheduler's:
-                // re-check with those placements left out.
-                bool causedByEdit = false;
-                if (intentionalKeys.Count > 0)
-                {
-                    withoutIntentional ??= CopyHistory(ctx, intentionalKeys);
-                    bool rm = withoutIntentional.Remove(t, e.Position, song);
-                    try { causedByEdit = EvaluateAt(ctx, withoutIntentional, song, t, e.Position, rules).Count == 0; }
-                    finally { if (rm) withoutIntentional.Add(t, e.Position, song, e.CategoryId); }
-                }
-                status = causedByEdit ? "AFFECTED-BY-MANUAL" : hard.Count > 0 ? "HARD-VIOLATION" : "RELAXED";
-            }
+            else status = hard.Count > 0 ? "HARD-VIOLATION" : "RELAXED";
             slot.Status = status; Count(status);
             foreach (var v in viols)
             {
@@ -401,6 +392,7 @@ public static class Audit
             slot.ViolationText = viols.Select(v => ViolationText(v, raw)).ToList();
         }
 
+        rep.Slots.AddRange(ents.Select(e => slotOf[e.Id]));
         foreach (var ((rule, sev, man), n) in perRule.OrderByDescending(kv => kv.Value)) rep.RuleSummary.Add(new AuditRuleCount(rule, sev, man, n));
         rep.RuleSets.AddRange(ruleSets.Values);
 
@@ -445,12 +437,15 @@ public static class Audit
             }
             int? artTotal = artCap.Count > 0 ? artCap.Values.Sum() : null;
             int cap = artTotal is int at ? Math.Min(songCap, at) : songCap;
-            bool priority = cat is not null && cat.SchedulingOrder > 0;
+            var limiting = artTotal is int lat && lat < songCap ? ar : tr;   // the rule that sets the ceiling
+            bool priority = cat is not null && ctx.FirstPassOrder is int fpc && cat.SchedulingOrder == fpc;
             rep.Capacity.Add(new AuditCapacity
             {
                 Category = cat?.ShortCode ?? grp.Key, Name = cat?.Name ?? grp.Key, Slots = grp.Count(), Songs = pool.Count, Artists = artCap.Count,
                 Alternates = alt.Count, MaxBySongRules = songCap, MaxByArtistRules = artTotal, Capacity = cap, Priority = priority,
-                Short = cap < grp.Count() && !priority,   // a priority category's separation is soft on purpose, so a shortfall is not an error
+                // a shortfall only matters where the separation that sets the ceiling is enforced (hard, or first pass): a later pass that
+                // fills by relaxing a soft separation is working as configured
+                Short = cap < grp.Count() && limiting is { IsHard: true },
             });
         }
         return rep;
@@ -511,8 +506,6 @@ public static class Audit
             f.Add($"Soft rule '{r.Rule}' was relaxed in {r.Slots} slots (the pool could not satisfy it).");
         foreach (var cp in rep.Capacity.Where(c => c.Short))
             f.Add($"Category {cp.Category}: {cp.Slots} slots/day but the rules allow at most about {cp.Capacity} plays from {cp.Songs} songs / {cp.Artists} artists. Fix: add songs or artists, shorten the separation, or reduce the slots.");
-        if (rep.Count("AFFECTED-BY-MANUAL") > 0)
-            f.Add($"{rep.Count("AFFECTED-BY-MANUAL")} scheduler-placed songs break a rule only because of a hand-picked or best-fit song next to them (not counted as scheduler errors).");
         if (rep.Count("MISSING-SONG") + rep.Count("NO-CATEGORY") > 0)
             f.Add("Some slots reference a deleted song or have no category, so they could not be checked.");
         if (f.Count == 0) f.Add("No problems found: every placed song satisfies the rules in effect for its slot.");
@@ -532,7 +525,7 @@ public static class Audit
             "## Summary",
             $"Music slots {rep.MusicSlots}, filled {rep.Filled}, unscheduled {rep.Count("UNSCHEDULED")}.",
             "Slot status: " + string.Join(", ", rep.Status.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key} {kv.Value}")),
-            "(OK = no rule broken; RELAXED = soft rule(s) broken to fill the slot; HARD-VIOLATION = hard rule broken by the scheduler; BEST-FIT-BREAKS = filled by best fit with a hard rule broken, recorded then; MANUAL-* = hand-picked song; AFFECTED-BY-MANUAL = broken only because of a hand-picked or best-fit neighbour; OUTSIDE-RANGE = empty slot outside the generated range.)",
+            "(OK = no rule broken; RELAXED = soft rule(s) broken to fill the slot; HARD-VIOLATION = hard rule broken by the scheduler; BEST-FIT-BREAKS = filled by best fit with a hard rule broken, recorded then; MANUAL-* = hand-picked song (checked against everything the scheduler placed); OUTSIDE-RANGE = empty slot outside the generated range.)",
             "", "## Findings",
         };
         L.AddRange(Findings(rep).Select(x => "- " + x));
@@ -544,12 +537,12 @@ public static class Audit
         L.Add(""); L.Add("## Rules in effect");
         foreach (var rs in rep.RuleSets)
         {
-            L.Add($"Category {rs.Category} on clock '{rs.Clock}' ({rs.Slots} slots), from {rs.Source}" + (rs.PriorityCategory ? ". PRIORITY category: separation and same-hour rules are relaxed to soft so it always fills." : ""));
+            L.Add($"Category {rs.Category} on clock '{rs.Clock}' ({rs.Slots} slots), from {rs.Source}" + (rs.PriorityCategory ? ". FIRST PASS: every rule below is enforced as hard, so this category breaks nothing and leaves a slot empty instead. Hard same-hour rules only look at earlier days (schedule days in order), and a hard run/mood rule can block a day." : ""));
             L.AddRange(rs.Rules.Select(x => "  " + x));
         }
         L.Add(""); L.Add("## Pool capacity (upper bound per category)");
         L.Add("category | slots | songs | artists | max plays (song rules) | max plays (artist rules) | enough?");
-        L.AddRange(rep.Capacity.Select(c => $"{c.Category} | {c.Slots} | {c.Songs} | {c.Artists} | {c.MaxBySongRules} | {(c.MaxByArtistRules?.ToString() ?? "-")} | {(c.Short ? "NO" : c.Priority && c.Capacity < c.Slots ? "no (priority: soft)" : "yes")}"));
+        L.AddRange(rep.Capacity.Select(c => $"{c.Category} | {c.Slots} | {c.Songs} | {c.Artists} | {c.MaxBySongRules} | {(c.MaxByArtistRules?.ToString() ?? "-")} | {(c.Short ? "NO" : "yes")}"));
         if (rep.Unscheduled.Count > 0)
         {
             L.Add(""); L.Add("## Unscheduled slots");
