@@ -462,6 +462,15 @@ public static class Audit
                 songCap += n;
                 if (s.ArtistId.Length > 0 && !firstPass) artCap[s.ArtistId] = Math.Max(artCap.GetValueOrDefault(s.ArtistId), 1440 / Math.Max(ArtistRequired(s, ar), 1));
             }
+            bool yhShort = false;
+            if (firstPass && Active(rulesForCat, "yesterday_hour") is { IsHard: true })
+            {
+                // hard Yesterday's Song: an hour whose every song of the pool played in that hour yesterday cannot be filled
+                var poolIds = pool.Select(x => x.Id).ToHashSet();
+                var yest = ctx.SameHourByDate.GetValueOrDefault(1) ?? new HashSet<(string, int)>();
+                foreach (var hour in grp.Select(e => (e.ScheduledTime?.Hour ?? e.Hour)).Distinct())
+                    if (poolIds.Count > 0 && !poolIds.Except(yest.Where(y => y.Item2 == hour).Select(y => y.Item1)).Any()) yhShort = true;
+            }
             int? artTotal = artCap.Count > 0 ? artCap.Values.Sum() : null;
             int cap = artTotal is int at ? Math.Min(songCap, at) : songCap;
             var limiting = firstPass ? null : artTotal is int lat && lat < songCap ? ar : tr;   // the rule that sets the ceiling
@@ -473,7 +482,7 @@ public static class Audit
                 // a shortfall only matters where the separation that sets the ceiling is enforced (hard): a later pass that
                 // fills by relaxing a soft separation is working as configured
                 // max plays per day is always hard: a shortfall it causes is flagged even when the title rule is soft
-                Short = cap < grp.Count() && (limiting is { IsHard: true } || (cap == songCap && songCap < songCapUncapped)),
+                Short = (cap < grp.Count() && (limiting is { IsHard: true } || (cap == songCap && songCap < songCapUncapped))) || yhShort,
             });
         }
         return rep;
@@ -565,7 +574,7 @@ public static class Audit
         L.Add(""); L.Add("## Rules in effect");
         foreach (var rs in rep.RuleSets)
         {
-            L.Add($"Category {rs.Category} on clock '{rs.Clock}' ({rs.Slots} slots), from {rs.Source}" + (rs.PriorityCategory ? ". FIRST PASS: no rules apply, the log is empty; chosen by rotation; only the song's own daypart and max plays per day apply." : ""));
+            L.Add($"Category {rs.Category} on clock '{rs.Clock}' ({rs.Slots} slots), from {rs.Source}" + (rs.PriorityCategory ? ". FIRST PASS: only Yesterday's Song applies (the same song is not played in the same hour as yesterday), plus the song's own daypart and max plays per day; the log is empty, so nothing else can conflict; songs are chosen by rotation (most rested first)." : ""));
             L.AddRange(rs.Rules.Select(x => "  " + x));
         }
         L.Add(""); L.Add("## Notes");

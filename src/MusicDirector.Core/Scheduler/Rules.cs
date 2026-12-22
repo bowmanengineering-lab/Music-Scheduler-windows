@@ -225,9 +225,18 @@ public static class RuleLists
         return outList;
     }
 
-    /// <summary>The rules of a first-pass category: none. The log is empty, so there is nothing to keep apart from. Only the song's own daypart
-    /// restrictions remain (a song-level restriction, not a relation to other songs); max plays per day is applied to the pool by the caller.</summary>
-    public static List<Rule> FirstPass(List<Rule> rules) => rules.Where(r => r.Type == "daypart" && r.Enabled).ToList();
+    /// <summary>The rules of a first-pass category. The log is empty, so there is nothing to keep apart from; what remains is Yesterday's Song (the same song is
+    /// not played in the same hour as yesterday: the configured rule, honouring its hard/soft setting, or a hard one when none is configured; a configured one that
+    /// is switched off stays off) and the song's own daypart restrictions. Max plays per day is applied to the pool by the caller.</summary>
+    public static List<Rule> FirstPass(List<Rule> rules)
+    {
+        var outList = new List<Rule>();
+        var configured = rules.Where(r => r.Type == "yesterday_hour").ToList();
+        if (configured.Count > 0) outList.AddRange(configured.Where(r => r.Enabled));
+        else outList.Add(new Rule { Id = "yesterday_hour", Type = "yesterday_hour", Label = "Yesterday's Song", Enabled = true, IsHard = true, Priority = 1003 });
+        outList.AddRange(rules.Where(r => r.Type == "daypart" && r.Enabled));
+        return outList;
+    }
 
     /// <summary>Sorted priorities of active, non-hard rules (ascending = relaxed first).</summary>
     public static List<int> ActiveSoftPriorities(List<Rule> rules)

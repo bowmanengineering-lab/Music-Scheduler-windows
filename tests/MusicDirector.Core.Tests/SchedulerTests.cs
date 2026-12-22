@@ -76,9 +76,9 @@ public class SchedulerTests
     }
 
     [Fact]
-    public void First_pass_has_no_rules_and_later_passes_relax_soft_rules()
+    public void First_pass_has_only_yesterdays_song_and_later_passes_relax_soft_rules()
     {
-        // Pass 1 fills an empty log: no rule applies to it, so every slot fills and nothing is recorded against it.
+        // Pass 1 fills an empty log: its only rule is Yesterday's Song (nothing to exclude without a previous day), so every slot fills and nothing is recorded against it.
         // A later pass keeps its configured rules (a soft one is relaxed to fill, and recorded).
         using var env = new TestEnv();
         var first = env.Cat("ONE", 1, 240);
@@ -95,6 +95,59 @@ public class SchedulerTests
         Assert.Equal(24, twos.Count);
         Assert.All(twos, e => Assert.NotNull(e.SongId));                                           // the later pass relaxes its soft rule to fill
         Assert.Contains(twos.Skip(1).SelectMany(e => e.RuleViolations.OfType<JsonObject>()), v => v["rule"]!.GetValue<string>() == "title_separation" && v["severity"]!.GetValue<string>() == "soft");
+    }
+
+    private static JsonObject Yh(bool enabled = true, bool hard = true) => new() { ["id"] = "yh", ["type"] = "yesterday_hour", ["label"] = "Yesterday's Song", ["enabled"] = enabled, ["is_hard"] = hard, ["priority"] = 3 };
+
+    [Fact]
+    public void First_pass_never_uses_yesterdays_song_for_the_hour_and_ignores_the_other_rules()
+    {
+        using var env = new TestEnv();
+        var a = env.Cat("ANC", 1, 400);
+        for (int i = 0; i < 10; i++) { var k = i % 2 == 1 ? "C" : "F#"; var b = 80 + 15 * i; env.Song(a, env.Artist($"y{i}"), setup: s => { s.Key = k; s.Bpm = b; }); }
+        JsonObject H(string type, int pri, Action<JsonObject>? more = null) { var o = new JsonObject { ["id"] = type, ["type"] = type, ["label"] = type, ["enabled"] = true, ["is_hard"] = true, ["priority"] = pri }; more?.Invoke(o); return o; }
+        var rules = new JsonArray(H("title_sep", 1, o => o["minutes"] = 400), H("same_hour_diff_day", 4, o => o["window"] = 7), H("bpm_change", 6, o => o["max_pct"] = 5), H("key_mix", 5));
+        var clk = env.Clock(new[] { ("music", (Category?)a, 0), ("music", a, 0), ("music", a, 0) }, rules: rules);
+        var d1 = env.Gen(clk, TestEnv.Day.AddDays(-1)).Log!;
+        var d2 = env.Gen(clk).Log!;
+        var yest = env.MusicEntries(d1.Id).GroupBy(e => e.Hour).ToDictionary(g => g.Key, g => g.Select(e => e.SongId).ToHashSet());
+        var today = env.MusicEntries(d2.Id);
+        Assert.All(today, e => Assert.NotNull(e.SongId));                                      // every first-pass slot fills
+        Assert.All(today, e => Assert.DoesNotContain(e.SongId, yest[e.Hour]));                 // nothing from yesterday's same hour
+        Assert.All(today, e => Assert.Empty(e.RuleViolations));                                // and none of the other rules is checked
+    }
+
+    [Fact]
+    public void First_pass_without_a_previous_day_fills_everything()
+    {
+        using var env = new TestEnv();
+        var a = env.Cat("ANC", 1, 400);
+        for (int i = 0; i < 3; i++) env.Song(a, env.Artist($"n{i}"));
+        var log = env.Gen(env.Clock(new[] { ("music", (Category?)a, 0), ("music", a, 0) })).Log!;
+        Assert.All(env.MusicEntries(log.Id), e => Assert.NotNull(e.SongId));
+    }
+
+    [Fact]
+    public void First_pass_yesterday_rule_configured_soft_disabled_or_absent()
+    {
+        // one song, one slot an hour: yesterday it played every hour
+        List<ScheduleEntry> Run(JsonArray? rules)
+        {
+            using var env = new TestEnv();
+            var a = env.Cat("ANC", 1, 60);
+            env.Song(a, env.Artist("only"));
+            var clk = env.Clock(new[] { ("music", (Category?)a, 0) }, rules: rules);
+            env.Gen(clk, TestEnv.Day.AddDays(-1));
+            return env.MusicEntries(env.Gen(clk).Log!.Id);
+        }
+        string ViolationRules(ScheduleEntry e) => string.Join(",", e.RuleViolations.OfType<JsonObject>().Select(v => v["rule"]?.GetValue<string>() + ":" + v["severity"]?.GetValue<string>()));
+        foreach (var es in new[] { Run(null), Run(new JsonArray(Yh())) })                       // absent (synthesized, hard) and configured hard
+        {
+            Assert.All(es, e => Assert.Null(e.SongId));
+            Assert.All(es, e => Assert.Contains("Yesterday", e.RuleViolations.OfType<JsonObject>().First()["reason"]!.GetValue<string>()));   // it says why
+        }
+        Assert.All(Run(new JsonArray(Yh(hard: false))), e => { Assert.NotNull(e.SongId); Assert.Contains("yesterday_hour:soft", ViolationRules(e)); });   // soft: relaxed and recorded
+        Assert.All(Run(new JsonArray(Yh(enabled: false))), e => { Assert.NotNull(e.SongId); Assert.Empty(e.RuleViolations); });                          // switched off stays off
     }
 
     [Fact]
@@ -127,13 +180,16 @@ public class SchedulerTests
         var rules = new JsonArray(Hard("title_sep", 1, o => o["minutes"] = 400), Hard("artist_sep", 2, o => o["minutes"] = 45), Hard("same_hour_diff_day", 4, o => o["window"] = 7),
                                   Hard("bpm_change", 6, o => o["max_pct"] = 20), Hard("key_mix", 5));
         var clk = env.Clock(new[] { ("music", (Category?)anc, 0), ("music", other, 0), ("music", anc, 0), ("music", other, 0), ("music", anc, 0), ("music", other, 0) }, rules: rules);
-        for (int k = 7; k >= 1; k--) env.Gen(clk, TestEnv.Day.AddDays(-k));
+        ScheduleLog? prev = null;
+        for (int k = 7; k >= 1; k--) { var l = env.Gen(clk, TestEnv.Day.AddDays(-k)).Log!; if (k == 1) prev = l; }
         var log = env.Gen(clk).Log!;
         var ancs = env.MusicEntries(log.Id).Where(e => e.CategoryId == anc.Id).ToList();
         Assert.Equal(72, ancs.Count);
         Assert.True(ancs.All(e => e.SongId is not null), $"{ancs.Count(e => e.SongId is null)} anchor slots empty");
         Assert.All(ancs.GroupBy(e => e.Hour), g => Assert.Equal(g.Count(), g.Select(e => e.SongId).Distinct().Count()));   // rotation spreads: no song twice inside an hour
         Assert.All(ancs, e => Assert.Empty(e.RuleViolations));
+        var yday = env.MusicEntries(prev!.Id).Where(e => e.CategoryId == anc.Id).GroupBy(e => e.Hour).ToDictionary(g => g.Key, g => g.Select(e => e.SongId).ToHashSet());
+        Assert.All(ancs, e => Assert.DoesNotContain(e.SongId, yday.GetValueOrDefault(e.Hour) ?? new HashSet<string?>()));   // Yesterday's Song holds against the seeded previous day
         var rep = new ScheduleService(env.Db, new SettingsService(env.Db)).AuditLog(env.T, log.Id);
         Assert.NotEqual("error", Scheduler.Audit.Summarize(rep).Level);
     }

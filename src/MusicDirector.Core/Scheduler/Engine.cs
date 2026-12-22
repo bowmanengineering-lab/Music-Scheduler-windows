@@ -444,8 +444,8 @@ public static class Engine
             var baseRules = RuleLists.Build(StationRules, clock?.Rules, clock?.CategoryRules ?? new JsonObject(), catId);
             var cat = Cats.GetValueOrDefault(catId);
             // Pass order only decides when a category is filled. Every later category keeps its rules as configured and a hard
-            // rule is never broken: a slot with no legal song stays empty. The first pass fills an empty log: it has no rules
-            // (only a song's own daypart and max plays per day apply).
+            // rule is never broken: a slot with no legal song stays empty. The first pass fills an empty log: its only rule is
+            // Yesterday's Song (plus a song's own daypart and max plays per day).
             var result = cat is not null && FirstPassOrder is int fp && cat.SchedulingOrder == fp ? RuleLists.FirstPass(baseRules) : baseRules;
             _ruleCache[key] = result;
             return result;
