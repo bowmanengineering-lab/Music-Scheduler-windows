@@ -55,11 +55,13 @@ public class SlotAdjacencyTests
     {
         // during pass 1 the log holds only anchors: two anchors with an empty slot between them are not neighbours, so a hard BPM rule must not compare them
         using var env = new TestEnv();
-        var one = env.Cat("ONE", 1, 90); var two = env.Cat("TWO", 2, 90);
+        var zero = env.Cat("ZER", 1, 60);
+        for (int i = 0; i < 20; i++) env.Song(zero, env.Artist($"z{i}"));
+        var one = env.Cat("ONE", 2, 90); var two = env.Cat("TWO", 3, 90);
         env.Song(one, env.Artist("slow"), setup: s => s.Bpm = 100);
         env.Song(one, env.Artist("fast"), setup: s => s.Bpm = 200);
         env.Song(two, env.Artist("mid"), setup: s => s.Bpm = 150);
-        var clk = env.Clock(new[] { ("music", (Category?)one, 0), ("music", two, 300), ("music", one, 1800) }, rules: new JsonArray(Bpm(true)));
+        var clk = env.Clock(new[] { ("music", (Category?)zero, 3000), ("music", (Category?)one, 0), ("music", two, 300), ("music", one, 1800) }, rules: new JsonArray(Bpm(true)));
         var log = env.Gen(clk).Log!;
         var es = env.MusicEntries(log.Id);
         var firstHour = es.Where(e => e.CategoryId == one.Id && e.ScheduledTime!.Value.Hour == 0).ToList();
@@ -75,13 +77,15 @@ public class SlotAdjacencyTests
     {
         // the anchor's BPM rule is hard, the later pass's is soft (it may relax it for itself), but it may not break the anchor's
         using var env = new TestEnv();
-        var one = env.Cat("ONE", 1, 90); var two = env.Cat("TWO", 2, 60);
+        var zero = env.Cat("ZER", 1, 60);
+        for (int i = 0; i < 20; i++) env.Song(zero, env.Artist($"z{i}"));
+        var one = env.Cat("ONE", 2, 90); var two = env.Cat("TWO", 3, 60);
         env.Song(one, env.Artist("slow"), setup: s => s.Bpm = 100);
         env.Song(one, env.Artist("fast"), setup: s => s.Bpm = 200);
         for (int i = 0; i < 6; i++) env.Song(two, env.Artist($"low{i}"), setup: s => s.Bpm = 102);
         env.Song(two, env.Artist("high"), setup: s => s.Bpm = 195);
         var rules = new JsonObject { [one.Id] = new JsonArray(Bpm(true)), [two.Id] = new JsonArray(Bpm(false)) };
-        var clk = env.Clock(new[] { ("music", (Category?)one, 0), ("music", two, 300), ("music", one, 1800) }, categoryRules: rules);
+        var clk = env.Clock(new[] { ("music", (Category?)zero, 3000), ("music", (Category?)one, 0), ("music", two, 300), ("music", one, 1800) }, categoryRules: rules);
         var log = env.Gen(clk).Log!;
         var es = env.MusicEntries(log.Id);
         int checkedPairs = 0;
@@ -103,10 +107,12 @@ public class SlotAdjacencyTests
     public void A_later_pass_never_breaks_the_key_rule_of_the_song_after_it()
     {
         using var env = new TestEnv();
-        var one = env.Cat("ONE", 1, 60); var two = env.Cat("TWO", 2, 60);
+        var zero = env.Cat("ZER", 1, 60);
+        for (int i = 0; i < 20; i++) env.Song(zero, env.Artist($"z{i}"));
+        var one = env.Cat("ONE", 2, 60); var two = env.Cat("TWO", 3, 60);
         for (int i = 0; i < 30; i++) env.Song(one, env.Artist($"c{i}"), setup: s => s.Key = "C");
         for (int i = 0; i < 30; i++) env.Song(two, env.Artist($"f{i}"), setup: s => s.Key = "F#");
-        var clk = env.Clock(new[] { ("music", (Category?)two, 0), ("music", one, 600) }, rules: new JsonArray(KeyMix()));
+        var clk = env.Clock(new[] { ("music", (Category?)zero, 3000), ("music", (Category?)two, 0), ("music", one, 600) }, rules: new JsonArray(KeyMix()));
         var log = env.Gen(clk).Log!;
         var es = env.MusicEntries(log.Id);
         Assert.DoesNotContain(es, e => e.CategoryId == two.Id && e.ScheduledTime!.Value.Hour == 0 && e.SongId is not null);   // nothing may sit in front of the 00:10 anchor
@@ -127,12 +133,14 @@ public class SlotAdjacencyTests
     public void A_later_pass_never_breaks_the_min_run_of_the_song_after_it()
     {
         using var env = new TestEnv();
-        var one = env.Cat("ONE", 1, 60); var two = env.Cat("TWO", 2, 60);
+        var zero = env.Cat("ZER", 1, 60);
+        for (int i = 0; i < 20; i++) env.Song(zero, env.Artist($"z{i}"));
+        var one = env.Cat("ONE", 2, 60); var two = env.Cat("TWO", 3, 60);
         for (int i = 0; i < 30; i++) env.Song(one, env.Artist($"m{i}"), setup: s => s.Gender = "male");
         for (int i = 0; i < 30; i++) env.Song(two, env.Artist($"w{i}"), setup: s => s.Gender = "female");
         var rule = new JsonObject { ["id"] = "mr", ["type"] = "min_run", ["attr"] = "gender", ["min"] = 2, ["label"] = "Gender min/row", ["enabled"] = true, ["is_hard"] = true, ["priority"] = 3 };
         // only the anchors carry the rule: the later pass is free to place a female song, but not in front of a male anchor
-        var clk = env.Clock(new[] { ("music", (Category?)two, 0), ("music", one, 600) }, categoryRules: new JsonObject { [one.Id] = new JsonArray(rule) });
+        var clk = env.Clock(new[] { ("music", (Category?)zero, 3000), ("music", (Category?)two, 0), ("music", one, 600) }, categoryRules: new JsonObject { [one.Id] = new JsonArray(rule) });
         var log = env.Gen(clk).Log!;
         var rep = Svc(env).AuditLog(env.T, log.Id);
         Assert.Equal(0, rep.Count("HARD-VIOLATION"));
@@ -143,11 +151,13 @@ public class SlotAdjacencyTests
     public void A_later_pass_never_breaks_the_mood_average_of_the_song_after_it()
     {
         using var env = new TestEnv();
-        var one = env.Cat("ONE", 1, 60); var two = env.Cat("TWO", 2, 60);
+        var zero = env.Cat("ZER", 1, 60);
+        for (int i = 0; i < 20; i++) env.Song(zero, env.Artist($"z{i}"));
+        var one = env.Cat("ONE", 2, 60); var two = env.Cat("TWO", 3, 60);
         for (int i = 0; i < 30; i++) env.Song(one, env.Artist($"n{i}"), setup: s => s.Mood = "neutral");
         for (int i = 0; i < 30; i++) env.Song(two, env.Artist($"i{i}"), setup: s => s.Mood = "intense");
         var rule = new JsonObject { ["id"] = "ma", ["type"] = "mood_avg", ["mood"] = "neutral", ["window"] = 2, ["label"] = "Mood Average", ["enabled"] = true, ["is_hard"] = true, ["priority"] = 3 };
-        var clk = env.Clock(new[] { ("music", (Category?)two, 0), ("music", one, 600) }, categoryRules: new JsonObject { [one.Id] = new JsonArray(rule) });
+        var clk = env.Clock(new[] { ("music", (Category?)zero, 3000), ("music", (Category?)two, 0), ("music", one, 600) }, categoryRules: new JsonObject { [one.Id] = new JsonArray(rule) });
         var log = env.Gen(clk).Log!;
         var rep = Svc(env).AuditLog(env.T, log.Id);
         Assert.Equal(0, rep.Count("HARD-VIOLATION"));
@@ -158,11 +168,13 @@ public class SlotAdjacencyTests
     public void The_candidate_list_shows_a_break_of_the_song_after_the_slot()
     {
         using var env = new TestEnv();
-        var one = env.Cat("ONE", 1, 60); var two = env.Cat("TWO", 2, 60);
+        var zero = env.Cat("ZER", 1, 60);
+        for (int i = 0; i < 20; i++) env.Song(zero, env.Artist($"z{i}"));
+        var one = env.Cat("ONE", 2, 60); var two = env.Cat("TWO", 3, 60);
         for (int i = 0; i < 30; i++) env.Song(one, env.Artist($"c{i}"), setup: s => s.Key = "C");
         for (int i = 0; i < 5; i++) env.Song(two, env.Artist($"f{i}"), setup: s => s.Key = "F#");
         for (int i = 0; i < 5; i++) env.Song(two, env.Artist($"g{i}"), setup: s => s.Key = "C");
-        var clk = env.Clock(new[] { ("music", (Category?)two, 0), ("music", one, 600) }, rules: new JsonArray(KeyMix()));
+        var clk = env.Clock(new[] { ("music", (Category?)zero, 3000), ("music", (Category?)two, 0), ("music", one, 600) }, rules: new JsonArray(KeyMix()));
         var log = env.Gen(clk).Log!;
         var target = env.MusicEntries(log.Id).First(e => e.CategoryId == two.Id && e.ScheduledTime!.Value.Hour == 3);
         var rows = Svc(env).Candidates(env.T, log.Id, target.Id);
@@ -179,12 +191,14 @@ public class SlotAdjacencyTests
     {
         // the two-sided rules of the song BEFORE the slot count too: a 195 bpm song right after a 100 bpm anchor breaks that anchor's hard 10% rule
         using var env = new TestEnv();
-        var one = env.Cat("ONE", 1, 90); var two = env.Cat("TWO", 2, 60);
+        var zero = env.Cat("ZER", 1, 60);
+        for (int i = 0; i < 20; i++) env.Song(zero, env.Artist($"z{i}"));
+        var one = env.Cat("ONE", 2, 90); var two = env.Cat("TWO", 3, 60);
         env.Song(one, env.Artist("slow"), setup: s => s.Bpm = 100);
         env.Song(one, env.Artist("fast"), setup: s => s.Bpm = 200);
         for (int i = 0; i < 6; i++) env.Song(two, env.Artist($"high{i}"), setup: s => s.Bpm = 195);
         var rules = new JsonObject { [one.Id] = new JsonArray(Bpm(true)), [two.Id] = new JsonArray(Bpm(false)) };
-        var clk = env.Clock(new[] { ("music", (Category?)one, 0), ("music", two, 300), ("music", one, 1800) }, categoryRules: rules);
+        var clk = env.Clock(new[] { ("music", (Category?)zero, 3000), ("music", (Category?)one, 0), ("music", two, 300), ("music", one, 1800) }, categoryRules: rules);
         var log = env.Gen(clk).Log!;
         var es = env.MusicEntries(log.Id);
         using var c = env.Db.Open();
@@ -203,17 +217,21 @@ public class SlotAdjacencyTests
     public void The_audit_reports_a_hard_bpm_break_in_the_finished_log()
     {
         using var env = new TestEnv();
-        var one = env.Cat("ONE", 1, 90); var two = env.Cat("TWO", 2, 60);
-        env.Song(one, env.Artist("slow"), setup: s => s.Bpm = 100);
+        var zero = env.Cat("ZER", 1, 60);
+        for (int i = 0; i < 20; i++) env.Song(zero, env.Artist($"z{i}"));
+        var one = env.Cat("ONE", 2, 90); var two = env.Cat("TWO", 3, 60);
+        var slow = env.Song(one, env.Artist("slow"), setup: s => s.Bpm = 100);
         env.Song(one, env.Artist("fast"), setup: s => s.Bpm = 200);
         for (int i = 0; i < 3; i++) env.Song(two, env.Artist($"h{i}"), setup: s => s.Bpm = 195);
         var rules = new JsonObject { [one.Id] = new JsonArray(Bpm(true)), [two.Id] = new JsonArray(Bpm(false)) };
-        var log = env.Gen(env.Clock(new[] { ("music", (Category?)one, 0), ("music", two, 300), ("music", one, 1800) }, categoryRules: rules)).Log!;
+        var log = env.Gen(env.Clock(new[] { ("music", (Category?)zero, 3000), ("music", (Category?)one, 0), ("music", two, 300), ("music", one, 1800) }, categoryRules: rules)).Log!;
         using (var c = env.Db.Open())
         {
-            var victim = env.MusicEntries(log.Id).First(e => e.CategoryId == two.Id && e.ScheduledTime!.Value.Hour == 5);
-            victim.SongId = Data.Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE category_id = @k LIMIT 1", new { k = two.Id })!.Id;   // a 195 bpm song right after the 100 bpm anchor
-            Data.Db.Update(c, victim);
+            var es = env.MusicEntries(log.Id);
+            int i = Enumerable.Range(1, es.Count - 1).First(k => es[k].CategoryId == two.Id && es[k - 1].CategoryId == one.Id);
+            es[i - 1].SongId = slow.Id;                                                       // a 100 bpm anchor ...
+            es[i].SongId = Data.Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE category_id = @k LIMIT 1", new { k = two.Id })!.Id;   // ... with a 195 bpm song right after it (hand edits)
+            Data.Db.Update(c, es[i - 1]); Data.Db.Update(c, es[i]);
         }
         var rep = Svc(env).AuditLog(env.T, log.Id);
         Assert.Contains(rep.Slots, x => x.Violations.Any(v => v.RuleName == "bpm_change" && v.IsHard));
@@ -223,7 +241,8 @@ public class SlotAdjacencyTests
     // The slot at the day boundary has an EMPTY slot (not an anchor) on its other side, so only the neighbouring day can protect the anchor.
     private static (Category One, Category Two, Clock Clk) BoundaryEnv(TestEnv env, bool anchorsFirst)
     {
-        var one = env.Cat("ONE", 1, 60); var two = env.Cat("TWO", 2, 60);
+        var zero = env.Cat("ZER", 1, 60); for (int i = 0; i < 20; i++) env.Song(zero, env.Artist($"z{i}"));
+        var one = env.Cat("ONE", 2, 60); var two = env.Cat("TWO", 3, 60);
         for (int i = 0; i < 12; i++) env.Song(two, env.Artist($"high{i}"), setup: s => s.Bpm = 195);   // first in the pool: they win every tie unless a hard rule blocks them
         for (int i = 0; i < 12; i++) env.Song(two, env.Artist($"low{i}"), setup: s => s.Bpm = 100);
         for (int i = 0; i < 12; i++) env.Song(one, env.Artist($"anc{i}"), setup: s => s.Bpm = 100);
@@ -231,6 +250,7 @@ public class SlotAdjacencyTests
         var rules = new JsonObject { [one.Id] = new JsonArray(Bpm(true)), [two.Id] = new JsonArray(noop) };   // the later pass has no BPM rule of its own
         var pos = anchorsFirst ? new[] { ("music", (Category?)one, 0), ("music", two, 900), ("music", two, 1800) }
                                : new[] { ("music", (Category?)two, 0), ("music", two, 900), ("music", one, 1800) };
+        pos = pos.Append(("music", (Category?)zero, 100)).ToArray();   // at :01, so the day's first and last songs stay the ones under test
         return (one, two, env.Clock(pos, categoryRules: rules));
     }
 
@@ -269,10 +289,12 @@ public class SlotAdjacencyTests
     public void A_music_position_without_a_category_is_a_gap_at_generation_too()
     {
         using var env = new TestEnv();
-        var one = env.Cat("ONE", 1, 90);
+        var zero = env.Cat("ZER", 1, 60);
+        for (int i = 0; i < 20; i++) env.Song(zero, env.Artist($"z{i}"));
+        var one = env.Cat("ONE", 2, 90);
         env.Song(one, env.Artist("slow"), setup: s => s.Bpm = 100);
         env.Song(one, env.Artist("fast"), setup: s => s.Bpm = 200);
-        var clk = env.Clock(new[] { ("music", (Category?)one, 0), ("music", (Category?)null, 300), ("music", one, 1800) }, rules: new JsonArray(Bpm(true)));
+        var clk = env.Clock(new[] { ("music", (Category?)zero, 3000), ("music", (Category?)one, 0), ("music", (Category?)null, 300), ("music", one, 1800) }, rules: new JsonArray(Bpm(true)));
         var log = env.Gen(clk).Log!;
         var firstHour = env.MusicEntries(log.Id).Where(e => e.CategoryId == one.Id && e.ScheduledTime!.Value.Hour == 0).ToList();
         Assert.Equal(2, firstHour.Count);

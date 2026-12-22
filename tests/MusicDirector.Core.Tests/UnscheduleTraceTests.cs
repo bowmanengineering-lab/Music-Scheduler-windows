@@ -217,9 +217,11 @@ public class UnscheduleTraceTests
     public void Diagnosing_hundreds_of_empty_slots_is_one_pass_and_stays_fast()
     {
         using var env = new TestEnv();
-        var anchors = env.Cat("ANC", 1, 240);
-        for (int i = 0; i < 3; i++) env.Song(anchors, env.Artist($"anc{i}"));      // 3 songs for 192 first-pass slots: nearly all stay empty
-        var clk = env.Clock(Enumerable.Range(0, 8).Select(_ => ("music", (Category?)anchors, 0)).ToArray());
+        var zero = env.Cat("ZER", 1, 60);
+        for (int i = 0; i < 20; i++) env.Song(zero, env.Artist($"z{i}"));
+        var anchors = env.Cat("ANC", 2, 240);   // a later pass: its hard separation leaves slots empty (the first pass has no rules)
+        for (int i = 0; i < 3; i++) env.Song(anchors, env.Artist($"anc{i}"));      // 3 songs for 192 slots: nearly all stay empty
+        var clk = env.Clock(Enumerable.Range(0, 8).Select(_ => ("music", (Category?)anchors, 0)).Append(("music", (Category?)zero, 3000)).ToArray());
         var log = env.Gen(clk).Log!;
         var svc = Svc(env);
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -238,10 +240,11 @@ public class UnscheduleTraceTests
     {
         // an F# song ends up in front of an already placed pass-1 C song (a hand edit, an old log): the key rule only looks backward, so the pass-limited view misses it
         using var env = new TestEnv();
-        var one = env.Cat("ONE", 1, 60); var two = env.Cat("TWO", 2, 60);
+        var zero = env.Cat("ZER", 1, 60); for (int i = 0; i < 20; i++) env.Song(zero, env.Artist($"z{i}"));
+        var one = env.Cat("ONE", 2, 60); var two = env.Cat("TWO", 3, 60);
         for (int i = 0; i < 30; i++) env.Song(one, env.Artist($"c{i}"), setup: s => s.Key = "C");
         for (int i = 0; i < 30; i++) env.Song(two, env.Artist($"f{i}"), setup: s => s.Key = "F#");
-        var log = env.Gen(env.Clock(new[] { ("music", (Category?)two, 0), ("music", one, 600) }, rules: HardKeyMix())).Log!;
+        var log = env.Gen(env.Clock(new[] { ("music", (Category?)zero, 3000), ("music", (Category?)two, 0), ("music", one, 600) }, rules: HardKeyMix())).Log!;
         using (var c0 = env.Db.Open())
         {
             var victim = env.MusicEntries(log.Id).First(e => e.CategoryId == two.Id);

@@ -225,19 +225,9 @@ public static class RuleLists
         return outList;
     }
 
-    /// <summary>The rules of a first-pass category: every enabled rule is enforced as hard.</summary>
-    public static List<Rule> Harden(List<Rule> rules)
-    {
-        var outList = new List<Rule>();
-        foreach (var r in rules)
-        {
-            if (!r.Enabled || r.IsHard) { outList.Add(r); continue; }
-            var c = r.Clone();
-            c.IsHard = true;
-            outList.Add(c);
-        }
-        return outList;
-    }
+    /// <summary>The rules of a first-pass category: none. The log is empty, so there is nothing to keep apart from. Only the song's own daypart
+    /// restrictions remain (a song-level restriction, not a relation to other songs); max plays per day is applied to the pool by the caller.</summary>
+    public static List<Rule> FirstPass(List<Rule> rules) => rules.Where(r => r.Type == "daypart" && r.Enabled).ToList();
 
     /// <summary>Sorted priorities of active, non-hard rules (ascending = relaxed first).</summary>
     public static List<int> ActiveSoftPriorities(List<Rule> rules)

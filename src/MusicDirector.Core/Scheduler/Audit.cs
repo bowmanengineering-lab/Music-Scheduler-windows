@@ -452,17 +452,19 @@ public static class Audit
             var rulesForCat = ctx.RulesFor(ctx.EntryPosition(grp.First()).Clock, grp.Key);
             var tr = Active(rulesForCat, "title_sep"); var ar = Active(rulesForCat, "artist_sep");
             int songCap = 0, songCapUncapped = 0; var artCap = new Dictionary<string, int>();
+            bool firstPass = cat is not null && ctx.FirstPassOrder is int fpx && cat.SchedulingOrder == fpx;
             foreach (var s in pool)
             {
-                int n = 1440 / Math.Max(TitleRequired(s, tr), 1);
+                // the first pass has no separation: a song can fill any number of its slots, up to its own max plays per day
+                int n = firstPass ? grp.Count() : 1440 / Math.Max(TitleRequired(s, tr), 1);
                 songCapUncapped += n;
                 if (s.MaxPlaysPerDay > 0) n = Math.Min(n, s.MaxPlaysPerDay);
                 songCap += n;
-                if (s.ArtistId.Length > 0) artCap[s.ArtistId] = Math.Max(artCap.GetValueOrDefault(s.ArtistId), 1440 / Math.Max(ArtistRequired(s, ar), 1));
+                if (s.ArtistId.Length > 0 && !firstPass) artCap[s.ArtistId] = Math.Max(artCap.GetValueOrDefault(s.ArtistId), 1440 / Math.Max(ArtistRequired(s, ar), 1));
             }
             int? artTotal = artCap.Count > 0 ? artCap.Values.Sum() : null;
             int cap = artTotal is int at ? Math.Min(songCap, at) : songCap;
-            var limiting = artTotal is int lat && lat < songCap ? ar : tr;   // the rule that sets the ceiling
+            var limiting = firstPass ? null : artTotal is int lat && lat < songCap ? ar : tr;   // the rule that sets the ceiling
             bool priority = cat is not null && ctx.FirstPassOrder is int fpc && cat.SchedulingOrder == fpc;
             rep.Capacity.Add(new AuditCapacity
             {
@@ -563,7 +565,7 @@ public static class Audit
         L.Add(""); L.Add("## Rules in effect");
         foreach (var rs in rep.RuleSets)
         {
-            L.Add($"Category {rs.Category} on clock '{rs.Clock}' ({rs.Slots} slots), from {rs.Source}" + (rs.PriorityCategory ? ". FIRST PASS: every rule below is enforced as hard, so this category breaks nothing and leaves a slot empty instead. Hard same-hour rules only look at earlier days (schedule days in order), and a hard run/mood rule can block a day." : ""));
+            L.Add($"Category {rs.Category} on clock '{rs.Clock}' ({rs.Slots} slots), from {rs.Source}" + (rs.PriorityCategory ? ". FIRST PASS: no rules apply, the log is empty; chosen by rotation; only the song's own daypart and max plays per day apply." : ""));
             L.AddRange(rs.Rules.Select(x => "  " + x));
         }
         L.Add(""); L.Add("## Notes");

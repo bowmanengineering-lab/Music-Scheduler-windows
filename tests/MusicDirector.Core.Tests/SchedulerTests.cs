@@ -76,10 +76,10 @@ public class SchedulerTests
     }
 
     [Fact]
-    public void First_pass_breaks_no_rule_and_later_passes_relax_soft_rules()
+    public void First_pass_has_no_rules_and_later_passes_relax_soft_rules()
     {
-        // Pass 1 fills first and never breaks a rule, soft ones included: a slot with no legal song stays empty.
-        // A later pass keeps the rules as configured, so a soft rule can still be relaxed there.
+        // Pass 1 fills an empty log: no rule applies to it, so every slot fills and nothing is recorded against it.
+        // A later pass keeps its configured rules (a soft one is relaxed to fill, and recorded).
         using var env = new TestEnv();
         var first = env.Cat("ONE", 1, 240);
         var later = env.Cat("TWO", 2, 240);
@@ -90,13 +90,52 @@ public class SchedulerTests
         var es = env.MusicEntries(log!.Id);
         var ones = es.Where(e => e.CategoryId == first.Id).ToList();
         var twos = es.Where(e => e.CategoryId == later.Id).ToList();
-        var placed1 = ones.Where(e => e.SongId is not null).ToList();
-        Assert.InRange(placed1.Count, 1, ones.Count - 1);   // only every 4th hour is legal: the rest stay empty
-        Assert.All(placed1, e => Assert.Empty(e.RuleViolations));
-        var placed2 = twos.Where(e => e.SongId is not null).ToList();
-        Assert.Equal(24, placed2.Count);                    // the later pass relaxes the soft rule to fill
+        Assert.Equal(24, ones.Count);
+        Assert.All(ones, e => { Assert.NotNull(e.SongId); Assert.Empty(e.RuleViolations); });      // no rule, so no empty slot
         Assert.Equal(24, twos.Count);
-        Assert.Contains(placed2.Skip(1).SelectMany(e => e.RuleViolations.OfType<JsonObject>()), v => v["rule"]!.GetValue<string>() == "title_separation" && v["severity"]!.GetValue<string>() == "soft");
+        Assert.All(twos, e => Assert.NotNull(e.SongId));                                           // the later pass relaxes its soft rule to fill
+        Assert.Contains(twos.Skip(1).SelectMany(e => e.RuleViolations.OfType<JsonObject>()), v => v["rule"]!.GetValue<string>() == "title_separation" && v["severity"]!.GetValue<string>() == "soft");
+    }
+
+    [Fact]
+    public void First_pass_songs_still_respect_their_own_daypart_and_max_plays()
+    {
+        using var env = new TestEnv();
+        var first = env.Cat("ONE", 1, 60);
+        var capped = env.Song(first, env.Artist("capped"), setup: s => s.MaxPlaysPerDay = 2);
+        var barred = env.Song(first, env.Artist("barred"), setup: s => s.DaypartRestrictions = Enumerable.Range(0, 24).Select(h => new DaypartRestriction { Day = 0, Hour = h }).ToList());
+        var free = env.Song(first, env.Artist("free"));
+        var (log, _) = env.Gen(env.Clock(new[] { ("music", (Category?)first, 0), ("music", first, 0) }));
+        var ids = env.MusicEntries(log!.Id).Select(e => e.SongId).ToList();
+        Assert.True(ids.Count(i => i == capped.Id) <= 2);
+        Assert.DoesNotContain(barred.Id, ids);
+        Assert.True(ids.Count(i => i == free.Id) >= 40);
+    }
+
+    [Fact]
+    public void A_Yacht_shaped_first_pass_fills_every_slot_with_seven_prior_days()
+    {
+        // 21 anchors, three slots an hour, hard title 400, artist 45, same-hour 7 days (with 7 prior days of logs), BPM and key rules:
+        // the log is empty during pass 1, so none of them can apply and every anchor slot fills, no song twice in an hour.
+        using var env = new TestEnv();
+        var rnd = new Random(3);
+        var keys = new[] { "C", "G", "D", "A", "E", "B", "F#", "Db", "Ab", "Eb", "Bb", "F" };
+        var anc = env.Cat("ANC", 1, 240); var other = env.Cat("PWR", 2, 240);
+        for (int i = 0; i < 21; i++) { var k = keys[rnd.Next(keys.Length)]; var b = 70 + rnd.Next(80); env.Song(anc, env.Artist($"a{i}"), setup: s => { s.Key = k; s.Bpm = b; }); }
+        for (int i = 0; i < 60; i++) { var k = keys[rnd.Next(keys.Length)]; var b = 70 + rnd.Next(80); env.Song(other, env.Artist($"p{i}"), setup: s => { s.Key = k; s.Bpm = b; }); }
+        JsonObject Hard(string type, int pri, Action<JsonObject>? more = null) { var o = new JsonObject { ["id"] = type, ["type"] = type, ["label"] = type, ["enabled"] = true, ["is_hard"] = true, ["priority"] = pri }; more?.Invoke(o); return o; }
+        var rules = new JsonArray(Hard("title_sep", 1, o => o["minutes"] = 400), Hard("artist_sep", 2, o => o["minutes"] = 45), Hard("same_hour_diff_day", 4, o => o["window"] = 7),
+                                  Hard("bpm_change", 6, o => o["max_pct"] = 20), Hard("key_mix", 5));
+        var clk = env.Clock(new[] { ("music", (Category?)anc, 0), ("music", other, 0), ("music", anc, 0), ("music", other, 0), ("music", anc, 0), ("music", other, 0) }, rules: rules);
+        for (int k = 7; k >= 1; k--) env.Gen(clk, TestEnv.Day.AddDays(-k));
+        var log = env.Gen(clk).Log!;
+        var ancs = env.MusicEntries(log.Id).Where(e => e.CategoryId == anc.Id).ToList();
+        Assert.Equal(72, ancs.Count);
+        Assert.True(ancs.All(e => e.SongId is not null), $"{ancs.Count(e => e.SongId is null)} anchor slots empty");
+        Assert.All(ancs.GroupBy(e => e.Hour), g => Assert.Equal(g.Count(), g.Select(e => e.SongId).Distinct().Count()));   // rotation spreads: no song twice inside an hour
+        Assert.All(ancs, e => Assert.Empty(e.RuleViolations));
+        var rep = new ScheduleService(env.Db, new SettingsService(env.Db)).AuditLog(env.T, log.Id);
+        Assert.NotEqual("error", Scheduler.Audit.Summarize(rep).Level);
     }
 
     [Fact]
