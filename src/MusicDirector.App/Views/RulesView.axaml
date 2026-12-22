@@ -30,7 +30,7 @@
               <TextBlock Classes="h2" Text="Scheduling Rules" />
               <TextBlock Classes="warning" Text="● unsaved" IsVisible="{Binding Dirty}" VerticalAlignment="Center" />
             </StackPanel>
-            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Use ▲▼ to set break priority — top = broken first. Hard rules are never violated (position left Unscheduled). Soft rules are progressively relaxed. The first pass (the lowest Pass order on the Categories page) enforces every rule as hard, so it never relaxes one. Hard same-hour rules only look at earlier days, so schedule days in order; a hard run or mood rule can block a day." />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Use ▲▼ to set break priority — top = broken first. Hard rules are never violated (position left Unscheduled). Soft rules are progressively relaxed. The first pass has no rules: the log is empty, so it fills every slot, most rested song first; only a song's own daypart and max plays per day apply. Later passes keep your rules. Hard same-hour rules only look at earlier days, so schedule days in order; a hard run or mood rule can block a day." />
           </StackPanel>
         </DockPanel>
         <v:RuleListView DataContext="{Binding Editor}" />

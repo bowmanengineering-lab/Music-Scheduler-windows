@@ -450,7 +450,7 @@ public sealed class ScheduleService
     }
 
     /// <summary>For every empty music position, in order, take the best song that breaks NO hard rule (the fewest soft rules, then the best rotation
-    /// score). A hard rule is never broken: when no song passes, the slot stays empty. The first pass is never touched: it breaks no rule at all.
+    /// score). A hard rule is never broken: when no song passes, the slot stays empty. First-pass slots only have a song's own daypart and max-plays limits, so best fit may fill them too.
     /// One context is built for the whole log and each fill is added to its history, so the next sees it and the cost does not grow with the
     /// number of empty slots. Returns how many were filled; the second number is always 0 (nothing placed here breaks a hard rule).</summary>
     public (int Filled, int Broken) FillBestFit(Tenant t, string logId)
@@ -466,7 +466,6 @@ public sealed class ScheduleService
                 var e = ev.Entry;
                 if (e.SongId is not null || !ev.IsMusic || string.IsNullOrEmpty(e.CategoryId)) continue;
                 var cat = ctx.Cats.GetValueOrDefault(e.CategoryId);
-                if (cat is not null && ctx.FirstPassOrder is int fp && cat.SchedulingOrder == fp) continue;   // the first pass breaks no rule: nothing here can help it
                 var when = e.ScheduledTime ?? log.ScheduleDate.ToDateTime(TimeOnly.MinValue).AddHours(e.Hour);
                 var best = Engine.EvaluateEntry(ctx, e)
                     .Where(x => x.Violations.All(v => !v.IsHard))

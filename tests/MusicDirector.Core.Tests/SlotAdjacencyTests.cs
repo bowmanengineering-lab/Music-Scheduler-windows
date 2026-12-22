@@ -303,4 +303,29 @@ public class SlotAdjacencyTests
         var ctx = Engine.BuildLogContext(c, env.T, log);
         Assert.Empty(ctx.Hist.After(firstHour[0].ScheduledTime!.Value, firstHour[0].Position));   // afterwards the same gap
     }
+
+    [Fact]
+    public void First_pass_slots_apply_no_rules_even_next_to_placed_later_pass_songs()
+    {
+        // Filling a log whose later-pass songs already sit next to EMPTY first-pass slots: the later pass's hard BPM rule must not keep the first pass out.
+        using var env = new TestEnv();
+        var zero = env.Cat("ZER", 1, 60); var two = env.Cat("TWO", 2, 60);
+        for (int i = 0; i < 20; i++) env.Song(zero, env.Artist($"z{i}"), setup: s => s.Bpm = 100);
+        for (int i = 0; i < 20; i++) env.Song(two, env.Artist($"t{i}"), setup: s => s.Bpm = 100);
+        var clk = env.Clock(new[] { ("music", (Category?)two, 0), ("music", zero, 300), ("music", two, 600) }, categoryRules: new JsonObject { [two.Id] = new JsonArray(Bpm(true)) });
+        var log = env.Gen(clk).Log!;
+        using (var c = env.Db.Open())
+        {
+            Data.Db.Execute(c, "UPDATE songs SET bpm = 150 WHERE category_id = @k", new { k = zero.Id });          // 150 next to a 100 bpm song breaks a hard 10%
+            Data.Db.Execute(c, "UPDATE schedule_entries SET song_id = NULL WHERE log_id = @l AND category_id = @k", new { l = log.Id, k = zero.Id });
+        }
+        Engine.FillMusicSlots(env.Db, env.T, log);
+        var zs = env.MusicEntries(log.Id).Where(e => e.CategoryId == zero.Id).ToList();
+        Assert.NotEmpty(zs);
+        Assert.All(zs, e => Assert.NotNull(e.SongId));
+        using var c2 = env.Db.Open();
+        var rows = Engine.EvaluateEntry(Engine.BuildLogContext(c2, env.T, log), zs[3]);
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.DoesNotContain(r.Violations, v => v.IsHard));                                 // the candidate list shows no rule either
+    }
 }

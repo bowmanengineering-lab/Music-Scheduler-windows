@@ -318,7 +318,7 @@ public static class Smoke
                     for (var w = 0; w < 50 && auditVm.AuditSummary is null; w++) await Task.Delay(100);
                     await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                     Save(window, Path.Combine(outDir, "log-audit.png"));
-                    var okBadge = auditVm.HasAudit && auditVm.AuditText.Length > 0;   // the badge renders; a log scheduled before the strict first pass may legitimately read "error"
+                    var okBadge = auditVm.HasAudit && auditVm.AuditText.Length > 0;   // the badge renders; a log scheduled under older rules may legitimately read "error"
                     var filledRow = auditVm.Entries.FirstOrDefault(e => e.ShowReplace);
                     var okWhy = false; string whyText = "";
                     if (filledRow is not null && auditVm.Log is not null)

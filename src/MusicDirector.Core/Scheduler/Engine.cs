@@ -109,7 +109,7 @@ public static class Engine
     /// rules it breaks (those had to be relaxed), or (null, []) when hard rules cannot be met.</summary>
     public static (Song? Song, List<Violation> Violations) SelectCandidate(
         List<Song> candidates, DateTime contextDt, History hist, List<Rule> ruleList,
-        Dictionary<int, HashSet<(string, int)>>? sameHourByDate, int? seq)
+        Dictionary<int, HashSet<(string, int)>>? sameHourByDate, int? seq, bool firstPass = false)
     {
         if (candidates.Count == 0) return (null, new List<Violation>());
         int sq = seq ?? History.SeqEnd;
@@ -135,7 +135,7 @@ public static class Engine
                 if (i < 0) i = softLevels.Count;
                 k = i < softLevels.Count ? i + 1 : never;
             }
-            if (k != never && NeighbourViolations(candidate, hist, contextDt, sq, null, nbCache).Count > 0) k = never;   // it would break a hard rule of a song placed next to this slot
+            if (!firstPass && k != never && NeighbourViolations(candidate, hist, contextDt, sq, null, nbCache).Count > 0) k = never;   // it would break a hard rule of a song placed next to this slot
             needCache[candidate.Id] = k;
             return k;
         }
@@ -467,14 +467,17 @@ public static class Engine
         }
 
         /// <summary>Every violation (hard and soft) for song at this slot, as the engine would see it.</summary>
-        public List<Violation> Evaluate(Song song, DateTime contextDt, int seq, List<Rule> rules, Dictionary<(Placed, string), Dictionary<string, Violation>>? cache = null)
+        public bool IsFirstPass(string? catId) =>
+            catId is not null && FirstPassOrder is int fp && Cats.GetValueOrDefault(catId) is { } c && c.SchedulingOrder == fp;
+
+        public List<Violation> Evaluate(Song song, DateTime contextDt, int seq, List<Rule> rules, Dictionary<(Placed, string), Dictionary<string, Violation>>? cache = null, bool firstPass = false)
         {
             var viols = RuleChecks.CheckConfigurableRules(song, Hist, contextDt, rules, null, SameHourByDate, seq);
             var km = RuleChecks.KeyMixViolation(song, Hist, contextDt, seq, rules);
             if (km is not null) viols.Add(km);
             if (RuleChecks.AtDailyLimit(song, Hist, contextDt))
                 viols.Add(new Violation { RuleName = "max_plays_per_day", Label = "Max Plays Per Day", Severity = "hard", Color = "#dc3545", Extra = { ["limit"] = song.MaxPlaysPerDay } });
-            viols.AddRange(NeighbourViolations(song, Hist, contextDt, seq, null, cache));
+            if (!firstPass) viols.AddRange(NeighbourViolations(song, Hist, contextDt, seq, null, cache));   // the first pass has no rules, whatever already sits next to its slots
             return viols;
         }
 
@@ -506,7 +509,7 @@ public static class Engine
             var candidates = ctx.CandidatesFor(tg.CategoryId, tg.AltIds);
             var pool = candidates.Where(s => !RuleChecks.AtDailyLimit(s, ctx.Hist, tg.Time)).ToList();
             var rules = ctx.RulesFor(tg.Clock, tg.CategoryId);
-            var (selected, violations) = SelectCandidate(pool, tg.Time, ctx.Hist, rules, ctx.SameHourByDate, tg.Seq);
+            var (selected, violations) = SelectCandidate(pool, tg.Time, ctx.Hist, rules, ctx.SameHourByDate, tg.Seq, ctx.IsFirstPass(tg.CategoryId));
             if (selected is not null)
             {
                 tg.Song = selected;
@@ -911,7 +914,7 @@ public static class Engine
         var list = new List<Evaluated>();
         var cache = new Dictionary<(Placed, string), Dictionary<string, Violation>>();   // the neighbours' baselines are the same for every candidate of this slot
         foreach (var song in ctx.CandidatesFor(entry.CategoryId, cp?.AlternateCategoryIds))
-            list.Add(new Evaluated(song, RuleChecks.RotationScore(song, t, ctx.Hist), ctx.Evaluate(song, t, entry.Position, rules, cache)));
+            list.Add(new Evaluated(song, RuleChecks.RotationScore(song, t, ctx.Hist), ctx.Evaluate(song, t, entry.Position, rules, cache, ctx.IsFirstPass(entry.CategoryId))));
         return list;
     }
 }

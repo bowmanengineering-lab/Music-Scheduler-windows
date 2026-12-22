@@ -470,7 +470,7 @@ public static class Audit
             {
                 Category = cat?.ShortCode ?? grp.Key, Name = cat?.Name ?? grp.Key, Slots = grp.Count(), Songs = pool.Count, Artists = artCap.Count,
                 Alternates = alt.Count, MaxBySongRules = songCap, MaxByArtistRules = artTotal, Capacity = cap, Priority = priority,
-                // a shortfall only matters where the separation that sets the ceiling is enforced (hard, or first pass): a later pass that
+                // a shortfall only matters where the separation that sets the ceiling is enforced (hard): a later pass that
                 // fills by relaxing a soft separation is working as configured
                 // max plays per day is always hard: a shortfall it causes is flagged even when the title rule is soft
                 Short = cap < grp.Count() && (limiting is { IsHard: true } || (cap == songCap && songCap < songCapUncapped)),
