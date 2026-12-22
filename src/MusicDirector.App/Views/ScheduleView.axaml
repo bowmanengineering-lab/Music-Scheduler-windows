@@ -80,6 +80,7 @@
                           <StackPanel>
                             <DockPanel>
                               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="{Binding AuditText}" Foreground="{Binding AuditColor, Converter={StaticResource HexBrush}}" FontWeight="SemiBold" VerticalAlignment="Center" IsVisible="{Binding HasAudit}" ToolTip.Tip="Rules audit of this day. Open it with Edit, then use Rules audit to save the full report." />
                                 <TextBlock Text="{Binding UnscheduledText}" Classes="danger" FontWeight="SemiBold" VerticalAlignment="Center" IsVisible="{Binding HasUnscheduled}" ToolTip.Tip="Music positions no song could be found for. Open the log to see why and fill them." />
                                 <TextBlock Text="{Binding SongCount}" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding HasSongs}" />
                                 <Button Classes="xs" Content="{Binding ToggleLabel}" IsVisible="{Binding HasSongs}" Command="{Binding $parent[UserControl].DataContext.ToggleExpandCommand}" CommandParameter="{Binding}" />

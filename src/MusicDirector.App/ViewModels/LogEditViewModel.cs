@@ -6,6 +6,7 @@ using MusicDirector.App.Controls;
 using MusicDirector.App.Views;
 using MusicDirector.Core.Models;
 using MusicDirector.Core.Scanner;
+using MusicDirector.Core.Scheduler;
 using MusicDirector.Core.Services;
 
 namespace MusicDirector.App.ViewModels;
@@ -167,6 +168,74 @@ public sealed partial class LogEditViewModel : ViewModelBase
     [ObservableProperty] private bool _libraryLoading;
     [ObservableProperty] private int _libraryTotal;
     [ObservableProperty] private bool _showUnscheduled;
+
+    // ── Rules audit badge: the verdict on the open day, refreshed (debounced, off the UI thread) after every change ──
+    [ObservableProperty] private AuditSummary? _auditSummary;
+    [ObservableProperty] private bool _auditBusy;
+    private string? _auditLogId;
+    private int _auditVersion;
+    public bool HasAudit => AuditSummary is not null;
+    public string AuditText => AuditSummary?.Headline ?? "";
+    public string AuditColor => AuditSummary?.Level switch { "error" => Converters.Ink.Danger, "warn" => Converters.Ink.Warn, _ => Converters.Ink.Ok };
+    partial void OnAuditSummaryChanged(AuditSummary? value) { OnPropertyChanged(nameof(HasAudit)); OnPropertyChanged(nameof(AuditText)); OnPropertyChanged(nameof(AuditColor)); }
+
+    /// <summary>Re-check the open day about half a second after the last change. The audit is advisory: it never blocks the editor and a failure just hides the badge.</summary>
+    private void RefreshAudit()
+    {
+        var version = ++_auditVersion;
+        var log = Log;
+        if (log is null) { AuditSummary = null; _auditLogId = null; return; }
+        var id = log.Log.Id;
+        if (_auditLogId != id) AuditSummary = null;   // a different day: do not show the last one's verdict
+        Tenant t;
+        try { t = _main.Tenant; } catch { return; }
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(500);
+            if (version != _auditVersion) return;
+            AuditSummary? sm = null;
+            try { sm = _main.State.Schedule.AuditSummaryOf(t, id); } catch { }
+            OnUi(() => { if (version == _auditVersion && Log?.Log.Id == id) { AuditSummary = sm; _auditLogId = id; } });
+        });
+    }
+
+    /// <summary>Save the full plain-text audit of this day, to send for analysis.</summary>
+    [RelayCommand]
+    private async Task SaveAudit()
+    {
+        if (Log is null || AuditBusy) return;
+        var logId = Log.Log.Id;
+        var station = Log.Log.StationName.Length > 0 ? Log.Log.StationName : _main.State.Tenant?.StationName ?? "";
+        var date = Log.Log.ScheduleDate;
+        AuditBusy = true;
+        try
+        {
+            var path = await Dialogs.SaveFileAsync("Save rules audit", Audit.SuggestedFileName(station, date), new[] { Dialogs.TextType });
+            if (path is null) return;
+            var t = _main.Tenant;
+            var text = await Task.Run(() => Audit.Render(_main.State.Schedule.AuditLog(t, logId)));
+            await File.WriteAllTextAsync(path, text, new System.Text.UTF8Encoding(false));
+            await Dialogs.AlertAsync("Rules audit saved to " + path);
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("The rules audit could not be saved: " + e.Message); }
+        finally { AuditBusy = false; }
+    }
+
+    /// <summary>"Why": the pool this slot was filled from, the rules the pick relaxed and why the other candidates lost.</summary>
+    [RelayCommand]
+    public async Task Why(EntryRow row)
+    {
+        if (Log is null || !row.IsMusic) return;
+        var logId = Log.Log.Id;
+        try
+        {
+            var t = _main.Tenant;
+            var res = await Task.Run(() => _main.State.Schedule.ExplainEntry(t, logId, row.Id));
+            await ExplainDialog.ShowAsync($"{row.DisplayTime}  {row.CatCode}  {row.Title}" + (row.Artist.Length > 0 ? " — " + row.Artist : ""), res);
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("This slot could not be explained: " + e.Message); }
+    }
+
     [ObservableProperty] private IReadOnlyList<BubblePlay>? _bubblePlays;
     [ObservableProperty] private IReadOnlyList<BubblePlay>? _bubbleArtistPlays;
     [ObservableProperty] private IReadOnlyList<BubbleProjection>? _bubbleProjected;
@@ -359,6 +428,7 @@ public sealed partial class LogEditViewModel : ViewModelBase
         UnscheduledRows.Clear(); foreach (var r in rows.Where(r => r.IsUnscheduled)) UnscheduledRows.Add(r);
         SelectedEntry = selectedId is null ? null : Entries.FirstOrDefault(e => e.Id == selectedId);
         foreach (var p in new[] { nameof(UnscheduledCount), nameof(HasUnscheduled), nameof(UnscheduledBadge), nameof(UnscheduledHeading) }) OnPropertyChanged(p);
+        RefreshAudit();
     }
 
     /// <summary>A spot break's hard start: the clock position's own start, else the event's.</summary>
@@ -404,6 +474,7 @@ public sealed partial class LogEditViewModel : ViewModelBase
     {
         TransitionPlayer.Instance.Stop();
         Log = null; Entries.Clear(); SelectedEntry = null; Candidates.Clear(); ShowBubble = false; _bubblePinned = false; ShowUnscheduled = false; Error = null; PanelOpen = false;
+        RefreshAudit();
         _ = _main.Navigate("schedule");   // the Schedule page lists the logs
     }
 

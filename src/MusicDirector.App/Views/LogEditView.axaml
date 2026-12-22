@@ -104,6 +104,12 @@
               </Button>
               <Button Classes="xs" Content="◀" IsVisible="{Binding HasUnscheduled}" Command="{Binding PrevUnscheduledCommand}" />
               <Button Classes="xs" Content="▶" IsVisible="{Binding HasUnscheduled}" Command="{Binding NextUnscheduledCommand}" />
+              <Button Background="Transparent" Padding="2,0" IsVisible="{Binding HasAudit}" Command="{Binding SaveAuditCommand}" ToolTip.Tip="Rules audit of this day. Click to save the full report (to send for analysis).">
+                <Border CornerRadius="3" Padding="8,2" Background="{Binding AuditColor, Converter={StaticResource HexBrush}, ConverterParameter=0.2}">
+                  <TextBlock Text="{Binding AuditText}" FontWeight="Bold" Foreground="{Binding AuditColor, Converter={StaticResource HexBrush}}" />
+                </Border>
+              </Button>
+              <Button Classes="sm" Content="Rules audit" Command="{Binding SaveAuditCommand}" IsEnabled="{Binding !AuditBusy}" ToolTip.Tip="Save a report of what was scheduled and which rules were followed, to send for analysis" />
               <Button Classes="sm" Content="Library" Command="{Binding OpenLibraryPanelCommand}" ToolTip.Tip="Open the song library panel (right-click a row and choose Replace for candidates)" />
               <Button Classes="sm primary" Content="Print / Send" Command="{Binding PrintSendLogCommand}" />
               <Button Classes="sm" Content="✕" Command="{Binding CloseLogCommand}" ToolTip.Tip="Close" />
@@ -275,11 +281,12 @@
                   </ItemsControl>
                 </DataTemplate></DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTemplateColumn Header="" Width="216">
+              <DataGridTemplateColumn Header="" Width="262">
                 <DataGridTemplateColumn.CellTemplate><DataTemplate>
                   <StackPanel Orientation="Horizontal" Spacing="3" Margin="4,0" VerticalAlignment="Center">
                     <Button Classes="xs primary" Content="Pick" IsVisible="{Binding ShowPick}" Command="{Binding $parent[DataGrid].DataContext.PickCommand}" CommandParameter="{Binding}" />
                     <Button Classes="xs" Content="Replace" IsVisible="{Binding ShowReplace}" Command="{Binding $parent[DataGrid].DataContext.PickCommand}" CommandParameter="{Binding}" />
+                    <Button Classes="xs" Content="Why" ToolTip.Tip="Why this song was scheduled here" IsVisible="{Binding ShowReplace}" Command="{Binding $parent[DataGrid].DataContext.WhyCommand}" CommandParameter="{Binding}" />
                     <Button Classes="xs danger" Content="✕" ToolTip.Tip="Clear this position" IsVisible="{Binding ShowReplace}" Command="{Binding $parent[DataGrid].DataContext.UnscheduleCommand}" CommandParameter="{Binding}" />
                     <Button Classes="xs" Content="📅" ToolTip.Tip="Schedule map" IsVisible="{Binding HasSong}" Click="OnBubbleClick" />
                     <Button Classes="xs" Content="{Binding MixPlaying, Converter={x:Static c:BoolConverters.PlayStop}}" ToolTip.Tip="Preview transition" IsVisible="{Binding HasMixNext}" Command="{Binding $parent[DataGrid].DataContext.MixPreviewCommand}" CommandParameter="{Binding}" />

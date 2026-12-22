@@ -311,6 +311,36 @@ public static class Smoke
                     report.AppendLine($"    click stability [{name}/{cgrid.Name ?? "grid"}]: {(res.Worst < 0.5 ? "ok" : "FAILED")} rowShift={res.RowShift:0.0} contentShift={res.Content:0.0} headerShift={res.Header:0.0} gridScrollShift={res.Scroll:0.0} {res.Detail}");
                     if (res.Worst >= 0.5) failures++;
                 }
+                if (vm.Current is LogEditViewModel auditVm && page == "log")
+                {
+                    // rules audit badge (debounced, off the UI thread) and the Why explanation for a filled slot
+                    for (var w = 0; w < 50 && auditVm.AuditSummary is null; w++) await Task.Delay(100);
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    Save(window, Path.Combine(outDir, "log-audit.png"));
+                    var okBadge = auditVm.HasAudit && auditVm.AuditText.Length > 0 && auditVm.AuditSummary!.Level != "error";
+                    var filledRow = auditVm.Entries.FirstOrDefault(e => e.ShowReplace);
+                    var okWhy = false; string whyText = "";
+                    if (filledRow is not null && auditVm.Log is not null)
+                    {
+                        try
+                        {
+                            var ex = state.Schedule.ExplainEntry(t, auditVm.Log.Log.Id, filledRow.Id);
+                            okWhy = ex.Chosen is not null && ex.PoolSize > 0 && ex.Alternatives.All(a => a.WhyNot.Length > 0) && (ex.ChosenScore ?? 0) > 0;
+                            whyText = ExplainDialog.Describe(ex).Replace("\n", " / ");
+                            // open the real dialog, photograph it, close it
+                            var shown = ExplainDialog.ShowAsync($"{filledRow.DisplayTime}  {filledRow.CatCode}  {filledRow.Title} — {filledRow.Artist}", ex);
+                            var life = Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
+                            Window? dlgWin = null;
+                            for (var w = 0; w < 30 && dlgWin is null; w++) { await Task.Delay(100); dlgWin = life?.Windows.FirstOrDefault(x => x != window && x.IsVisible); }
+                            if (dlgWin is null) okWhy = false;
+                            else { await Task.Delay(400); Save(dlgWin, Path.Combine(outDir, "log-why.png")); dlgWin.Close(); }
+                            await shown;
+                        }
+                        catch (Exception ex2) { whyText = ex2.Message; okWhy = false; }
+                    }
+                    report.AppendLine($"    rules audit badge: {(okBadge ? "ok" : "FAILED")} level={auditVm.AuditSummary?.Level} text='{auditVm.AuditText}'; why: {(okWhy ? "ok" : "FAILED")} {whyText}");
+                    if (!okBadge || !okWhy) failures++;
+                }
                 if (vm.Current is LogEditViewModel && page == "log")
                 {
                     // live theme flip with a log open: it must stay open (same log), and row colours must follow the theme
@@ -656,6 +686,8 @@ public static class Smoke
             var unsched = r.LogId is null ? new() : state.Schedule.Unscheduled(t, r.LogId);
             report.AppendLine($"generate: status={r.Status} songs={r.Songs.Count} musicSlots={music} filled={filled} unscheduled={unsched.Count} exports={string.Join(",", r.Exports.Select(x => $"{x.Format}:{(x.Ok ? "ok" : x.Error)}"))} {r.Error}");
             if (r.Status != "created" || filled == 0) failures++;
+            report.AppendLine($"generate audit: level={r.Audit?.Level} headline='{r.Audit?.Headline}'");
+            if (r.Audit is null || r.Audit.Level == "error") failures++;   // the engine must never break a hard rule, and its two checkers must agree
             if (view is not null)
             {
                 var csv = new StringBuilder("hour,position,type,category_id,song_id,score,violations\n");

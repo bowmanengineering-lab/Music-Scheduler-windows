@@ -175,6 +175,7 @@ public static class Dialogs
     public static readonly FilePickerFileType ImportAudioType = new("WAV and MP3 audio") { Patterns = new[] { "*.wav", "*.WAV", "*.mp3", "*.MP3" } };
     public static readonly FilePickerFileType AudioType = new("Audio files") { Patterns = new[] { "*.wav", "*.mp3", "*.mp2", "*.flac", "*.aac", "*.m4a", "*.ogg" } };
     public static readonly FilePickerFileType ExeType = new("Programs") { Patterns = new[] { "*.exe" } };
+    public static readonly FilePickerFileType TextType = new("Text") { Patterns = new[] { "*.txt" } };
     public static readonly FilePickerFileType CsvType = new("CSV") { Patterns = new[] { "*.csv" } };
     public static readonly FilePickerFileType DbType = new("SQLite database") { Patterns = new[] { "*.db", "*.sqlite", "*.sqlite3" } };
 }

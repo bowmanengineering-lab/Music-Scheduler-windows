@@ -192,6 +192,12 @@ public partial class LogEditView : UserControl
             var map = new MenuItem { Header = "Schedule map" };
             map.Click += async (_, _) => await _vm.ShowEntryBubble(row);
             items.Add(map);
+            if (row.IsMusic)
+            {
+                var why = new MenuItem { Header = "Why this song…" };
+                why.Click += async (_, _) => await _vm.Why(row);
+                items.Add(why);
+            }
         }
         if (_vm.ClockOf(row) is { } clk)
         {

@@ -37,6 +37,10 @@ public sealed partial class DayResultRow : ObservableObject
     public bool HasUnscheduled => Unscheduled > 0;
     public string UnscheduledText => Unscheduled > 0 ? $"{Unscheduled} unscheduled" : "";
     public DayResultRow(ScheduleService.DayResult r) { Result = r; _unscheduled = r.Unscheduled; }
+    /// <summary>The rules audit's verdict on the day just generated (green: rules followed, amber: relaxed or empty, red: the engine broke a rule).</summary>
+    public bool HasAudit => Result.Audit is not null;
+    public string AuditText => Result.Audit?.Headline ?? "";
+    public string AuditColor => Result.Audit?.Level switch { "error" => Converters.Ink.Danger, "warn" => Converters.Ink.Warn, _ => Converters.Ink.Ok };
     public string Date => Result.Date.ToString("yyyy-MM-dd");
     public bool HasSongs => Result.Songs.Count > 0;
     public string SongCount => $"{Result.Songs.Count} songs";
