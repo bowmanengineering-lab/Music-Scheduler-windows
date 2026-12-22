@@ -10,7 +10,7 @@ music.scheduleradio.com). Same features, same database file, no server and no lo
   the other. API keys are stored Fernet-encrypted with the `.secret_key` file beside the
   database, exactly as the web version does, so copy both files together.
 - **Same scheduler.** The rule engine (run limits, separations, dayparts, BPM change, mood
-  average, key mixing, hard/soft rules with progressive relaxation, priority categories) is a
+  average, key mixing, hard/soft rules with progressive relaxation, pass order: the first pass breaks no rule, hard rules are never broken) is a
   line-for-line port and produces the same logs for the same inputs.
 - **Same exports.** All twelve log formats (CSV, M3U, PlayIt, FAAI, Scott, NexGen, WideOrbit,
   Natural Log, Enco, Simian, custom delimited, printed HTML) are byte-identical to the Python

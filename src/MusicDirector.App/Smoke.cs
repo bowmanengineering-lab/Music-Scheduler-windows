@@ -318,7 +318,7 @@ public static class Smoke
                     for (var w = 0; w < 50 && auditVm.AuditSummary is null; w++) await Task.Delay(100);
                     await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                     Save(window, Path.Combine(outDir, "log-audit.png"));
-                    var okBadge = auditVm.HasAudit && auditVm.AuditText.Length > 0 && auditVm.AuditSummary!.Level != "error";
+                    var okBadge = auditVm.HasAudit && auditVm.AuditText.Length > 0;   // the badge renders; a log scheduled before the strict first pass may legitimately read "error"
                     var filledRow = auditVm.Entries.FirstOrDefault(e => e.ShowReplace);
                     var okWhy = false; string whyText = "";
                     if (filledRow is not null && auditVm.Log is not null)
@@ -709,13 +709,20 @@ public static class Smoke
             var day = new DateOnly(2031, 3, 5);
             var existing = state.Schedule.ListLogs(t).FirstOrDefault(l => l.ScheduleDate == day);
             if (existing is not null) state.Schedule.DeleteLog(t, existing.Id);
+            var genWatch = System.Diagnostics.Stopwatch.StartNew();
             var results = await state.Schedule.GenerateAsync(t, new Core.Services.ScheduleService.GenerateRequest { ScheduleDate = day, ClockId = "" }, null, null, CancellationToken.None);
+            genWatch.Stop();
             var r = results.Single();
             var view = r.LogId is null ? null : state.Schedule.GetLog(t, r.LogId);
             var music = view?.Entries.Count(e => e.IsMusic) ?? 0;
             var filled = view?.Entries.Count(e => e.IsMusic && e.Entry.SongId is not null) ?? 0;
             var unsched = r.LogId is null ? new() : state.Schedule.Unscheduled(t, r.LogId);
-            report.AppendLine($"generate: status={r.Status} songs={r.Songs.Count} musicSlots={music} filled={filled} unscheduled={unsched.Count} exports={string.Join(",", r.Exports.Select(x => $"{x.Format}:{(x.Ok ? "ok" : x.Error)}"))} {r.Error}");
+            report.AppendLine($"generate: seconds={genWatch.Elapsed.TotalSeconds:F1} status={r.Status} songs={r.Songs.Count} musicSlots={music} filled={filled} unscheduled={unsched.Count} exports={string.Join(",", r.Exports.Select(x => $"{x.Format}:{(x.Ok ? "ok" : x.Error)}"))} {r.Error}");
+            // a freshly generated day must satisfy the audit: no hard break by the scheduler, no disagreement between its checker and the independent one
+            var au = r.Audit;
+            var okAudit = au is not null && au.Hard == 0 && au.Disagreements == 0;
+            report.AppendLine($"generate audit: {(okAudit ? "ok" : "FAILED")} level={au?.Level} hard={au?.Hard} disagreements={au?.Disagreements} headline='{au?.Headline}'");
+            if (!okAudit) failures++;
             if (r.Status != "created" || filled == 0) failures++;
             report.AppendLine($"generate audit: level={r.Audit?.Level} headline='{r.Audit?.Headline}'");
             if (r.Audit is null || r.Audit.Level == "error") failures++;   // the engine must never break a hard rule, and its two checkers must agree

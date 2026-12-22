@@ -31,7 +31,7 @@
               <TextBox Text="{Binding FormColor}" Width="84" FontFamily="Consolas" ToolTip.Tip="Hex colour, e.g. #4f8ef7" />
             </StackPanel>
           </StackPanel>
-          <StackPanel Margin="0,0,12,0" Width="110" IsVisible="{Binding FormIsMusic}"><TextBlock Classes="label" Text="Sched Order" ToolTip.Tip="Scheduler pass order: 1 fills before 2, 0 = last." /><NumericUpDown Value="{Binding FormOrder}" Minimum="0" Increment="1" FormatString="0" /></StackPanel>
+          <StackPanel Margin="0,0,12,0" Width="110" IsVisible="{Binding FormIsMusic}"><TextBlock Classes="label" Text="Pass order" ToolTip.Tip="Pass order: pass 1 is scheduled first, then 2, and so on; 0 = last. The first pass breaks no rule." /><NumericUpDown Value="{Binding FormOrder}" Minimum="0" Increment="1" FormatString="0" /></StackPanel>
           <StackPanel Margin="0,0,12,0" Width="120" IsVisible="{Binding FormIsMusic}"><TextBlock Classes="label" Text="Min Rest (min)" ToolTip.Tip="Minimum minutes before this category's song can repeat. Default 240 (4 hrs)." /><NumericUpDown Value="{Binding FormRest}" Minimum="0" Increment="15" FormatString="0" /></StackPanel>
           <StackPanel Margin="0,0,10,0" Width="150" IsVisible="{Binding !FormIsMusic}"><TextBlock Classes="label" Text="Type" /><ComboBox ItemsSource="{Binding NonMusicTypes}" SelectedItem="{Binding FormNonMusicType}" /></StackPanel>
           <StackPanel Margin="0,0,10,0"><TextBlock Classes="label" Text="Active" /><CheckBox IsChecked="{Binding FormActive}" Margin="4,0,0,0" /></StackPanel>
@@ -91,7 +91,7 @@
             <DataGridTextColumn Header="Name" Binding="{Binding Category.Name}" Width="2*" />
             <DataGridTextColumn Header="Songs" Binding="{Binding Songs}" Width="76" />
             <DataGridTextColumn Header="Repeats Every" Binding="{Binding Repeat}" Width="2*" />
-            <DataGridTextColumn Header="Order" Binding="{Binding Order}" Width="72" />
+            <DataGridTextColumn Header="Pass order" Binding="{Binding Order}" Width="72" />
             <DataGridTextColumn Header="On" Binding="{Binding On}" Width="60" />
             <DataGridTemplateColumn Header="" Width="120">
               <DataGridTemplateColumn.CellTemplate><DataTemplate>
