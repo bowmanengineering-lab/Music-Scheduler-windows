@@ -338,7 +338,10 @@ public sealed partial class LibraryViewModel : ViewModelBase
     private async Task EditFields()
     {
         var owner = MainWindow; if (owner is null) return;
-        var win = new BulkEditWindow(SelectedCount, Categories, Artists.Select(a => a.Name));
+        var picked = SelectedIds.ToHashSet();
+        var win = new BulkEditWindow(SelectedCount, Categories, Artists.Select(a => a.Name),
+                                     _all.Where(s => picked.Contains(s.Id)).ToList(),
+                                     Artists.GroupBy(a => a.Id).ToDictionary(g => g.Key, g => g.First().Name));
         var result = await win.ShowDialog<Core.Services.LibraryService.BulkFields?>(owner);
         if (result is null) return;
         if (!await ConfirmHidden("Edit")) return;

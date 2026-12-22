@@ -1,3 +1,4 @@
+using Avalonia.VisualTree;
 using Avalonia.Input;
 using System.Text;
 using Avalonia;
@@ -556,6 +557,36 @@ public static class Smoke
             if (worstNav >= 0.5) failures++;
         }
         catch (Exception e) { failures++; report.AppendLine("nav check EXCEPTION " + e.Message); }
+        // Edit Fields window: a value every selected song shares is already filled in
+        try
+        {
+            var allSongs = state.Library.ListSongs(t);
+            var grp = allSongs.Where(x => x.ArtistId.Length > 0).GroupBy(x => x.ArtistId).OrderByDescending(g => g.Count()).FirstOrDefault();
+            if (grp is not null && grp.Count() >= 2)
+            {
+                var picked = grp.Take(5).ToList();
+                var mixed = new List<MusicDirector.Core.Models.Song> { picked[0], allSongs.First(x => x.ArtistId != picked[0].ArtistId) };
+                var cats = state.Library.ListCategories(t);
+                var names = state.Library.ListArtists(t).ToDictionary(a => a.Id, a => a.Name);
+                var bw = new BulkEditWindow(picked.Count, cats, names.Values, picked, names);
+                bw.Show();
+                await Task.Delay(500);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Save(bw, Path.Combine(outDir, "bulkedit.png"));
+                var box = bw.GetVisualDescendants().OfType<AutoCompleteBox>().First();
+                var shown = box.Text ?? "";
+                var expect = picked[0].Artist?.Name ?? "";
+                bw.Close();
+                var bw2 = new BulkEditWindow(mixed.Count, cats, names.Values, mixed, names);
+                bw2.Show(); await Task.Delay(300);
+                var mixedText = bw2.GetVisualDescendants().OfType<AutoCompleteBox>().First().Text ?? "";
+                bw2.Close();
+                var okBulk = shown == expect && expect.Length > 0 && mixedText.Length == 0;
+                if (!okBulk) failures++;
+                report.AppendLine($"bulkedit prefill: {(okBulk ? "ok" : "FAIL")} shared='{shown}' expected='{expect}' mixed='{mixedText}'");
+            }
+        }
+        catch (Exception e) { failures++; report.AppendLine("bulkedit prefill EXCEPTION " + e.Message); }
         // song editor window
         try
         {
