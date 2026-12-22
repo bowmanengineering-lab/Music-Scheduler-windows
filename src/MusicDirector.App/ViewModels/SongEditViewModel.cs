@@ -75,6 +75,9 @@ public sealed partial class SongEditViewModel : ViewModelBase
     public bool HasSecondaryArtists => SecondaryArtists.Count > 0;
     /// <summary>The artists the secondary-artist search box offers (everyone, without the empty "-- select --" entry).</summary>
     public ObservableCollection<NamedChoice> SecondaryChoices { get; } = new();
+    /// <summary>What the Artist box holds. A name that is not in the library yet is created when the song is saved.</summary>
+    [ObservableProperty] private string _artistText = "";
+    private bool _syncingArtist;
     [ObservableProperty] private NamedChoice? _secondaryToAdd;
     [ObservableProperty] private string _secondarySearch = "";
     /// <summary>Width every entry of the artist drop-down gets: the widest name, so the list does not resize while it is scrolled.</summary>
@@ -257,7 +260,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
     private string _baseline = "";
     private string FormSignature() => string.Join("\u001f", new object?[]
     {
-        Title, Artist?.Id, string.Join("|", SecondaryArtists.Select(a => a.Id)), Category?.Id, Album, ReleaseYear, DurationText, IntroText, IntroMsValue, EomMs, CutId, AutomationCategory, FilePath,
+        Title, Artist?.Id, MusicDirector.Core.Services.LibraryService.ArtistNameKey(ArtistText), string.Join("|", SecondaryArtists.Select(a => a.Id)), Category?.Id, Album, ReleaseYear, DurationText, IntroText, IntroMsValue, EomMs, CutId, AutomationCategory, FilePath,
         Tempo, Bpm, Energy, Mood, Gender, Key, Notes, IsActive, IsHoldback, string.Join("|", Keywords),
         string.Join("|", Dayparts.Select(d => $"{d.Day}/{d.Hour}").OrderBy(x => x)),
     });
@@ -293,8 +296,29 @@ public sealed partial class SongEditViewModel : ViewModelBase
     /// <summary>Choosing a secondary artist as the main one takes it out of the secondary list.</summary>
     partial void OnArtistChanged(NamedChoice? value)
     {
+        if (!_syncingArtist)
+        {
+            _syncingArtist = true;
+            ArtistText = value is null || value.Id.Length == 0 ? "" : value.Label;
+            _syncingArtist = false;
+        }
+        if (_syncingArtist) return;   // typing in the Artist box: Save drops a main artist from the secondary list
         var dup = SecondaryArtists.FirstOrDefault(a => a.Id == value?.Id);
         if (dup is not null) { SecondaryArtists.Remove(dup); OnPropertyChanged(nameof(HasSecondaryArtists)); }
+    }
+
+    /// <summary>Typing an artist that is in the library selects it (any capitals); anything else leaves the choice empty until Save creates it.</summary>
+    partial void OnArtistTextChanged(string value)
+    {
+        if (_syncingArtist || ArtistChoices.Count == 0) return;
+        var key = MusicDirector.Core.Services.LibraryService.ArtistNameKey(value);
+        var clean = MusicDirector.Core.Services.LibraryService.CleanArtistName(value);
+        var match = key.Length == 0 ? null
+            : ArtistChoices.Skip(1).FirstOrDefault(a => a.Label == clean)
+              ?? ArtistChoices.Skip(1).FirstOrDefault(a => MusicDirector.Core.Services.LibraryService.ArtistNameKey(a.Label) == key);
+        _syncingArtist = true;
+        Artist = match ?? ArtistChoices[0];
+        _syncingArtist = false;
     }
 
     [RelayCommand] private void RemoveKeyword(string k) { Keywords.Remove(k); OnPropertyChanged(nameof(HasKeywords)); }
@@ -344,9 +368,30 @@ public sealed partial class SongEditViewModel : ViewModelBase
         song.IsActive = IsActive; song.IsHoldback = IsHoldback; song.Keywords = Keywords.ToList(); song.DaypartRestrictions = Dayparts.ToList();
         song.SeguePointMs = EomMs ?? 0;
         Saving = true;
+        string? createdArtistId = null;
         try
         {
             var t = _main.Tenant;
+            // A typed artist that is not in the library yet is created now (an existing one is found, never duplicated)
+            var typedArtist = MusicDirector.Core.Services.LibraryService.CleanArtistName(ArtistText);
+            if ((Artist?.Id ?? "").Length == 0 && typedArtist.Length > 0)
+            {
+                // a half-typed name must not quietly become an artist: say what is about to be added, and what it may be mistaken for
+                var near = SecondaryChoices.Where(a => a.Label.Contains(typedArtist, StringComparison.OrdinalIgnoreCase)
+                                                       || typedArtist.Contains(a.Label, StringComparison.OrdinalIgnoreCase)).Take(3).Select(a => a.Label).ToList();
+                var ask = $"\"{typedArtist}\" is not in the library. Add it as a new artist?"
+                          + (near.Count > 0 ? "\n\nSimilar artists already there: " + string.Join(", ", near) + "." : "");
+                if (!await Dialogs.ConfirmAsync(ask, "New artist", "Add artist")) return false;
+                var existed = await Task.Run(() => _main.State.Library.ListArtists(t).Any(a =>
+                    MusicDirector.Core.Services.LibraryService.ArtistNameKey(a.Name) == MusicDirector.Core.Services.LibraryService.ArtistNameKey(typedArtist)));
+                var made = await Task.Run(() => _main.State.Library.CreateArtist(t, typedArtist));
+                if (!existed) createdArtistId = made.Id;
+                var choice = ArtistChoices.FirstOrDefault(a => a.Id == made.Id) ?? new NamedChoice(made.Id, made.Name);
+                if (!ArtistChoices.Any(a => a.Id == made.Id)) { ArtistChoices.Add(choice); SecondaryChoices.Add(choice); }
+                Artist = choice;
+                song.ArtistId = made.Id;
+                song.SecondaryArtistIds = song.SecondaryArtistIds.Where(id => id != made.Id).ToList();
+            }
             if (_original is null) await Task.Run(() => _main.State.Library.CreateSong(t, song));
             else await Task.Run(() => _main.State.Library.UpdateSong(t, song, _original));
             // a WAV keeps its intro and EOM in the CART chunk too: each timer that changed is written, without asking
@@ -362,7 +407,27 @@ public sealed partial class SongEditViewModel : ViewModelBase
             _baseline = FormSignature();
             return true;
         }
-        catch (Exception e) { Error = e.Message.Length > 0 ? e.Message : "Save failed."; return false; }
+        catch (Exception e)
+        {
+            Error = e.Message.Length > 0 ? e.Message : "Save failed.";
+            if (createdArtistId is not null)
+            {
+                // the song did not save: do not leave the artist made for it behind
+                try
+                {
+                    var id = createdArtistId;
+                    await Task.Run(() => _main.State.Library.DeleteArtist(_main.Tenant, id));
+                    var gone = ArtistChoices.FirstOrDefault(a => a.Id == id);
+                    _syncingArtist = true;
+                    if (gone is not null) { ArtistChoices.Remove(gone); Artist = ArtistChoices[0]; }
+                    _syncingArtist = false;
+                    var gone2 = SecondaryChoices.FirstOrDefault(a => a.Id == id);
+                    if (gone2 is not null) SecondaryChoices.Remove(gone2);
+                }
+                catch { /* it stays in the library: harmless, and visible under Artists */ }
+            }
+            return false;
+        }
         finally { Saving = false; }
     }
 

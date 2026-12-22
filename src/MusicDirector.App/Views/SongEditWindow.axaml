@@ -44,7 +44,9 @@
           <Grid ColumnDefinitions="*,12,*,12,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
             <StackPanel Grid.Row="0" Grid.Column="0"><TextBlock Classes="label" Text="Title" /><TextBox Text="{Binding Title}" /></StackPanel>
             <StackPanel Grid.Row="0" Grid.Column="2"><TextBlock Classes="label" Text="Artist" />
-              <ComboBox ItemsSource="{Binding ArtistChoices}" SelectedItem="{Binding Artist}" HorizontalAlignment="Stretch"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+              <AutoCompleteBox ItemsSource="{Binding SecondaryChoices}" Text="{Binding ArtistText, Mode=TwoWay}" ValueMemberBinding="{Binding Label}" FilterMode="Contains" MinimumPrefixLength="1" Watermark="Type an artist (new names are added when you save)…" HorizontalAlignment="Stretch" MinHeight="26" MaxDropDownHeight="260">
+                <AutoCompleteBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" MinWidth="{Binding $parent[Window].DataContext.SecondaryDropWidth}" /></DataTemplate></AutoCompleteBox.ItemTemplate>
+              </AutoCompleteBox>
             </StackPanel>
             <StackPanel Grid.Row="0" Grid.Column="4"><TextBlock Classes="label" Text="Category" />
               <ComboBox ItemsSource="{Binding CategoryChoices}" SelectedItem="{Binding Category}" HorizontalAlignment="Stretch"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
