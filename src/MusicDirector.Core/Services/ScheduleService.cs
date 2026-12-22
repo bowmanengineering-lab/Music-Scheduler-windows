@@ -214,6 +214,8 @@ public sealed class ScheduleService
         /// <summary>Positions filled by best fit, and how many of those still break a rule.</summary>
         public int BestFit { get; init; }
         public int BestFitBroken { get; init; }
+        /// <summary>The rules audit's verdict on the finished day (null if the audit itself failed, which never fails the day).</summary>
+        public AuditSummary? Audit { get; init; }
     }
 
     public sealed record ExportOutcome(string Format, bool Ok, string FileName, string? Error);
@@ -282,7 +284,14 @@ public sealed class ScheduleService
                 songs.Add((e.ScheduledTime?.ToString("HH:mm") ?? "", e.Song?.Title ?? "", e.Song?.Artist?.Name ?? "", e.Category?.ShortCode ?? ""));
             }
             int empty = view.Entries.Count(x => x.Entry.SongId is null && x.IsMusic);
-            return new DayResult { Date = d, Status = "created", LogId = log.Id, Message = info.Message, Songs = songs, Exports = exports, Unscheduled = empty, BestFit = bestFit, BestFitBroken = bestFitBroken };
+            AuditSummary? audit = null;
+            try   // advisory: whatever goes wrong in the audit, the day is made and exported
+            {
+                using var ac = _db.Open();
+                audit = Scheduler.Audit.TrySummary(ac, t, ScopedLog(ac, t, log.Id), (rangeStart, rangeEnd), line => System.Diagnostics.Trace.TraceWarning(line));
+            }
+            catch (Exception ae) { System.Diagnostics.Trace.TraceWarning("Rules audit failed: " + ae.Message); }
+            return new DayResult { Date = d, Status = "created", LogId = log.Id, Message = info.Message, Songs = songs, Exports = exports, Unscheduled = empty, BestFit = bestFit, BestFitBroken = bestFitBroken, Audit = audit };
         }
         catch (DomainException e) { return new DayResult { Date = d, Status = "error", Error = e.Message }; }
         catch (Exception e) { return new DayResult { Date = d, Status = "error", Error = "Schedule generation failed: " + e.Message }; }
@@ -523,6 +532,35 @@ public sealed class ScheduleService
             });
         }
         return list.OrderBy(x => x.PassesHard ? 0 : 1).ThenByDescending(x => x.RotationScore).ToList();
+    }
+
+    // ── Rules audit / why this song ───────────────────────────────────────────
+
+    /// <summary>The full audit of one day (the report a scheduler can save and send).</summary>
+    public AuditReport AuditLog(Tenant t, string logId)
+    {
+        using var c = _db.Open();
+        return Scheduler.Audit.Build(c, t, ScopedLog(c, t, logId));
+    }
+
+    /// <summary>The one-line verdict on a day, for the badge. Null when the audit fails (it never throws into the caller).</summary>
+    public AuditSummary? AuditSummaryOf(Tenant t, string logId)
+    {
+        try
+        {
+            using var c = _db.Open();
+            return Scheduler.Audit.TrySummary(c, t, ScopedLog(c, t, logId), null, line => System.Diagnostics.Trace.TraceWarning(line));
+        }
+        catch (Exception e) { System.Diagnostics.Trace.TraceWarning("Rules audit failed: " + e.Message); return null; }
+    }
+
+    public ExplainResult ExplainEntry(Tenant t, string logId, string entryId)
+    {
+        using var c = _db.Open();
+        var entry = ScopedEntry(c, t, logId, entryId);
+        var log = ScopedLog(c, t, logId);
+        var artists = Db.Query<Artist>(c, "SELECT * FROM artists WHERE group_id = @g", new { g = t.GroupId }).ToDictionary(a => a.Id);
+        return Scheduler.Audit.Explain(c, t, log, entry, s => artists.TryGetValue(s.ArtistId, out var a) ? a.Name : null);
     }
 
     /// <summary>The clocks a log was built from: the log's own clock, and for each entry the clock its position belongs to (hours can run different clocks).</summary>

@@ -107,6 +107,35 @@ public sealed class History
         _dayCounts[dk] = _dayCounts.GetValueOrDefault(dk) + 1;
     }
 
+    /// <summary>Every placement, in (time, position) order. Read-only view for the audit.</summary>
+    public IReadOnlyList<Placed> Items => _items;
+
+    /// <summary>The artist-protection links this history was built with.</summary>
+    public Dictionary<string, HashSet<string>> Links => _links;
+
+    /// <summary>Take one placement back out: the inverse of <see cref="Add"/>. False when it is not there.</summary>
+    public bool Remove(DateTime t, int seq, Song song)
+    {
+        var key = (t, seq);
+        int i = BisectLeft(_keys, key, CompareKey);
+        while (i < _keys.Count && CompareKey(_keys[i], key) == 0 && _items[i].Song.Id != song.Id) i++;
+        if (i >= _keys.Count || CompareKey(_keys[i], key) != 0) return false;
+        _keys.RemoveAt(i);
+        _items.RemoveAt(i);
+        void Drop<T>(List<T>? list, T value, Comparison<T> cmp)
+        {
+            if (list is null) return;
+            int j = BisectLeft(list, value, cmp);
+            if (j < list.Count && cmp(list[j], value) == 0) list.RemoveAt(j);
+        }
+        _songTimes.TryGetValue(song.Id, out var st); Drop(st, t, DtCmp);
+        foreach (var aid in song.AllArtistIds()) { _artistPlays.TryGetValue(aid, out var ap); Drop(ap, (t, song.Id), ArtistCmp); }
+        foreach (var kw in song.Keywords.Distinct()) { _kwTimes.TryGetValue(kw, out var kt); Drop(kt, t, DtCmp); }
+        var dk = (song.Id, DateOnly.FromDateTime(t));
+        if (_dayCounts.TryGetValue(dk, out var n) && n > 0) _dayCounts[dk] = n - 1;
+        return true;
+    }
+
     /// <summary>Placed music strictly before (t, seq), newest first.</summary>
     public IEnumerable<Placed> Before(DateTime t, int seq)
     {

@@ -200,6 +200,20 @@ public static class Engine
         return d;
     }
 
+    /// <summary>Rotation "as of one slot": each song's last play strictly before <paramref name="before"/>, never the entry's own play
+    /// or a later one (which would give a zero or negative rest score when the song airs again later in the day).</summary>
+    public static Dictionary<string, DateTime> StationLastPlaysBefore(SqliteConnection c, string stationId, DateTime before, string excludeEntryId)
+    {
+        var d = new Dictionary<string, DateTime>();
+        foreach (var row in Db.Rows(c, "SELECT e.song_id, MAX(e.scheduled_time) FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id WHERE l.station_id = @s AND e.song_id IS NOT NULL AND e.id <> @x AND e.scheduled_time < @b GROUP BY e.song_id",
+                     new { s = stationId, x = excludeEntryId, b = before }))
+        {
+            var t = Db.ParseDateTime(row[1]);
+            if (t is not null) d[row[0]!.ToString()!] = t.Value;
+        }
+        return d;
+    }
+
     /// <summary>Everything one day's scheduling decisions need, loaded up front.</summary>
     public sealed class Context
     {
@@ -240,7 +254,8 @@ public static class Engine
                 l.Add(s);
             }
             SameHourByDate = SameHourHistory(c, station.StationId, scheduleDate);
-            StationLast = StationLastPlays(c, station.StationId);
+            var asOf = excludeEntryId is null ? null : Db.ParseDateTime(Db.Scalar(c, "SELECT scheduled_time FROM schedule_entries WHERE id = @id", new { id = excludeEntryId }));
+            StationLast = asOf is DateTime slotTime ? StationLastPlaysBefore(c, station.StationId, slotTime, excludeEntryId!) : StationLastPlays(c, station.StationId);
             foreach (var kv in LoadArtistLinks(c, station.GroupId)) ArtistLinks[kv.Key] = kv.Value;
             Hist = new History(StationLast, ArtistLinks);
             NmHist = new History(StationLast, ArtistLinks);
