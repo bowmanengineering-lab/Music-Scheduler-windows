@@ -834,6 +834,26 @@ public static class Smoke
             var songsBefore = src.Library.ListSongs(src.Tenant!).Count; var songsAfter = restored.Library.ListSongs(restored.Tenant!).Count;
             Check("the restored database opens with the same songs", songsBefore == songsAfter && songsAfter > 0, $"{songsBefore} vs {songsAfter}");
             Task.Run(() => client.DeleteAsync(up.Id)).GetAwaiter().GetResult();
+
+            // rules-audit reports: upload a real audit of the newest log, list it, read it back byte for byte, refuse a wrong token, delete it
+            var auditLog = src.Schedule.ListLogs(src.Tenant!).FirstOrDefault();
+            if (auditLog is null) sb.AppendLine("skip  audit report (this database has no log to audit)");
+            else
+            {
+                var rep = src.Schedule.AuditLog(src.Tenant!, auditLog.Id);
+                var text = Core.Scheduler.Audit.Render(rep); var sm = Core.Scheduler.Audit.Summarize(rep);
+                var ai = Task.Run(() => client.UploadAuditReportAsync(text, rep.Station, rep.Date, sm.Level, sm.Headline)).GetAwaiter().GetResult();
+                Check("audit report uploaded", ai.Id > 0 && ai.SizeBytes == System.Text.Encoding.UTF8.GetByteCount(text), $"{ai.SizeBytes} bytes, {ai.Level}: {ai.Headline}");
+                var reports = Task.Run(() => client.ListAuditReportsAsync()).GetAwaiter().GetResult();
+                Check("audit report listed, newest first, with its day and level", reports.Count > 0 && reports[0].Id == ai.Id && reports[0].Date == rep.Date.ToString("yyyy-MM-dd") && reports[0].Level == sm.Level);
+                var got = Task.Run(() => client.GetAuditReportAsync(ai.Id)).GetAwaiter().GetResult();
+                Check("audit report read back identical", got == text);
+                var bad = new Core.CloudBackup.CloudBackupClient(new System.Net.Http.HttpClient(), LicenseClient.BaseUrl, LicenseClient.Product, installId, new string('f', 64));
+                var denied = false; try { Task.Run(() => bad.UploadAuditReportAsync(text, rep.Station, rep.Date, sm.Level, sm.Headline)).GetAwaiter().GetResult(); } catch (Core.CloudBackup.CloudBackupException ex) { denied = ex.StatusCode == 401; }
+                Check("a wrong token is refused (401)", denied);
+                Task.Run(() => client.DeleteAuditReportAsync(ai.Id)).GetAwaiter().GetResult();
+                Check("audit report deleted", Task.Run(() => client.ListAuditReportsAsync()).GetAwaiter().GetResult().All(x => x.Id != ai.Id));
+            }
             try { Directory.Delete(work, true); } catch { }
         }
         catch (Exception e) { Check("no exception", false, e.GetType().Name + ": " + e.Message); }

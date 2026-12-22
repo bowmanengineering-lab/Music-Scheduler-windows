@@ -221,6 +221,23 @@ public sealed partial class LogEditViewModel : ViewModelBase
         finally { AuditBusy = false; }
     }
 
+    /// <summary>Send this day's audit to the licensing server so support can read it (the same report as Rules audit, saved to the cloud).</summary>
+    [RelayCommand]
+    private async Task SendAuditToSupport()
+    {
+        if (Log is null || AuditBusy) return;
+        var logId = Log.Log.Id;
+        var t = _main.Tenant;
+        AuditBusy = true;
+        try
+        {
+            var info = await _main.CloudBackups.SendAuditAsync(t, logId);
+            await Dialogs.AlertAsync($"The rules audit for {info.Date} was sent to support ({info.Headline}).");
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("The rules audit could not be sent: " + e.Message); }
+        finally { AuditBusy = false; }
+    }
+
     /// <summary>"Why": the pool this slot was filled from, the rules the pick relaxed and why the other candidates lost.</summary>
     [RelayCommand]
     public async Task Why(EntryRow row)

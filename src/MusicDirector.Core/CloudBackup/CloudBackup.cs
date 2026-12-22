@@ -12,6 +12,9 @@ namespace MusicDirector.Core.CloudBackup;
 /// <summary>One backup held in the cloud, as the licensing server lists it.</summary>
 public sealed record CloudBackupInfo(int Id, DateTime CreatedAt, long SizeBytes, string Sha256, string? Label);
 
+/// <summary>One rules-audit report held on the licensing server, as it lists it.</summary>
+public sealed record AuditReportInfo(int Id, DateTime CreatedAt, string Station, string Date, string Level, string Headline, long SizeBytes, string Sha256);
+
 /// <summary>A cloud backup call that failed, with a message fit to show.</summary>
 public sealed class CloudBackupException : Exception
 {
@@ -117,6 +120,93 @@ public sealed class CloudBackupClient
         }
         catch (HttpRequestException e) { throw new CloudBackupException("Could not reach the licensing server: " + e.Message, null, e); }
     }
+
+    // ── rules-audit reports (same install proof as the backups; see the server's AUDIT-REPORTS.md) ──
+
+    /// <summary>The server refuses a report over this size.</summary>
+    public const int MaxAuditReportBytes = 2 * 1024 * 1024;
+
+    /// <summary>Header text must be ASCII: percent-encode it, after cutting it to the length the server keeps.</summary>
+    internal static string HeaderText(string? s, int max)
+    {
+        var t = new string((s ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
+        if (t.Length > max) t = t[..max];
+        return Uri.EscapeDataString(t);
+    }
+
+    /// <summary>Send one day's audit text. <paramref name="level"/> is ok, warn or error.</summary>
+    public async Task<AuditReportInfo> UploadAuditReportAsync(string text, string station, DateOnly date, string level, string headline, CancellationToken ct = default)
+    {
+        var bytes = new System.Text.UTF8Encoding(false).GetBytes(text);
+        if (bytes.Length > MaxAuditReportBytes) throw new CloudBackupException($"The audit report is {bytes.Length / 1024} KB; the licensing server accepts at most {MaxAuditReportBytes / 1024} KB.");
+        var sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        try
+        {
+            var content = new ByteArrayContent(bytes); content.Headers.ContentType = new MediaTypeHeaderValue("text/plain") { CharSet = "utf-8" };
+            using var req = Req(HttpMethod.Post, "/api/install/audit-reports", content);
+            req.Headers.Add("X-Report-Date", date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+            req.Headers.Add("X-Report-Level", level is "ok" or "warn" or "error" ? level : "warn");
+            req.Headers.Add("X-Report-Station", HeaderText(station, 100));
+            req.Headers.Add("X-Report-Headline", HeaderText(headline, 200));
+            req.Headers.Add("X-Report-Sha256", sha);
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) throw await Fail(resp, "The audit report was not stored", ct);
+            var r = await resp.Content.ReadFromJsonAsync<AuditItem>(cancellationToken: ct) ?? throw new CloudBackupException("The licensing server sent an unreadable answer.");
+            if (!string.Equals(r.Sha256, sha, StringComparison.OrdinalIgnoreCase)) throw new CloudBackupException("The server stored a different report than the one sent. Try again.");
+            return r.ToInfo();
+        }
+        catch (HttpRequestException e) { throw new CloudBackupException("Could not reach the licensing server: " + e.Message, null, e); }
+        catch (TaskCanceledException e) when (!ct.IsCancellationRequested) { throw new CloudBackupException("The licensing server did not answer in time.", null, e); }
+    }
+
+    public async Task<IReadOnlyList<AuditReportInfo>> ListAuditReportsAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var resp = await _http.SendAsync(Req(HttpMethod.Get, "/api/install/audit-reports"), ct);
+            if (!resp.IsSuccessStatusCode) throw await Fail(resp, "Could not list the audit reports", ct);
+            var r = await resp.Content.ReadFromJsonAsync<AuditList>(cancellationToken: ct) ?? new();
+            return r.Reports.Select(x => x.ToInfo()).ToList();
+        }
+        catch (HttpRequestException e) { throw new CloudBackupException("Could not reach the licensing server: " + e.Message, null, e); }
+        catch (TaskCanceledException e) when (!ct.IsCancellationRequested) { throw new CloudBackupException("The licensing server did not answer in time.", null, e); }
+    }
+
+    public async Task<string> GetAuditReportAsync(int id, CancellationToken ct = default)
+    {
+        try
+        {
+            using var resp = await _http.SendAsync(Req(HttpMethod.Get, $"/api/install/audit-reports/{id}"), ct);
+            if (!resp.IsSuccessStatusCode) throw await Fail(resp, "Could not read the audit report", ct);
+            return await resp.Content.ReadAsStringAsync(ct);
+        }
+        catch (HttpRequestException e) { throw new CloudBackupException("Could not reach the licensing server: " + e.Message, null, e); }
+        catch (TaskCanceledException e) when (!ct.IsCancellationRequested) { throw new CloudBackupException("The licensing server did not answer in time.", null, e); }
+    }
+
+    public async Task DeleteAuditReportAsync(int id, CancellationToken ct = default)
+    {
+        try
+        {
+            using var resp = await _http.SendAsync(Req(HttpMethod.Delete, $"/api/install/audit-reports/{id}"), ct);
+            if (!resp.IsSuccessStatusCode) throw await Fail(resp, "Could not delete the audit report", ct);
+        }
+        catch (HttpRequestException e) { throw new CloudBackupException("Could not reach the licensing server: " + e.Message, null, e); }
+    }
+
+    private sealed class AuditItem
+    {
+        [JsonPropertyName("id")] public int Id { get; set; }
+        [JsonPropertyName("createdAt")] public DateTime CreatedAt { get; set; }
+        [JsonPropertyName("station")] public string? Station { get; set; }
+        [JsonPropertyName("date")] public string? Date { get; set; }
+        [JsonPropertyName("level")] public string? Level { get; set; }
+        [JsonPropertyName("headline")] public string? Headline { get; set; }
+        [JsonPropertyName("sizeBytes")] public long SizeBytes { get; set; }
+        [JsonPropertyName("sha256")] public string? Sha256 { get; set; }
+        public AuditReportInfo ToInfo() => new(Id, DateTime.SpecifyKind(CreatedAt, DateTimeKind.Utc), Station ?? "", Date ?? "", Level ?? "", Headline ?? "", SizeBytes, Sha256 ?? "");
+    }
+    private sealed class AuditList { [JsonPropertyName("reports")] public List<AuditItem> Reports { get; set; } = new(); }
 
     private sealed class Item
     {

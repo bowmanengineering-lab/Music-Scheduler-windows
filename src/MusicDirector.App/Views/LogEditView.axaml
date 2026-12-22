@@ -110,6 +110,7 @@
                 </Border>
               </Button>
               <Button Classes="sm" Content="Rules audit" Command="{Binding SaveAuditCommand}" IsEnabled="{Binding !AuditBusy}" ToolTip.Tip="Save a report of what was scheduled and which rules were followed, to send for analysis" />
+              <Button Classes="sm" Content="Send audit to support" Command="{Binding SendAuditToSupportCommand}" IsEnabled="{Binding !AuditBusy}" ToolTip.Tip="Send this day's rules audit to the licensing server so support can read it" />
               <Button Classes="sm" Content="Library" Command="{Binding OpenLibraryPanelCommand}" ToolTip.Tip="Open the song library panel (right-click a row and choose Replace for candidates)" />
               <Button Classes="sm primary" Content="Print / Send" Command="{Binding PrintSendLogCommand}" />
               <Button Classes="sm" Content="✕" Command="{Binding CloseLogCommand}" ToolTip.Tip="Close" />

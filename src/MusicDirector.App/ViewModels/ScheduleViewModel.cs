@@ -334,7 +334,11 @@ public sealed partial class ScheduleViewModel : ViewModelBase
     private void AddResult(ScheduleService.DayResult r, List<ScheduleService.DayResult> all)
     {
         all.Add(r);
-        if (r.Status == "created" && r.LogId is not null) Results.Add(new DayResultRow(r));
+        if (r.Status == "created" && r.LogId is not null)
+        {
+            Results.Add(new DayResultRow(r));
+            try { _main.CloudBackups.QueueAuditUpload(_main.Tenant, r.LogId); } catch { /* advisory: a day is made whether or not support gets its audit */ }
+        }
         foreach (var x in r.Exports.Where(x => !x.Ok)) ExportFailures.Add($"Export {x.Format} for {r.Date:yyyy-MM-dd} failed: {x.Error ?? "unknown error"}");
         if (r.Status == "error") DayErrors.Add($"{r.Date:yyyy-MM-dd}: {r.Error}");
         int c = all.Count(x => x.Status == "created"), s = all.Count(x => x.Status == "skipped"), e = all.Count(x => x.Status == "error");

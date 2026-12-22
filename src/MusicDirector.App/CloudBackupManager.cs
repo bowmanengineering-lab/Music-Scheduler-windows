@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Net.Http;
 using Avalonia.Controls.ApplicationLifetimes;
 using MusicDirector.Core.CloudBackup;
+using MusicDirector.Core.Scheduler;
+using MusicDirector.Core.Services;
 
 namespace MusicDirector.App;
 
@@ -75,6 +77,55 @@ public sealed class CloudBackupManager
             if (zip is not null) { try { File.Delete(zip); } catch { } }
             Running = false; _one.Release(); Changed?.Invoke();
         }
+    }
+
+    // ── rules-audit reports ────────────────────────────────────────────────
+    // Sent over the same connection and proof as the backups, when this install may use cloud backup. Never part of a backup's state:
+    // a failed audit upload does not touch LastError, which the Utils backup page shows.
+
+    private readonly SemaphoreSlim _auditOne = new(1, 1);
+
+    /// <summary>The last audit upload's failure, or null (kept apart from the backup status).</summary>
+    public string? LastAuditError { get; private set; }
+
+    /// <summary>Build the audit of one day and send it to the licensing server. Throws <see cref="CloudBackupException"/> with a message fit to show.</summary>
+    public async Task<AuditReportInfo> SendAuditAsync(Tenant t, string logId, CancellationToken ct = default)
+    {
+        if (!Available) throw new CloudBackupException("Sending audits to support needs Cloud backup to be switched on for this installation (ask for it on the licensing server).");
+        await _auditOne.WaitAsync(ct);
+        try
+        {
+            var (rep, text) = await Task.Run(() => { var r = _state.Schedule.AuditLog(t, logId); return (r, Audit.Render(r)); }, ct);
+            var sm = Audit.Summarize(rep);
+            var info = await Client().UploadAuditReportAsync(text, rep.Station, rep.Date, sm.Level, sm.Headline, ct);
+            LastAuditError = null;
+            return info;
+        }
+        catch (CloudBackupException e) { LastAuditError = e.Message; throw; }
+        catch (Exception e) when (e is not OperationCanceledException) { LastAuditError = "The audit could not be sent: " + e.Message; throw new CloudBackupException(LastAuditError, null, e); }
+        finally { _auditOne.Release(); }
+    }
+
+    private static bool Retryable(Exception e) => e is CloudBackupException { StatusCode: null or 429 or >= 500 };
+
+    /// <summary>After Generate: send the day's audit in the background when the feature is available. Never blocks, never throws, never
+    /// touches the UI; one retry five minutes later when the server could not be reached or was busy (it is dropped if the program closes first).</summary>
+    public void QueueAuditUpload(Tenant t, string logId)
+    {
+        if (!Available) return;
+        _ = Task.Run(async () =>
+        {
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                try { await SendAuditAsync(t, logId); return; }
+                catch (Exception e)
+                {
+                    System.Diagnostics.Trace.TraceWarning("Audit upload for " + logId + " failed: " + e.Message);
+                    if (attempt == 0 && Retryable(e)) { try { await Task.Delay(TimeSpan.FromMinutes(5)); } catch { return; } }
+                    else return;
+                }
+            }
+        });
     }
 
     /// <summary>The once-a-day backup: when the feature is on, the user has not turned it off and the last backup is a day old. Never throws;
