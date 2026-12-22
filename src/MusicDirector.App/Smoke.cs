@@ -812,7 +812,7 @@ public static class Smoke
             Check("the server holds this install's secret (state ok, nothing secret came back)", r.BackupState == "ok", r.BackupState ?? "null");
             Check("reply names the size limit", r.BackupMaxBytes is > 0);
             var work = Path.Combine(Path.GetTempPath(), "md-cloudcheck-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(work);
-            var client = new Core.CloudBackup.CloudBackupClient(new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMinutes(5) }, LicenseClient.BaseUrl, LicenseClient.Product, installId, secret);
+            var client = new Core.CloudBackup.CloudBackupClient(Core.CloudBackup.CloudBackupClient.CreateHttpClient(TimeSpan.FromMinutes(5)), LicenseClient.BaseUrl, LicenseClient.Product, installId, secret);
             var src = AppState.LoadFrom(dbPath);
             var zip = Core.CloudBackup.BackupPackage.CreateZip(dbPath, work, LicenseClient.AppVersion(), src.Stations.ListStations().Select(s => s.Station.Name));
             Check("zip made from the database", File.Exists(zip), $"{new FileInfo(zip).Length / 1024} KB");
@@ -848,7 +848,7 @@ public static class Smoke
                 Check("audit report listed, newest first, with its day and level", reports.Count > 0 && reports[0].Id == ai.Id && reports[0].Date == rep.Date.ToString("yyyy-MM-dd") && reports[0].Level == sm.Level);
                 var got = Task.Run(() => client.GetAuditReportAsync(ai.Id)).GetAwaiter().GetResult();
                 Check("audit report read back identical", got == text);
-                var bad = new Core.CloudBackup.CloudBackupClient(new System.Net.Http.HttpClient(), LicenseClient.BaseUrl, LicenseClient.Product, installId, new string('f', 64));
+                var bad = new Core.CloudBackup.CloudBackupClient(Core.CloudBackup.CloudBackupClient.CreateHttpClient(TimeSpan.FromSeconds(30)), LicenseClient.BaseUrl, LicenseClient.Product, installId, new string('f', 64));
                 var denied = false; try { Task.Run(() => bad.UploadAuditReportAsync(text, rep.Station, rep.Date, sm.Level, sm.Headline)).GetAwaiter().GetResult(); } catch (Core.CloudBackup.CloudBackupException ex) { denied = ex.StatusCode == 401; }
                 Check("a wrong token is refused (401)", denied);
                 Task.Run(() => client.DeleteAuditReportAsync(ai.Id)).GetAwaiter().GetResult();

@@ -225,18 +225,20 @@ public sealed partial class LogEditViewModel : ViewModelBase
     [RelayCommand]
     private async Task SendAuditToSupport()
     {
-        if (Log is null || AuditBusy) return;
+        if (Log is null || SendAuditBusy) return;
         var logId = Log.Log.Id;
         var t = _main.Tenant;
-        AuditBusy = true;
+        SendAuditBusy = true;   // its own flag: not held by the Rules audit save, nor by the background uploads after a Generate
         try
         {
             var info = await _main.CloudBackups.SendAuditAsync(t, logId);
             await Dialogs.AlertAsync($"The rules audit for {info.Date} was sent to support ({info.Headline}).");
         }
         catch (Exception e) { await Dialogs.AlertAsync("The rules audit could not be sent: " + e.Message); }
-        finally { AuditBusy = false; }
+        finally { SendAuditBusy = false; }
     }
+
+    [ObservableProperty] private bool _sendAuditBusy;
 
     /// <summary>"Why": the pool this slot was filled from, the rules the pick relaxed and why the other candidates lost.</summary>
     [RelayCommand]

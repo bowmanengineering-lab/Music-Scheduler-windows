@@ -29,6 +29,9 @@ public sealed class CloudBackupClient
     private readonly HttpClient _http;
     private readonly string _baseUrl, _product, _installId, _token;
 
+    /// <summary>The HTTP client every call here should use. It never follows a redirect: the token travels in a header, and a redirect would send it on to wherever it points.</summary>
+    public static HttpClient CreateHttpClient(TimeSpan timeout) => new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = timeout };
+
     public CloudBackupClient(HttpClient http, string baseUrl, string product, string installId, string token)
     { _http = http; _baseUrl = baseUrl.TrimEnd('/'); _product = product; _installId = installId; _token = token; }
 

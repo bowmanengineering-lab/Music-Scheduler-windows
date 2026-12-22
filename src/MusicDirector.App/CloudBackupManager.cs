@@ -11,7 +11,7 @@ namespace MusicDirector.App;
 /// consistent copy of the database, kept on the licensing server for this install (its newest ones; the server prunes the rest).</summary>
 public sealed class CloudBackupManager
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };   // uploads and restores are big, the server is far away
+    private static readonly HttpClient Http = CloudBackupClient.CreateHttpClient(TimeSpan.FromMinutes(10));   // no redirects (the token header must not follow one)   // uploads and restores are big, the server is far away
     private static readonly TimeSpan Every = TimeSpan.FromHours(23);
 
     private readonly AppState _state;
@@ -80,52 +80,34 @@ public sealed class CloudBackupManager
     }
 
     // ── rules-audit reports ────────────────────────────────────────────────
-    // Sent over the same connection and proof as the backups, when this install may use cloud backup. Never part of a backup's state:
-    // a failed audit upload does not touch LastError, which the Utils backup page shows.
+    // Sent over the same connection and proof as the backups, when this install may use cloud backup. They are independent of the backups and of
+    // each other: each call has its own 45 s limit, no lock is held while waiting on the network, and the background queue is bounded
+    // (see AuditCall and AuditUploadQueue in Core). A failed audit upload never touches LastError, which the Utils backup page shows.
 
-    private readonly SemaphoreSlim _auditOne = new(1, 1);
+    private readonly AuditUploadQueue _audits = new(maxPending: 20, log: m => System.Diagnostics.Trace.TraceWarning(m));
 
-    /// <summary>The last audit upload's failure, or null (kept apart from the backup status).</summary>
-    public string? LastAuditError { get; private set; }
+    /// <summary>Background audit uploads waiting, sending, or waiting to retry.</summary>
+    public int PendingAudits => _audits.Pending;
 
-    /// <summary>Build the audit of one day and send it to the licensing server. Throws <see cref="CloudBackupException"/> with a message fit to show.</summary>
-    public async Task<AuditReportInfo> SendAuditAsync(Tenant t, string logId, CancellationToken ct = default)
+    /// <summary>Build the audit of one day and send it to the licensing server, giving up after <see cref="AuditCall.Timeout"/>.
+    /// Throws <see cref="CloudBackupException"/> with a message fit to show.</summary>
+    public Task<AuditReportInfo> SendAuditAsync(Tenant t, string logId, CancellationToken ct = default)
     {
         if (!Available) throw new CloudBackupException("Sending audits to support needs Cloud backup to be switched on for this installation (ask for it on the licensing server).");
-        await _auditOne.WaitAsync(ct);
-        try
+        return AuditCall.RunAsync(AuditCall.Timeout, ct, async token =>
         {
-            var (rep, text) = await Task.Run(() => { var r = _state.Schedule.AuditLog(t, logId); return (r, Audit.Render(r)); }, ct);
+            var (rep, text) = await Task.Run(() => { var r = _state.Schedule.AuditLog(t, logId); return (r, Audit.Render(r)); }, token);
             var sm = Audit.Summarize(rep);
-            var info = await Client().UploadAuditReportAsync(text, rep.Station, rep.Date, sm.Level, sm.Headline, ct);
-            LastAuditError = null;
-            return info;
-        }
-        catch (CloudBackupException e) { LastAuditError = e.Message; throw; }
-        catch (Exception e) when (e is not OperationCanceledException) { LastAuditError = "The audit could not be sent: " + e.Message; throw new CloudBackupException(LastAuditError, null, e); }
-        finally { _auditOne.Release(); }
+            return await Client().UploadAuditReportAsync(text, rep.Station, rep.Date, sm.Level, sm.Headline, token);
+        });
     }
 
-    private static bool Retryable(Exception e) => e is CloudBackupException { StatusCode: null or 429 or >= 500 };
-
-    /// <summary>After Generate: send the day's audit in the background when the feature is available. Never blocks, never throws, never
-    /// touches the UI; one retry five minutes later when the server could not be reached or was busy (it is dropped if the program closes first).</summary>
+    /// <summary>After Generate: send the day's audit in the background when the feature is available. Never blocks, never throws, never touches
+    /// the UI. At most 20 wait; the rest are skipped and logged. One more try five minutes later, only when the server could not be reached or failed.</summary>
     public void QueueAuditUpload(Tenant t, string logId)
     {
         if (!Available) return;
-        _ = Task.Run(async () =>
-        {
-            for (int attempt = 0; attempt < 2; attempt++)
-            {
-                try { await SendAuditAsync(t, logId); return; }
-                catch (Exception e)
-                {
-                    System.Diagnostics.Trace.TraceWarning("Audit upload for " + logId + " failed: " + e.Message);
-                    if (attempt == 0 && Retryable(e)) { try { await Task.Delay(TimeSpan.FromMinutes(5)); } catch { return; } }
-                    else return;
-                }
-            }
-        });
+        _audits.Enqueue("log " + logId, () => SendAuditAsync(t, logId));
     }
 
     /// <summary>The once-a-day backup: when the feature is on, the user has not turned it off and the last backup is a day old. Never throws;
