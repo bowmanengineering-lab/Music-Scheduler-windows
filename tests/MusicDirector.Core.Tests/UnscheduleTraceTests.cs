@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using System.Text.Json.Nodes;
 using MusicDirector.Core.Data;
 using MusicDirector.Core.Models;
@@ -182,9 +183,10 @@ public class UnscheduleTraceTests
     public void The_first_pass_is_the_lowest_order_among_categories_that_have_songs()
     {
         using var env = new TestEnv();
-        env.Cat("EMP", 1, 60);                          // pass 1 but no songs at all
+        var emp = env.Cat("EMP", 1, 60);                // pass 1 but no songs at all
         var real = env.Cat("REA", 2, 60);
         env.Song(real, env.Artist("only"));
+        env.Clock(new[] { ("music", (Category?)emp, 0), ("music", real, 0) });
         using var c = env.Db.Open();
         var log = new ScheduleLog { StationId = env.T.StationId, StationName = "S", ScheduleDate = TestEnv.Day };
         var ctx = Scheduler.Engine.BuildLogContext(c, env.T, log);
@@ -227,5 +229,122 @@ public class UnscheduleTraceTests
         Assert.True(sw.Elapsed.TotalSeconds < 10, $"diagnosing {empty.Count} empty slots took {sw.Elapsed.TotalSeconds:F1}s");
         var rep = svc.AuditLog(env.T, log.Id);
         Assert.Equal(0, rep.Count("HARD-VIOLATION"));
+    }
+
+    private static JsonArray HardKeyMix() => new(new JsonObject { ["id"] = "km", ["type"] = "key_mix", ["label"] = "Key Mixing", ["enabled"] = true, ["is_hard"] = true, ["priority"] = 3 });
+
+    [Fact]
+    public void The_audit_reports_a_backward_only_break_that_a_later_pass_made()
+    {
+        // pass 2 puts an F# song in front of an already placed pass-1 C song: the key rule only looks backward, so the pass-limited view misses it
+        using var env = new TestEnv();
+        var one = env.Cat("ONE", 1, 60); var two = env.Cat("TWO", 2, 60);
+        for (int i = 0; i < 30; i++) env.Song(one, env.Artist($"c{i}"), setup: s => s.Key = "C");
+        for (int i = 0; i < 30; i++) env.Song(two, env.Artist($"f{i}"), setup: s => s.Key = "F#");
+        var log = env.Gen(env.Clock(new[] { ("music", (Category?)two, 0), ("music", one, 600) }, rules: HardKeyMix())).Log!;
+        var rep = Svc(env).AuditLog(env.T, log.Id);
+        var broken = rep.Slots.Where(x => x.Violations.Any(v => v.RuleName == "key_mix" && v.IsHard)).ToList();
+        Assert.NotEmpty(broken);
+        Assert.All(broken, x => Assert.Equal("HARD-VIOLATION", x.Status));
+        Assert.Equal("error", Scheduler.Audit.Summarize(rep).Level);
+    }
+
+    [Fact]
+    public void Best_fit_checks_the_song_after_the_gap_before_filling_it()
+    {
+        using var env = new TestEnv();
+        var one = env.Cat("ONE", 1, 60); var reg = env.Cat("REG", 0, 60);
+        for (int i = 0; i < 30; i++) env.Song(one, env.Artist($"c{i}"), setup: s => s.Key = "C");
+        for (int i = 0; i < 3; i++) env.Song(reg, env.Artist($"fs{i}"), "fsharp " + i, s => s.Key = "F#");   // first in the pool, a tritone from the C song after the gap
+        for (int i = 0; i < 30; i++) env.Song(reg, env.Artist($"g{i}"), "g " + i, s => s.Key = "G");
+        var log = env.Gen(env.Clock(new[] { ("music", (Category?)reg, 0), ("music", one, 600) }, rules: HardKeyMix())).Log!;
+        var svc = Svc(env);
+        svc.UnscheduleMusic(env.T, log.Id, null, null, new[] { reg.Id });          // every REG slot is now a gap in front of a placed C song
+        Assert.Equal(0, svc.AuditLog(env.T, log.Id).Count("HARD-VIOLATION"));
+        var (filled, _) = svc.FillBestFit(env.T, log.Id);
+        Assert.True(filled > 0);
+        var rep = svc.AuditLog(env.T, log.Id);
+        Assert.Equal(0, rep.Count("HARD-VIOLATION"));
+        Assert.Empty(rep.Disagreements);
+    }
+
+    [Fact]
+    public void Unscheduling_with_a_category_list_keeps_the_logs_and_the_other_categories()
+    {
+        using var env = new TestEnv();
+        var clk = BuildStation(env);
+        var svc = Svc(env);
+        var d = TestEnv.Day;
+        env.Gen(clk, d); env.Gen(clk, d.AddDays(1));
+        using var c = env.Db.Open();
+        var anc = Db.Query<Category>(c, "SELECT * FROM categories WHERE short_code = 'ANC'").Single();
+        var reg = Db.Query<Category>(c, "SELECT * FROM categories WHERE short_code = 'REG'").Single();
+        int Count(Category cat) => Db.Query<ScheduleEntry>(c, "SELECT * FROM schedule_entries WHERE song_id IS NOT NULL AND category_id = @k", new { k = cat.Id }).Count;
+        int regBefore = Count(reg);
+        Assert.True(Count(anc) > 0 && regBefore > 0);
+        var done = svc.UnscheduleFrom(env.T, d, new[] { anc.Id }, wholeDay: true);        // wholeDay does not override the category list
+        Assert.Equal(2, done.Count);
+        Assert.Equal(2, Db.ScalarLong(c, "SELECT COUNT(*) FROM schedule_logs"));
+        Assert.Equal(0, Count(anc));
+        Assert.Equal(regBefore, Count(reg));
+        AssertHistoryMatchesEntries(env);
+    }
+
+    private static Scheduler.Engine.Context CtxFor(TestEnv env, out SqliteConnection conn)
+    {
+        conn = env.Db.Open();
+        return Scheduler.Engine.BuildLogContext(conn, env.T, new ScheduleLog { StationId = env.T.StationId, StationName = "S", ScheduleDate = TestEnv.Day });
+    }
+
+    [Fact]
+    public void The_first_pass_only_counts_categories_the_clocks_use()
+    {
+        using var env = new TestEnv();
+        var unused = env.Cat("UNU", 1, 60); var used = env.Cat("USE", 2, 60);
+        env.Song(unused, env.Artist("u")); env.Song(used, env.Artist("v"));
+        env.Clock(new[] { ("music", (Category?)used, 0) });
+        var ctx = CtxFor(env, out var conn); using var _c = conn;
+        Assert.Equal(2, ctx.FirstPassOrder);                         // pass 1 has songs but no clock uses it
+    }
+
+    [Fact]
+    public void The_first_pass_counts_a_category_whose_pool_comes_only_from_alternates()
+    {
+        using var env = new TestEnv();
+        var front = env.Cat("FRT", 1, 60); var back = env.Cat("BCK", 0, 60);
+        env.Song(back, env.Artist("b"));
+        var clk = env.Clock(new[] { ("music", (Category?)front, 0) });
+        using (var c = env.Db.Open())
+        {
+            var pos = Db.Query<ClockPosition>(c, "SELECT * FROM clock_positions WHERE clock_id = @k", new { k = clk.Id }).Single();
+            pos.AlternateCategoryIds = new List<string> { back.Id };
+            Db.Update(c, pos);
+        }
+        var ctx = CtxFor(env, out var conn); using var _c2 = conn;
+        Assert.Equal(1, ctx.FirstPassOrder);
+    }
+
+    [Fact]
+    public void Without_any_pass_order_nothing_is_hardened()
+    {
+        using var env = new TestEnv();
+        var a = env.Cat("AAA", 0, 60);
+        env.Song(a, env.Artist("x"));
+        env.Clock(new[] { ("music", (Category?)a, 0) });
+        var ctx = CtxFor(env, out var conn); using var _c3 = conn;
+        Assert.Null(ctx.FirstPassOrder);
+    }
+
+    [Fact]
+    public void Capacity_flags_a_shortfall_from_a_hard_max_plays_even_with_a_soft_title_rule()
+    {
+        using var env = new TestEnv();
+        var a = env.Cat("AAA", 0, 60);
+        for (int i = 0; i < 3; i++) env.Song(a, env.Artist($"mp{i}"), setup: s => s.MaxPlaysPerDay = 1);
+        var soft = new JsonArray(new JsonObject { ["id"] = "title_sep", ["type"] = "title_sep", ["label"] = "Title Separation", ["enabled"] = true, ["is_hard"] = false, ["priority"] = 1, ["minutes"] = 60 });
+        var log = env.Gen(env.Clock(new[] { ("music", (Category?)a, 0) }, rules: soft)).Log!;
+        var cap = Svc(env).AuditLog(env.T, log.Id).Capacity.Single(x => x.Category == "AAA");
+        Assert.True(cap.Capacity < cap.Slots);
+        Assert.True(cap.Short);
     }
 }

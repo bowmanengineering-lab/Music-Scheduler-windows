@@ -416,7 +416,9 @@ public sealed class ScheduleService
         var logs = Db.Query<ScheduleLog>(c, "SELECT * FROM schedule_logs WHERE station_id = @s AND schedule_date >= @a AND schedule_date <= @b",
             new { s = t.StationId, a = Db.FormatDate(DateOnly.FromDateTime(start)), b = Db.FormatDate(DateOnly.FromDateTime(end)) }, tx);
         if (logs.Count == 0) { tx.Commit(); return (0, new()); }
-        var entries = MusicEntriesIn(c, t, logs.Select(l => l.Id).ToList(), start, end, categoryIds?.ToHashSet(), tx);
+        var catSet = categoryIds?.ToHashSet();
+        if (catSet is { Count: 0 }) catSet = null;
+        var entries = MusicEntriesIn(c, t, logs.Select(l => l.Id).ToList(), start, end, catSet, tx);
         var songIds = entries.Select(e => e.SongId!).Distinct().ToList();
         var songs = Db.QueryIn<Song>(c, "SELECT * FROM songs WHERE id IN ({IN})", songIds, tx: tx).ToDictionary(s => s.Id);
         var artists = Db.Query<Artist>(c, "SELECT * FROM artists WHERE group_id = @g", new { g = t.GroupId }, tx).ToDictionary(a => a.Id);
@@ -428,7 +430,8 @@ public sealed class ScheduleService
             e.SongId = null; e.WasManual = false; e.RotationScore = null; e.RuleViolations = new JsonArray();
             Db.Update(c, e, tx);
         }
-        bool covers = wholeDay && start.TimeOfDay == TimeSpan.Zero && end.TimeOfDay >= new TimeSpan(23, 59, 0);
+        // whole-day removal is only ever for every category: with a category list the logs, and the other categories' songs, stay
+        bool covers = wholeDay && catSet is null && start.TimeOfDay == TimeSpan.Zero && end.TimeOfDay >= new TimeSpan(23, 59, 0);
         var historySongs = songIds.ToList();
         foreach (var log in logs)
         {
@@ -458,19 +461,38 @@ public sealed class ScheduleService
             var log = ScopedLog(c, t, logId);
             var view = BuildView(c, t, log);
             var ctx = Engine.BuildLogContext(c, t, log);
+            var byKey = new Dictionary<(DateTime, int), ScheduleEntry>();
+            foreach (var pe in view.Entries) if (pe.Entry.SongId is not null && pe.Entry.ScheduledTime is not null) byKey[(pe.Entry.ScheduledTime.Value, pe.Entry.Position)] = pe.Entry;
+            // The song after the gap must still satisfy its rules that look backward (key mixing, min run, mood average) with the candidate in front of it.
+            bool SuccessorStillFits(ScheduleEntry gap, Song cand, DateTime when)
+            {
+                ctx.Hist.Add(when, gap.Position, cand, gap.CategoryId);
+                try
+                {
+                    var next = ctx.Hist.After(when, gap.Position).FirstOrDefault(p => byKey.ContainsKey((p.Time, p.Seq)));
+                    if (next is null) return true;
+                    var ne = byKey[(next.Time, next.Seq)];
+                    if (string.IsNullOrEmpty(ne.CategoryId)) return true;
+                    var (_, nclock) = ctx.EntryPosition(ne);
+                    var nrules = ctx.RulesFor(nclock, ne.CategoryId!).Where(r => r.Type is "min_run" or "mood_avg" or "key_mix").ToList();
+                    return nrules.Count == 0 || !ctx.Evaluate(next.Song, next.Time, next.Seq, nrules).Any(v => v.IsHard && Scheduler.Audit.IsBackwardViolation(v));
+                }
+                finally { ctx.Hist.Remove(when, gap.Position, cand); }
+            }
             foreach (var ev in view.Entries.OrderBy(x => x.Entry.Position))
             {
                 var e = ev.Entry;
                 if (e.SongId is not null || !ev.IsMusic || string.IsNullOrEmpty(e.CategoryId)) continue;
                 var cat = ctx.Cats.GetValueOrDefault(e.CategoryId);
                 if (cat is not null && ctx.FirstPassOrder is int fp && cat.SchedulingOrder == fp) continue;   // the first pass breaks no rule: nothing here can help it
+                var when = e.ScheduledTime ?? log.ScheduleDate.ToDateTime(TimeOnly.MinValue).AddHours(e.Hour);
                 var best = Engine.EvaluateEntry(ctx, e)
                     .Where(x => x.Violations.All(v => !v.IsHard))
                     .OrderBy(x => x.Violations.Count).ThenByDescending(x => x.Score)
-                    .FirstOrDefault();
+                    .FirstOrDefault(x => SuccessorStillFits(e, x.Song, when));
                 if (best is null) continue;
-                var when = e.ScheduledTime ?? log.ScheduleDate.ToDateTime(TimeOnly.MinValue).AddHours(e.Hour);
                 ctx.Hist.Add(when, e.Position, best.Song, e.CategoryId);
+                if (e.ScheduledTime is not null) byKey[(when, e.Position)] = e;
                 plan.Add((e.Id, best.Song, best.Score, best.Violations));
             }
         }

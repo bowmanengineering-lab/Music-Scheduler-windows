@@ -257,9 +257,23 @@ public static class Engine
                 if (!dict.TryGetValue(s.CategoryId, out var l)) dict[s.CategoryId] = l = new List<Song>();
                 l.Add(s);
             }
-            // The first pass is the lowest pass order among active music categories that actually have songs to schedule:
-            // an empty or unused category must not leave the pass that really fills first unprotected.
-            var passes = Cats.Values.Where(x => x.SchedulingOrder > 0 && x.IsActive && x.IsMusic && MusicByCat.TryGetValue(x.Id, out var inCat) && inCat.Count > 0).Select(x => x.SchedulingOrder).ToList();
+            // The first pass is the lowest pass order among active music categories that this station's clocks use (as a position's
+            // category or as one of its alternates) and that have songs to schedule: their own or, for a position's own category,
+            // ones its alternates supply. An empty or unused category must not leave the pass that really fills first unprotected.
+            var primaries = new HashSet<string>(); var used = new HashSet<string>();
+            foreach (var cp in Db.Query<ClockPosition>(c, "SELECT cp.* FROM clock_positions cp JOIN clocks k ON k.id = cp.clock_id WHERE k.station_id = @s", new { s = station.StationId }))
+            {
+                var alts = (cp.AlternateCategoryIds ?? new()).Where(a => !string.IsNullOrEmpty(a)).ToList();
+                if (!string.IsNullOrEmpty(cp.CategoryId))
+                {
+                    used.Add(cp.CategoryId);
+                    if (MusicByCat.TryGetValue(cp.CategoryId, out var own) && own.Count > 0 || alts.Any(a => MusicByCat.TryGetValue(a, out var l) && l.Count > 0)) primaries.Add(cp.CategoryId);
+                }
+                used.UnionWith(alts);
+            }
+            var passes = Cats.Values.Where(x => x.SchedulingOrder > 0 && x.IsActive && x.IsMusic && used.Contains(x.Id)
+                                                && (primaries.Contains(x.Id) || (MusicByCat.TryGetValue(x.Id, out var inCat) && inCat.Count > 0)))
+                                    .Select(x => x.SchedulingOrder).ToList();
             FirstPassOrder = passes.Count > 0 ? passes.Min() : null;
             SameHourByDate = SameHourHistory(c, station.StationId, scheduleDate);
             var asOf = excludeEntryId is null ? null : Db.ParseDateTime(Db.Scalar(c, "SELECT scheduled_time FROM schedule_entries WHERE id = @id", new { id = excludeEntryId }));

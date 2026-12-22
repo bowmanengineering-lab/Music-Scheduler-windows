@@ -167,6 +167,18 @@ public static class Audit
         return viols;
     }
 
+    // Rules that look only BACKWARD in time (at the songs before the slot). The engine checks them when a slot is filled, but a later
+    // pass or a gap fill can put a song in front of an already placed one, so they are also checked against everything in the final
+    // log: a break in the log must always be reported.
+    private static readonly string[] BackwardTypes = { "min_run", "mood_avg", "key_mix" };
+    internal static bool IsBackwardViolation(Violation v) => v.RuleName.EndsWith("_min_run", StringComparison.Ordinal) || v.RuleName is "mood_avg" or "key_mix";
+
+    private static List<Violation> BackwardViolations(Engine.Context ctx, History full, Song song, DateTime t, int seq, List<Rule> rules)
+    {
+        var subset = rules.Where(r => BackwardTypes.Contains(r.Type)).ToList();
+        return subset.Count == 0 ? new() : EvaluateAt(ctx, full, song, t, seq, subset).Where(IsBackwardViolation).ToList();
+    }
+
     private static Rule? Active(List<Rule> rules, string type) => rules.FirstOrDefault(r => r.Type == type && r.Enabled);
 
     // The audit's own arithmetic for the separation windows (deliberately not RuleChecks.DefaultTitleSep).
@@ -305,6 +317,7 @@ public static class Audit
         static bool HasStoredHard(ScheduleEntry e) => e.RuleViolations.OfType<JsonObject>().Any(v => Rule.Str(v, "severity") == "hard");
         var thisLog = ents.Where(e => e.SongId is not null && e.ScheduledTime is not null).Select(e => (e.ScheduledTime!.Value, e.Position, e.SongId!)).ToHashSet();
         var hist = CopyHistory(ctx, thisLog);
+        var full = CopyHistory(ctx);       // the final log as it stands, for the rules that only look backward
         (int, double, DateTime, int) ViewKey(ScheduleEntry e)
         {
             var when = e.ScheduledTime ?? log.ScheduleDate.ToDateTime(TimeOnly.MinValue).AddHours(e.Hour);
@@ -366,6 +379,13 @@ public static class Audit
             var viols = EvaluateAt(ctx, hist, song, t, e.Position, rules);
             var raw = RawChecks(ctx, hist.Items, song, t, rules);
             hist.Add(t, e.Position, song, e.CategoryId);     // the slots after this one see it
+            bool inFull = full.Remove(t, e.Position, song);
+            try
+            {
+                var have = viols.Select(v => v.RuleName).ToHashSet();
+                viols.AddRange(BackwardViolations(ctx, full, song, t, e.Position, rules).Where(v => !have.Contains(v.RuleName)));
+            }
+            finally { if (inFull) full.Add(t, e.Position, song, e.CategoryId); }
 
             var engNames = viols.Select(v => v.RuleName).ToHashSet();
             foreach (var (name, ev) in raw)
@@ -427,10 +447,11 @@ public static class Audit
             foreach (var a in alt) pool.AddRange(ctx.MusicByCat.GetValueOrDefault(a) ?? new());
             var rulesForCat = ctx.RulesFor(ctx.EntryPosition(grp.First()).Clock, grp.Key);
             var tr = Active(rulesForCat, "title_sep"); var ar = Active(rulesForCat, "artist_sep");
-            int songCap = 0; var artCap = new Dictionary<string, int>();
+            int songCap = 0, songCapUncapped = 0; var artCap = new Dictionary<string, int>();
             foreach (var s in pool)
             {
                 int n = 1440 / Math.Max(TitleRequired(s, tr), 1);
+                songCapUncapped += n;
                 if (s.MaxPlaysPerDay > 0) n = Math.Min(n, s.MaxPlaysPerDay);
                 songCap += n;
                 if (s.ArtistId.Length > 0) artCap[s.ArtistId] = Math.Max(artCap.GetValueOrDefault(s.ArtistId), 1440 / Math.Max(ArtistRequired(s, ar), 1));
@@ -445,7 +466,8 @@ public static class Audit
                 Alternates = alt.Count, MaxBySongRules = songCap, MaxByArtistRules = artTotal, Capacity = cap, Priority = priority,
                 // a shortfall only matters where the separation that sets the ceiling is enforced (hard, or first pass): a later pass that
                 // fills by relaxing a soft separation is working as configured
-                Short = cap < grp.Count() && limiting is { IsHard: true },
+                // max plays per day is always hard: a shortfall it causes is flagged even when the title rule is soft
+                Short = cap < grp.Count() && (limiting is { IsHard: true } || (cap == songCap && songCap < songCapUncapped)),
             });
         }
         return rep;
@@ -540,6 +562,10 @@ public static class Audit
             L.Add($"Category {rs.Category} on clock '{rs.Clock}' ({rs.Slots} slots), from {rs.Source}" + (rs.PriorityCategory ? ". FIRST PASS: every rule below is enforced as hard, so this category breaks nothing and leaves a slot empty instead. Hard same-hour rules only look at earlier days (schedule days in order), and a hard run/mood rule can block a day." : ""));
             L.AddRange(rs.Rules.Select(x => "  " + x));
         }
+        L.Add(""); L.Add("## Notes");
+        L.Add("- A hard Key Mixing, min-run or mood-average rule is checked when each song is placed and again here against the whole log, but it is not re-checked by the scheduler on the song after a gap that a later pass filled: the audit reports such a break, the scheduler cannot yet prevent it.");
+        L.Add("- Logs generated before this change are judged by the current rules, so an older log can read red.");
+        L.Add("- Removing a middle day on the web can break a hard same-hour rule on the next day; the desktop app always unschedules from a day forward.");
         L.Add(""); L.Add("## Pool capacity (upper bound per category)");
         L.Add("category | slots | songs | artists | max plays (song rules) | max plays (artist rules) | enough?");
         L.AddRange(rep.Capacity.Select(c => $"{c.Category} | {c.Slots} | {c.Songs} | {c.Artists} | {c.MaxBySongRules} | {(c.MaxByArtistRules?.ToString() ?? "-")} | {(c.Short ? "NO" : "yes")}"));
