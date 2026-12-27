@@ -118,8 +118,8 @@ public sealed partial class ArtistsViewModel : ViewModelBase
             {
                 renamedId = before.Id;
                 var songIds = await Task.Run(() => _main.State.ChunkSync.SongIdsOfArtist(_main.Tenant, before.Id));
-                var wav = await Task.Run(() => _main.State.ChunkSync.CountWavFiles(_main.Tenant, songIds));
-                if (wav > 0 && !await Dialogs.ConfirmAsync($"Renaming this artist also rewrites the artist name stored inside {wav} WAV file{(wav == 1 ? "" : "s")} (their CART and SCOT chunks), so other software sees the new name.\n\nRename and update the files?", "Rename artist", "Rename")) return;
+                var n = await Task.Run(() => _main.State.ChunkSync.CountAudioFiles(_main.Tenant, songIds));
+                if (n.Wav + n.Mp3 > 0 && !await Dialogs.ConfirmAsync($"Renaming this artist also rewrites the artist name stored inside {Core.Services.ChunkSyncService.DescribeFiles(n)}, so other software sees the new name.\n\nRename and update the files?", "Rename artist", "Rename")) return;
             }
         }
         await SaveCore();

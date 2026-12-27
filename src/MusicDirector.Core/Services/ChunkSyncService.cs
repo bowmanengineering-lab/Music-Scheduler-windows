@@ -9,8 +9,9 @@ public sealed record ChunkSyncResult(int Checked, int Complete, int Written, int
 
 /// <summary>
 /// Brings the audio files' own chunks up to date with the library: for each WAV song, a CART chunk is added when the file has none (as CartTool does),
-/// and the library's intro and EOM are written into every chunk that lacks them (CART timers, and the SCOT chunk when the file has one).
-/// A value already in a chunk is not replaced, unless <c>replaceAll</c> is set: then every selected song's chunks are made to match the library, not only those missing a value. MP3s and files that cannot be found are skipped. With <c>dryRun</c> nothing is written and the result says what would be.
+/// and the library's intro and EOM are written into every chunk that lacks them (CART timers, and the SCOT chunk when the file has one). An MP3's ID3 tag gets the library's
+/// title, artist, album, genre, year and BPM where it holds nothing (with replace-all: wherever it differs).
+/// A value already in a chunk is not replaced, unless <c>replaceAll</c> is set: then every selected song's chunks are made to match the library, not only those missing a value. Files that cannot be found are skipped. With <c>dryRun</c> nothing is written and the result says what would be.
 /// </summary>
 public sealed class ChunkSyncService
 {
@@ -28,6 +29,19 @@ public sealed class ChunkSyncService
     /// </summary>
     public ChunkSyncResult SyncSongs(Tenant t, IReadOnlyCollection<string> songIds, string musicFolder, IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default)
         => Run(t, null, false, musicFolder, false, progress, ct, 4, replaceAll: true, onlySongIds: songIds, textOnly: true);
+
+    /// <summary>How many of these songs have a WAV file and how many an MP3 (the files SyncSongs may rewrite).</summary>
+    public (int Wav, int Mp3) CountAudioFiles(Tenant t, IReadOnlyCollection<string> songIds)
+    {
+        if (songIds.Count == 0) return (0, 0);
+        using var c = _db.Open();
+        var rows = Db.QueryIn<Song>(c, "SELECT * FROM songs WHERE id IN ({IN})", songIds.ToList()).Where(s => s.GroupId == t.GroupId).ToList();
+        return (rows.Count(s => AudioFormats.IsWav(s.FilePath)), rows.Count(s => AudioFormats.IsMp3(s.FilePath)));
+    }
+
+    /// <summary>Wording for the confirmations: "N audio files (X WAV chunks / Y MP3 tags)".</summary>
+    public static string DescribeFiles((int Wav, int Mp3) n) =>
+        $"{n.Wav + n.Mp3} audio file{(n.Wav + n.Mp3 == 1 ? "" : "s")} ({n.Wav} WAV chunk{(n.Wav == 1 ? "" : "s")} / {n.Mp3} MP3 tag{(n.Mp3 == 1 ? "" : "s")})";
 
     /// <summary>How many of these songs have a WAV file (the ones SyncSongs may rewrite).</summary>
     public int CountWavFiles(Tenant t, IReadOnlyCollection<string> songIds)
@@ -51,7 +65,7 @@ public sealed class ChunkSyncService
         var bad = r.Failed + (r.Skipped - r.NotWav < 0 ? 0 : r.Skipped - r.NotWav);
         if (r.Cancelled) text += " (stopped early)";
         if (bad > 0) text += $"; {bad} could not be written: " + string.Join("; ", r.Problems.Take(showNames)) + (r.Problems.Count > showNames ? $"; and {r.Problems.Count - showNames} more" : "");
-        if (r.NotWav > 0) text += $". {r.NotWav} song{(r.NotWav == 1 ? " has" : "s have")} no WAV file, so the library is the only place {(r.NotWav == 1 ? "its" : "their")} text lives";
+        if (r.NotWav > 0) text += $". {r.NotWav} song{(r.NotWav == 1 ? " has" : "s have")} neither a WAV nor an MP3 file, so the library is the only place {(r.NotWav == 1 ? "its" : "their")} text lives";
         return text + (bad > 0 ? ". The library has the new values; the Utils chunk sync can bring those files in line later." : ".");
     }
 
@@ -65,8 +79,8 @@ public sealed class ChunkSyncService
             var all = onlySongIds is null
                 ? Db.Query<Song>(c, "SELECT * FROM songs WHERE group_id = @g" + (categoryId is null ? "" : " AND category_id = @c") + " ORDER BY title", new { g = t.GroupId, c = categoryId ?? "" })
                 : Db.QueryIn<Song>(c, "SELECT * FROM songs WHERE id IN ({IN})", onlySongIds.ToList()).Where(x => x.GroupId == t.GroupId).OrderBy(x => x.Title).ToList();
-            if (onlySongIds is not null) notWav = all.Count(x => !AudioFormats.IsWav(x.FilePath));
-            songs = all.Where(s => AudioFormats.IsWav(s.FilePath)).ToList();
+            if (onlySongIds is not null) notWav = all.Count(x => !AudioFormats.IsWav(x.FilePath) && !AudioFormats.IsMp3(x.FilePath));
+            songs = all.Where(s => AudioFormats.IsWav(s.FilePath) || AudioFormats.IsMp3(s.FilePath)).ToList();   // WAV: CART and SCOT chunks; MP3: ID3 tags
             artists = Db.Rows(c, "SELECT id, name FROM artists WHERE group_id = @g", new { g = t.GroupId }).ToDictionary(r => r[0]!.ToString()!, r => r[1]?.ToString() ?? "");
         }
         int done = 0, complete = 0, written = 0, added = 0, skipped = 0, failed = 0; var problems = new List<string>();
@@ -98,6 +112,15 @@ public sealed class ChunkSyncService
                     if (!allowOutsideMusicFolder && musicFolder.Length > 0 && !AudioPaths.IsUnder(path, musicFolder)) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: outside the music folder"); return; }
                     if (!SeenFirst(seenFiles, AudioPaths.NormalizePathKey(path))) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: another song uses the same file"); return; }
                     if (!allowOutsideMusicFolder && musicFolder.Length > 0 && !AudioPaths.IsUnder(path, musicFolder)) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: outside the music folder"); return; }
+                    if (AudioFormats.IsMp3(path))
+                    {
+                        // an MP3 has no chunks: its title, artist, album, genre, year and BPM live in the ID3 tag (intro, EOM and cut id stay in the library only)
+                        var tw = AudioTags.WriteTags(path, s.Title ?? "", artists.GetValueOrDefault(s.ArtistId ?? "") ?? "", s.Album ?? "", s.Genre ?? "", s.ReleaseYear, s.Bpm, onlyIfEmpty: !replaceAll, dryRun: dryRun);
+                        if (!tw.Ok) { Interlocked.Increment(ref failed); Note(problems, $"{label}: {tw.Detail}"); }
+                        else if (tw.Changed) Interlocked.Increment(ref written);
+                        else Interlocked.Increment(ref complete);
+                        return;
+                    }
                     var parsed = RiffParser.ParseFile(path);
                     // the chunks are found by walking the file, not by the head/tail scan: a CART chunk behind a big trailing tag must not be added twice
                     var cartNow = RiffParser.ReadCartChunk(path);

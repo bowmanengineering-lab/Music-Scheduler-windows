@@ -34,14 +34,14 @@ public class ChunkSyncOnEditTests
             var a = artist ?? Art;
             var s = Env.Song(Cat, a, title, x => { x.FilePath = Path.Combine(Env.Dir, file); x.CutId = "1" + Math.Abs(title.GetHashCode() % 900 + 100); x.ReleaseYear = year; });
             if (file.EndsWith(".wav")) WavWithChunks(Env.Dir, file, s, a.Name);
-            else File.WriteAllText(Path.Combine(Env.Dir, file), "not audio");
+            else File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "untagged.mp3"), Path.Combine(Env.Dir, file));
             return s;
         }
         public string P(Song s) => s.FilePath;
     }
 
     [Fact]
-    public void BulkTitleChange_RewritesEveryAffectedWav_MovesTheirDates_LeavesAnAgreeingFileAndAnMp3Alone()
+    public void BulkTitleChange_RewritesEveryAffectedWavAndMp3_MovesTheirDates_LeavesAnAgreeingFileAlone()
     {
         var l = new Lib(); using var _ = l.Env;
         var a = l.Add("Old Song One", "a.wav"); var b = l.Add("Old Song Two", "b.wav"); var c = l.Add("Different Tune", "c.wav"); var m = l.Add("Old Mp3 Song", "m.mp3");
@@ -51,7 +51,7 @@ public class ChunkSyncOnEditTests
 
         var r = new ChunkSyncService(l.Env.Db).SyncSongs(l.Env.T, ids, l.Env.Dir);
 
-        Assert.Equal(0, r.Failed); Assert.Equal(2, r.Written); Assert.Equal(1, r.NotWav);
+        Assert.Equal(0, r.Failed); Assert.Equal(3, r.Written); Assert.Equal(0, r.NotWav);   // the MP3 gets its tag too
         foreach (var (s, title) in new[] { (a, "New Song One"), (b, "New Song Two") })
         {
             var p = RiffParser.ParseFile(l.P(s));

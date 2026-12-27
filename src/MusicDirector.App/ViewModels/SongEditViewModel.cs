@@ -404,6 +404,16 @@ public sealed partial class SongEditViewModel : ViewModelBase
                 var problems = await Task.Run(() => WriteTimers(saved, introChanged ? introMs : null, eomChanged ? EomMs : null, textChanged));
                 if (problems.Count > 0) _main.ShowTransient("Saved to the library, but the file's chunks were not all written to " + Path.GetFileName(ResolvedPath) + ": " + string.Join("; ", problems), 12000);
             }
+            // an MP3 has no chunks: its title, artist, album, genre, year and BPM are written into the ID3 tag (intro, EOM and cut id stay in the library only)
+            bool id3Changed = _original is null || song.Title != _original.Title || song.ArtistId != _original.ArtistId || song.Album != _original.Album || song.Genre != _original.Genre
+                              || song.ReleaseYear != _original.ReleaseYear || song.Bpm != _original.Bpm;
+            if (CartWritesEnabled && id3Changed && ResolvedPath is string mp3Path && Core.Scanner.AudioFormats.IsMp3(mp3Path))
+            {
+                StopIfOurs();
+                var folder = _main.State.Settings.MusicFolder;
+                var tagResult = await Task.Run(() => _main.State.ChunkSync.SyncSongs(t, new[] { song.Id }, folder));
+                if (tagResult.Failed > 0 || tagResult.Skipped > 0) _main.ShowTransient("Saved to the library, but the file's ID3 tags were not written to " + Path.GetFileName(mp3Path) + ": " + string.Join("; ", tagResult.Problems.Take(2)), 12000);
+            }
             _baseline = FormSignature();
             return true;
         }

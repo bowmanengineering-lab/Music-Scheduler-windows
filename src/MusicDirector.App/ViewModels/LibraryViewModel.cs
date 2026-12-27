@@ -347,11 +347,11 @@ public sealed partial class LibraryViewModel : ViewModelBase
         if (!await ConfirmHidden("Edit")) return;
         var ids = SelectedIds.ToList();
         // a title, artist or year in the library is also in the audio file's CART and SCOT chunks: those files are rewritten too
-        bool chunkVisible = result.TitleFind is not null || result.ArtistName is not null || result.ReleaseYear is not null;
+        bool chunkVisible = result.TitleFind is not null || result.ArtistName is not null || result.ReleaseYear is not null || result.Album is not null || result.Genre is not null || result.Bpm is not null;
         if (chunkVisible)
         {
-            var wav = await Task.Run(() => _main.State.ChunkSync.CountWavFiles(_main.Tenant, ids));
-            if (wav > 0 && !await Dialogs.ConfirmAsync($"This changes the library and also rewrites the title, artist and year stored inside up to {wav} WAV file{(wav == 1 ? "" : "s")} (their CART and SCOT chunks), so other software sees the change. A file that already holds the new values is not touched.\n\nContinue?", "Edit songs and audio files", "Continue")) return;
+            var n = await Task.Run(() => _main.State.ChunkSync.CountAudioFiles(_main.Tenant, ids));
+            if (n.Wav + n.Mp3 > 0 && !await Dialogs.ConfirmAsync($"This changes the library and also rewrites the text stored inside up to {Core.Services.ChunkSyncService.DescribeFiles(n)}, so other software sees the change: a WAV's title, artist and year (CART and SCOT chunks), an MP3's title, artist, album, genre, year and BPM (ID3 tag). A file that already holds the new values is not touched.\n\nContinue?", "Edit songs and audio files", "Continue")) return;
         }
         try
         {

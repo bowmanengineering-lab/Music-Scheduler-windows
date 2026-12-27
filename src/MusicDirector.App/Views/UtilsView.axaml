@@ -40,15 +40,15 @@
 
       <Border Classes="card">
         <StackPanel Spacing="8">
-          <TextBlock Classes="h2" Text="Chunk files (CART / SCOT)" />
-          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Writes the library's intro and EOM into the WAV files themselves, where the automation system reads them. A file with no CART chunk gets one; a file that has a SCOT chunk gets its intro and EOM there too. A value already in a file is never replaced." />
+          <TextBlock Classes="h2" Text="Chunk files (CART / SCOT) and MP3 tags (ID3)" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Writes the library's intro and EOM into the WAV files themselves, where the automation system reads them. A file with no CART chunk gets one; a file that has a SCOT chunk gets its intro and EOM there too. A value already in a file is never replaced. An MP3 gets the library's title, artist, album, genre, year and BPM in its ID3 tag where the tag holds nothing." />
           <StackPanel Orientation="Horizontal" Spacing="10">
             <ComboBox ItemsSource="{Binding ChunkCategories}" SelectedItem="{Binding ChunkCategory}" MinWidth="220">
               <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>
             <CheckBox IsChecked="{Binding ChunkAllowOutside}" Content="Include files outside the music folder" VerticalAlignment="Center" />
           </StackPanel>
-          <CheckBox IsChecked="{Binding ChunkReplaceAll}" Content="Run ALL selected songs, replacing intro and EOM already in the files, not only those that are missing them" />
+          <CheckBox IsChecked="{Binding ChunkReplaceAll}" Content="Run ALL selected songs, making the files match the library (WAV intro, EOM, title, artist; MP3 tags), not only filling what is missing" />
           <StackPanel Orientation="Horizontal" Spacing="10">
             <Button Content="Check (changes nothing)" Command="{Binding CheckChunksCommand}" IsEnabled="{Binding !ChunkBusy}" />
             <Button Classes="primary" Content="Write missing chunk data" Command="{Binding WriteChunksCommand}" IsEnabled="{Binding !ChunkBusy}" />
