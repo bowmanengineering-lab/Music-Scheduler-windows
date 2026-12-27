@@ -36,6 +36,9 @@ public sealed class AudioTagInfo
 /// <summary>What WriteTags did: Ok false = the file could not be written (Detail says why); Changed = the file's tags were rewritten (an agreeing file is left alone).</summary>
 public sealed record TagWriteResult(bool Ok, bool Changed, string Detail);
 
+/// <summary>One ID3 field that differs: the tag's value ("" = none) and the library's.</summary>
+public sealed record TagDiff(string Field, string FileValue, string LibraryValue);
+
 public static class AudioTags
 {
     // TagLib's ID3v2 version is a static setting: it is changed only while this lock is held and is always put back
@@ -56,21 +59,8 @@ public static class AudioTags
             {
                 TagLib.Id3v2.Tag.DefaultVersion = 3; TagLib.Id3v2.Tag.ForceDefaultVersion = true;
                 using var f = TagLib.File.Create(path);
-                var now = f.Tag;
-                string Clean(string? x) => (x ?? "").Replace('\0', ' ').Trim();
-                var heldArtist = Clean(now.FirstPerformer); if (heldArtist.Length == 0) heldArtist = Clean(now.FirstAlbumArtist);
-                var changed = new List<string>();
-                bool Wants(string name, string lib, string held)
-                {
-                    lib = lib.Trim();
-                    if (lib.Length == 0) return false;                       // an empty library value never blanks a tag
-                    if (onlyIfEmpty && held.Length > 0) return false;        // the file's own value stays
-                    if (string.Equals(lib, held, StringComparison.Ordinal)) return false;
-                    changed.Add(name); return true;
-                }
-                bool wTitle = Wants("title", title, Clean(now.Title)), wArtist = Wants("artist", artist, heldArtist), wAlbum = Wants("album", album, Clean(now.Album)), wGenre = Wants("genre", genre, Clean(now.FirstGenre));
-                bool wYear = year is >= 1000 and <= 9999 && (!onlyIfEmpty || now.Year == 0) && (int)Math.Min(now.Year, 9999) != year; if (wYear) changed.Add("year");
-                bool wBpm = bpm is > 0 and <= 400 && (!onlyIfEmpty || now.BeatsPerMinute == 0) && (int)Math.Min(now.BeatsPerMinute, 400) != bpm; if (wBpm) changed.Add("BPM");
+                var changed = Diffs(f, title, artist, album, genre, year, bpm, onlyIfEmpty).Select(d => d.Field).ToList();
+                bool wTitle = changed.Contains("title"), wArtist = changed.Contains("artist"), wAlbum = changed.Contains("album"), wGenre = changed.Contains("genre"), wYear = changed.Contains("year"), wBpm = changed.Contains("BPM");
                 if (changed.Count == 0) return new(true, false, "tags already agree");
                 if (dryRun) return new(true, true, "would change " + string.Join(", ", changed));
 
@@ -97,6 +87,48 @@ public static class AudioTags
             catch (Exception e) { return new(false, false, e.Message); }
             finally { TagLib.Id3v2.Tag.DefaultVersion = oldVersion; TagLib.Id3v2.Tag.ForceDefaultVersion = oldForce; }
         }
+    }
+
+    /// <summary>The one comparison the writer, the dry run and the preview all use: which of the six fields differ, with the tag's value and the library's.</summary>
+    private static List<TagDiff> Diffs(TagLib.File f, string title, string artist, string album, string genre, int year, int bpm, bool onlyIfEmpty)
+    {
+        var now = f.Tag;
+        string Clean(string? x) => (x ?? "").Replace('\0', ' ').Trim();
+        var heldArtist = Clean(now.FirstPerformer); if (heldArtist.Length == 0) heldArtist = Clean(now.FirstAlbumArtist);
+        var list = new List<TagDiff>();
+        void Text(string name, string lib, string held)
+        {
+            lib = lib.Trim();
+            if (lib.Length == 0) return;                       // an empty library value never blanks a tag
+            if (onlyIfEmpty && held.Length > 0) return;        // the file's own value stays
+            if (string.Equals(lib, held, StringComparison.Ordinal)) return;
+            list.Add(new TagDiff(name, held, lib));
+        }
+        Text("title", title, Clean(now.Title)); Text("artist", artist, heldArtist); Text("album", album, Clean(now.Album)); Text("genre", genre, Clean(now.FirstGenre));
+        var heldYear = (int)Math.Min(now.Year, 9999);
+        if (year is >= 1000 and <= 9999 && (!onlyIfEmpty || now.Year == 0) && heldYear != year) list.Add(new TagDiff("year", heldYear == 0 ? "" : heldYear.ToString(), year.ToString()));
+        var heldBpm = (int)Math.Min(now.BeatsPerMinute, 400);
+        if (bpm is > 0 and <= 400 && (!onlyIfEmpty || now.BeatsPerMinute == 0) && heldBpm != bpm) list.Add(new TagDiff("BPM", heldBpm == 0 ? "" : heldBpm.ToString(), bpm.ToString()));
+        return list;
+    }
+
+    /// <summary>What WriteTags would change, with both values. Never writes, never touches the file's modified time: the file is opened read-only and shared.</summary>
+    public static List<TagDiff> CompareTags(string path, string title, string artist, string album, string genre, int year, int bpm, bool onlyIfEmpty = false)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var f = TagLib.File.Create(new ReadOnlyFile(Path.GetFileName(path), fs));
+        return Diffs(f, title, artist, album, genre, year, bpm, onlyIfEmpty);
+    }
+
+    /// <summary>A file handed to TagLib through a stream the caller opened read-only; it cannot be written through this.</summary>
+    private sealed class ReadOnlyFile : TagLib.File.IFileAbstraction
+    {
+        private readonly Stream _stream;
+        public ReadOnlyFile(string name, Stream stream) { Name = name; _stream = stream; }
+        public string Name { get; }
+        public Stream ReadStream => _stream;
+        public Stream WriteStream => throw new InvalidOperationException("opened read-only");
+        public void CloseStream(Stream stream) { }   // the caller disposes it
     }
 
     /// <summary>Read ID3 (v1/v2) tags and stream properties. Throws if the file cannot be read as audio at all.</summary>

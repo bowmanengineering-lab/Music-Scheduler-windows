@@ -351,7 +351,9 @@ public sealed partial class LibraryViewModel : ViewModelBase
         if (chunkVisible)
         {
             var n = await Task.Run(() => _main.State.ChunkSync.CountAudioFiles(_main.Tenant, ids));
-            if (n.Wav + n.Mp3 > 0 && !await Dialogs.ConfirmAsync($"This changes the library and also rewrites the text stored inside up to {Core.Services.ChunkSyncService.DescribeFiles(n)}, so other software sees the change: a WAV's title, artist and year (CART and SCOT chunks), an MP3's title, artist, album, genre, year and BPM (ID3 tag). A file that already holds the new values is not touched.\n\nContinue?", "Edit songs and audio files", "Continue")) return;
+            ChunkPreview? pre = null;
+            if (n.Wav + n.Mp3 > 0) { _main.ShowTransient("Checking the audio files first…", 4000); pre = await Task.Run(() => _main.State.ChunkSync.PreviewDifferences(_main.Tenant, _main.State.Settings.MusicFolder, ids)); }
+            if (n.Wav + n.Mp3 > 0 && !await PreviewDialogs.ConfirmAsync($"This changes the library and also rewrites the text stored inside up to {Core.Services.ChunkSyncService.DescribeFiles(n)}, so other software sees the change: a WAV's title, artist and year (CART and SCOT chunks), an MP3's title, artist, album, genre, year and BPM (ID3 tag). A file that already holds the new values is not touched.\n\nContinue?", "Edit songs and audio files", "Continue", pre, n.Wav + n.Mp3)) return;
         }
         try
         {

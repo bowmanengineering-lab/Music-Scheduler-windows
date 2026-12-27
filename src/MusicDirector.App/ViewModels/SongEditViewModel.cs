@@ -372,6 +372,15 @@ public sealed partial class SongEditViewModel : ViewModelBase
         try
         {
             var t = _main.Tenant;
+            // does the file already disagree with the library (before this edit)? Say so first: saving brings it fully in line. Nothing is asked when it already agrees.
+            if (_original is not null && CartWritesEnabled && ResolvedPath is not null
+                && (song.Title != _original.Title || song.ArtistId != _original.ArtistId || song.CutId != _original.CutId || song.ReleaseYear != _original.ReleaseYear
+                    || song.Album != _original.Album || song.Genre != _original.Genre || song.Bpm != _original.Bpm))
+            {
+                var folder0 = _main.State.Settings.MusicFolder;
+                var pre = await Task.Run(() => _main.State.ChunkSync.PreviewDifferences(t, folder0, new[] { song.Id }));
+                if (!await PreviewDialogs.ConfirmAsync("Saving this song also updates the title, artist and other text stored inside its audio file.", "Save song and audio file", "Save", pre, 1)) return false;
+            }
             // A typed artist that is not in the library yet is created now (an existing one is found, never duplicated)
             var typedArtist = MusicDirector.Core.Services.LibraryService.CleanArtistName(ArtistText);
             if ((Artist?.Id ?? "").Length == 0 && typedArtist.Length > 0)

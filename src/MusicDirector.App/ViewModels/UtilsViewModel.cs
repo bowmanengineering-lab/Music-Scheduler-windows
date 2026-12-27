@@ -145,6 +145,65 @@ public sealed partial class UtilsViewModel : ViewModelBase
     [RelayCommand] private Task WriteChunks() => RunChunks(false);
     [RelayCommand] private void StopChunks() => _chunkCts?.Cancel();
 
+    // ── preview file differences (read-only) ──
+    public ObservableCollection<PreviewRow> PreviewList { get; } = new();
+    [ObservableProperty] private bool _previewBusy;
+    [ObservableProperty] private bool _hasPreview;
+    [ObservableProperty] private string _previewStatus = "";
+    private MusicDirector.Core.Services.ChunkPreview? _preview;
+    private CancellationTokenSource? _previewCts;
+    public bool CanWritePreview => _preview is { Differences.Count: > 0 } && !PreviewBusy;
+    partial void OnPreviewBusyChanged(bool value) => OnPropertyChanged(nameof(CanWritePreview));
+
+    [RelayCommand]
+    private async Task PreviewDifferences()
+    {
+        if (PreviewBusy) return;
+        PreviewBusy = true; PreviewList.Clear(); _preview = null; HasPreview = false; PreviewStatus = "Checking…";
+        _previewCts = new CancellationTokenSource();
+        var cat = string.IsNullOrEmpty(ChunkCategory?.Id) ? null : ChunkCategory!.Id;
+        var tenant = _main.Tenant; var folder = _main.State.Settings.MusicFolder; var token = _previewCts.Token;
+        var progress = new Progress<MusicDirector.Core.Services.ChunkSyncProgress>(p => PreviewStatus = $"Checking… {p.Done} of {p.Total}  {p.Title}");
+        try
+        {
+            var p = await Task.Run(() => _main.State.ChunkSync.PreviewDifferences(tenant, folder, null, cat, progress, token));
+            _preview = p;
+            foreach (var r in PreviewRowBuilder.Flatten(p, 500)) PreviewList.Add(r);
+            HasPreview = true;
+            var lines = PreviewRowBuilder.RowCount(p);
+            PreviewStatus = (p.Cancelled ? "Stopped. " : "") + $"{p.Differences.Count} of {p.Checked} files differ from the library"
+                + (p.Unreadable.Count > 0 ? $"; {p.Unreadable.Count} could not be checked" : "")
+                + (lines > 500 ? $". Showing the first 500 of {lines} lines; Export as CSV has all of them." : ".") + " Nothing was changed.";
+        }
+        catch (Exception e) { PreviewStatus = "Failed: " + e.Message; }
+        finally { PreviewBusy = false; OnPropertyChanged(nameof(CanWritePreview)); }
+    }
+
+    [RelayCommand] private void CancelPreview() => _previewCts?.Cancel();
+
+    [RelayCommand]
+    private async Task ExportPreviewCsv()
+    {
+        if (_preview is null) return;
+        var path = await Dialogs.SaveFileAsync("Save the file differences", $"file-differences-{DateTime.Now:yyyy-MM-dd}.csv", new[] { Dialogs.CsvType });
+        if (path is null) return;
+        var csv = MusicDirector.Core.Services.ChunkSyncService.PreviewToCsv(_preview);
+        try { await Task.Run(() => MusicDirector.Core.Services.WatchLogExporter.Save(path, csv)); _main.ShowTransient("Saved the differences to " + path, 8000); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await Dialogs.AlertAsync("The file could not be written (it may be open in Excel): " + e.Message); }
+    }
+
+    /// <summary>Run the sync for exactly the songs the preview listed, after the usual confirmation.</summary>
+    [RelayCommand]
+    private async Task WriteDifferingFiles()
+    {
+        var p = _preview; if (p is null || p.Differences.Count == 0) return;
+        var ids = p.Differences.Select(d => d.SongId).ToList();
+        var wav = p.Differences.Count(d => d.Kind == "WAV chunks"); var mp3 = p.Differences.Count - wav;
+        if (!await Dialogs.ConfirmAsync($"Write the library's values into these {ids.Count} audio files now ({wav} WAV chunk{(wav == 1 ? "" : "s")} / {mp3} MP3 tag{(mp3 == 1 ? "" : "s")})?\n\nOnly the fields listed in the preview change. The library is not changed.", "Write file differences", "Write files")) return;
+        await ChunkSyncUi.RunAsync(_main, ids);
+        await PreviewDifferences();   // what is left (nothing, unless a file could not be written)
+    }
+
     // ── watched folders ──
     public ObservableCollection<WatchEventRow> WatchEvents { get; } = new();
     [ObservableProperty] private string _watchStatus = "";

@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:MusicDirector.App.ViewModels"
+             xmlns:app="using:MusicDirector.App"
              x:Class="MusicDirector.App.Views.UtilsView"
              x:DataType="vm:UtilsViewModel">
   <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -58,6 +59,40 @@
           <ScrollViewer MaxHeight="160" IsVisible="{Binding HasChunkProblems}">
             <ItemsControl ItemsSource="{Binding ChunkProblems}">
               <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Classes="muted" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h2" Text="Preview file differences" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Compares the audio files with the library (WAV: title, artist, cut id, year; MP3: title, artist, album, genre, year, BPM) and lists every difference with both values. It uses the category chosen above. Read-only: no file is changed and no date moves." />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Content="Preview file differences" Command="{Binding PreviewDifferencesCommand}" IsEnabled="{Binding !PreviewBusy}" />
+            <Button Content="Stop" Command="{Binding CancelPreviewCommand}" IsEnabled="{Binding PreviewBusy}" />
+            <Button Content="Export as CSV" Command="{Binding ExportPreviewCsvCommand}" IsEnabled="{Binding HasPreview}" />
+            <Button Classes="primary" Content="Write the differing files now" Command="{Binding WriteDifferingFilesCommand}" IsEnabled="{Binding CanWritePreview}" />
+          </StackPanel>
+          <TextBlock Text="{Binding PreviewStatus}" TextWrapping="Wrap" IsVisible="{Binding PreviewStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <Grid ColumnDefinitions="260,110,*,*" Margin="4,0" IsVisible="{Binding HasPreview}">
+            <TextBlock Grid.Column="0" Classes="label" Text="SONG" /><TextBlock Grid.Column="1" Classes="label" Text="FIELD" />
+            <TextBlock Grid.Column="2" Classes="label" Text="FILE SAYS" /><TextBlock Grid.Column="3" Classes="label" Text="LIBRARY SAYS" />
+          </Grid>
+          <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasPreview}">
+            <ItemsControl ItemsSource="{Binding PreviewList}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="app:PreviewRow">
+                  <Border BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,0,0,1" Padding="4,3">
+                    <Grid ColumnDefinitions="260,110,*,*">
+                      <TextBlock Grid.Column="0" Text="{Binding Song}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                      <TextBlock Grid.Column="1" Text="{Binding Field}" Classes="muted" />
+                      <TextBlock Grid.Column="2" Text="{Binding FileSays}" TextWrapping="Wrap" Margin="0,0,8,0" />
+                      <TextBlock Grid.Column="3" Text="{Binding LibrarySays}" TextWrapping="Wrap" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
             </ItemsControl>
           </ScrollViewer>
         </StackPanel>

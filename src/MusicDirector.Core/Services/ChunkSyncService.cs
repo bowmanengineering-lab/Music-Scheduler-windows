@@ -7,6 +7,15 @@ namespace MusicDirector.Core.Services;
 public sealed record ChunkSyncProgress(int Done, int Total, string Title);
 public sealed record ChunkSyncResult(int Checked, int Complete, int Written, int CartChunksAdded, int Skipped, int Failed, List<string> Problems, bool Cancelled, int NotWav = 0);
 
+/// <summary>One field of a file that differs from the library: what the file says and what the library says ("" = nothing).</summary>
+public sealed record ChunkDiffField(string Field, string FileSays, string LibrarySays);
+/// <summary>A song whose file disagrees with the library, with the differing fields. Kind is "WAV chunks" or "MP3 tag".</summary>
+public sealed record ChunkDiff(string SongId, string Title, string Path, string Kind, List<ChunkDiffField> Fields);
+/// <summary>A song whose file could not be checked, and why (not found, outside the music folder, in use, unreadable).</summary>
+public sealed record ChunkUnreadable(string SongId, string Title, string Reason);
+/// <summary>The read-only preview: how many files were checked, which differ, which could not be checked.</summary>
+public sealed record ChunkPreview(int Checked, List<ChunkDiff> Differences, List<ChunkUnreadable> Unreadable, bool Cancelled);
+
 /// <summary>
 /// Brings the audio files' own chunks up to date with the library: for each WAV song, a CART chunk is added when the file has none (as CartTool does),
 /// and the library's intro and EOM are written into every chunk that lacks them (CART timers, and the SCOT chunk when the file has one). An MP3's ID3 tag gets the library's
@@ -154,10 +163,7 @@ public sealed class ChunkSyncService
                 if (textOnly) cartIntroMissing = cartEomMissing = scotIntroMissing = scotEomMissing = false;   // only title, artist, cut id and year are being synced
                 // title, artist and cut id: missing from a chunk (or, with replace-all, different from the library)
                 var libArtist = artists.GetValueOrDefault(s.ArtistId ?? "") ?? "";
-                bool Need(string lib, string? held, int room) => lib.Trim().Length > 0 && lib.Trim().Length <= room && (replaceAll ? !string.Equals(lib.Trim(), (held ?? "").Trim(), StringComparison.Ordinal) : string.IsNullOrWhiteSpace(held));
-                bool textMissing = (cartNow is not null && (Need(s.Title ?? "", cartNow.Title, 64) || Need(libArtist, cartNow.Artist, 64) || Need(s.CutId ?? "", cartNow.CutId, 64)))
-                                   || (parsed.Scot is not null && (Need(s.Title ?? "", parsed.Scot.Title, 43) || Need(libArtist, parsed.Scot.Artist, 34) || Need(s.CutId ?? "", parsed.Scot.CutId, 4)))
-                                   || (replaceAll && parsed.Scot is not null && s.ReleaseYear is >= 1000 and <= 9999 && !string.Equals((parsed.Scot.Year ?? "").Trim(), s.ReleaseYear.ToString(), StringComparison.Ordinal));
+                bool textMissing = TextDiffs(s, libArtist, replaceAll, cartNow, parsed.Scot).Count > 0;   // the one comparison the preview uses too
                 if (hasCart && hasScot && !textMissing && !cartIntroMissing && !cartEomMissing && !scotIntroMissing && !scotEomMissing) { Interlocked.Increment(ref complete); return; }
                     if (dryRun) { Interlocked.Increment(ref written); if (!hasCart) Interlocked.Increment(ref added); return; }
 
@@ -189,6 +195,104 @@ public sealed class ChunkSyncService
         catch (OperationCanceledException) { return new(done, complete, written, added, skipped, failed, problems, true, notWav); }
         progress?.Report(new(done, songs.Count, ""));
         return new(done, complete, written, added, skipped, failed, problems, false, notWav);
+    }
+
+    /// <summary>
+    /// The text fields of a WAV's chunks that differ from the library: title, artist and cut id in CART and SCOT, and the year in SCOT (replace-all only). This is the comparison
+    /// the sync writes from and the preview shows, so the two cannot disagree. A value too long for the chunk's field is not compared (the writer blanks or cuts it by its own rules).
+    /// </summary>
+    internal static List<ChunkDiffField> TextDiffs(Song s, string libArtist, bool replaceAll, RiffParser.CartChunk? cart, RiffParser.ScotChunk? scot)
+    {
+        var l = new List<ChunkDiffField>();
+        void Add(string field, string lib, string? held, int room)
+        {
+            var want = (lib ?? "").Trim();
+            if (want.Length == 0 || want.Length > room) return;
+            if (replaceAll ? string.Equals(want, (held ?? "").Trim(), StringComparison.Ordinal) : !string.IsNullOrWhiteSpace(held)) return;
+            l.Add(new ChunkDiffField(field, (held ?? "").Trim(), want));
+        }
+        if (cart is not null) { Add("title (CART)", s.Title ?? "", cart.Title, 64); Add("artist (CART)", libArtist, cart.Artist, 64); Add("cut id (CART)", s.CutId ?? "", cart.CutId, 64); }
+        if (scot is not null)
+        {
+            Add("title (SCOT)", s.Title ?? "", scot.Title, 43); Add("artist (SCOT)", libArtist, scot.Artist, 34); Add("cut id (SCOT)", s.CutId ?? "", scot.CutId, 4);
+            if (replaceAll && s.ReleaseYear is >= 1000 and <= 9999 && !string.Equals((scot.Year ?? "").Trim(), s.ReleaseYear.ToString(), StringComparison.Ordinal))
+                l.Add(new ChunkDiffField("year (SCOT)", (scot.Year ?? "").Trim(), s.ReleaseYear.ToString()));
+        }
+        return l;
+    }
+
+    /// <summary>
+    /// Read-only: for every song (these ids, one category, or the whole library) whose file disagrees with the library, the differing fields with both values; and, separately, the songs whose
+    /// file could not be checked, with the reason. Same file rules and same comparison as <see cref="SyncSongs"/>, so a sync writes exactly what this lists (preview, sync, preview again = empty).
+    /// Files are opened read-only and shared; nothing is written and no modified time moves.
+    /// </summary>
+    public ChunkPreview PreviewDifferences(Tenant t, string musicFolder, IReadOnlyCollection<string>? songIds = null, string? categoryId = null,
+        IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default)
+    {
+        List<Song> songs; Dictionary<string, string> artists;
+        using (var c = _db.Open())
+        {
+            var all = songIds is null
+                ? Db.Query<Song>(c, "SELECT * FROM songs WHERE group_id = @g" + (categoryId is null ? "" : " AND category_id = @c") + " ORDER BY title", new { g = t.GroupId, c = categoryId ?? "" })
+                : Db.QueryIn<Song>(c, "SELECT * FROM songs WHERE id IN ({IN})", songIds.ToList()).Where(x => x.GroupId == t.GroupId).OrderBy(x => x.Title).ToList();
+            songs = all.Where(x => AudioFormats.IsWav(x.FilePath) || AudioFormats.IsMp3(x.FilePath)).ToList();
+            artists = Db.Rows(c, "SELECT id, name FROM artists WHERE group_id = @g", new { g = t.GroupId }).ToDictionary(r => r[0]!.ToString()!, r => r[1]?.ToString() ?? "");
+        }
+        var diffs = new List<ChunkDiff>(); var bad = new List<ChunkUnreadable>(); int done = 0;
+        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var options = new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct };
+        try
+        {
+            Parallel.ForEach(songs, options, s =>
+            {
+                var n = Interlocked.Increment(ref done);
+                progress?.Report(new(n - 1, songs.Count, s.Title));
+                var label = string.IsNullOrWhiteSpace(s.Title) ? s.Id : s.Title;
+                void Bad(string reason) { lock (bad) bad.Add(new ChunkUnreadable(s.Id, label, reason)); }
+                try
+                {
+                    string? path; string why;
+                    using (var cc = _db.Open()) (path, why) = Ai.AiApplyService.CartWriteTarget(cc, s, musicFolder);
+                    if (path is null) { Bad(why); return; }
+                    if (!SeenFirst(seenFiles, AudioPaths.NormalizePathKey(path))) { Bad("another song uses the same file"); return; }
+                    var libArtist = artists.GetValueOrDefault(s.ArtistId ?? "") ?? "";
+                    List<ChunkDiffField> fields; string kind;
+                    if (AudioFormats.IsMp3(path))
+                    {
+                        kind = "MP3 tag";
+                        fields = AudioTags.CompareTags(path, s.Title ?? "", libArtist, s.Album ?? "", s.Genre ?? "", s.ReleaseYear, s.Bpm).Select(d => new ChunkDiffField(d.Field, d.FileValue, d.LibraryValue)).ToList();
+                    }
+                    else
+                    {
+                        kind = "WAV chunks";
+                        var parsed = RiffParser.ParseFile(path);
+                        var cartNow = RiffParser.ReadCartChunk(path);
+                        fields = TextDiffs(s, libArtist, true, cartNow, parsed.Scot);
+                        // a file with no CART or SCOT chunk is given one by the sync, which writes the file
+                        if (RiffParser.FindChunk(path, "scot") is null) fields.Insert(0, new ChunkDiffField("SCOT chunk", "missing", "will be added"));
+                        if (cartNow is null) fields.Insert(0, new ChunkDiffField("CART chunk", "missing", "will be added"));
+                    }
+                    if (fields.Count > 0) lock (diffs) diffs.Add(new ChunkDiff(s.Id, label, path, kind, fields));
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Bad("the file is in use or unreadable (" + e.Message + ")"); }
+                catch (Exception e) { Bad("the file could not be read (" + e.Message + ")"); }
+            });
+        }
+        catch (OperationCanceledException) { return new(done, diffs.OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase).ToList(), bad, true); }
+        progress?.Report(new(done, songs.Count, ""));
+        return new(songs.Count, diffs.OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase).ToList(), bad.OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase).ToList(), false);
+    }
+
+    /// <summary>The preview as a CSV Excel opens: one row per differing field, then the files that could not be checked.</summary>
+    public static string PreviewToCsv(ChunkPreview p)
+    {
+        var sb = new System.Text.StringBuilder();
+        static string Row(params string[] cells) => string.Join(",", cells.Select(WatchLogExporter.Cell)) + "\r\n";
+        sb.Append(Row("Song", "Kind", "File", "Field", "File says", "Library says"));
+        foreach (var d in p.Differences) foreach (var f in d.Fields) sb.Append(Row(d.Title, d.Kind, d.Path, f.Field, f.FileSays, f.LibrarySays));
+        foreach (var u in p.Unreadable) sb.Append(Row(u.Title, "not checked", "", "", u.Reason, ""));
+        return sb.ToString();
     }
 
     private static bool SeenFirst(HashSet<string> seen, string key) { lock (seen) return seen.Add(key); }
