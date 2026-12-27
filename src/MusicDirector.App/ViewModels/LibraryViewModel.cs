@@ -346,12 +346,20 @@ public sealed partial class LibraryViewModel : ViewModelBase
         if (result is null) return;
         if (!await ConfirmHidden("Edit")) return;
         var ids = SelectedIds.ToList();
+        // a title, artist or year in the library is also in the audio file's CART and SCOT chunks: those files are rewritten too
+        bool chunkVisible = result.TitleFind is not null || result.ArtistName is not null || result.ReleaseYear is not null;
+        if (chunkVisible)
+        {
+            var wav = await Task.Run(() => _main.State.ChunkSync.CountWavFiles(_main.Tenant, ids));
+            if (wav > 0 && !await Dialogs.ConfirmAsync($"This changes the library and also rewrites the title, artist and year stored inside up to {wav} WAV file{(wav == 1 ? "" : "s")} (their CART and SCOT chunks), so other software sees the change. A file that already holds the new values is not touched.\n\nContinue?", "Edit songs and audio files", "Continue")) return;
+        }
         try
         {
             await Task.Run(() => _main.State.Library.BulkApplyFields(_main.Tenant, ids, result));
             ClearSelection(); await RunAsync(Load);
         }
-        catch (Exception e) { await Dialogs.AlertAsync(e.Message.Length > 0 ? e.Message : "Save failed."); }
+        catch (Exception e) { await Dialogs.AlertAsync(e.Message.Length > 0 ? e.Message : "Save failed."); return; }
+        if (chunkVisible) await ChunkSyncUi.RunAsync(_main, ids);
     }
 
     private bool _deleting;

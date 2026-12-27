@@ -107,7 +107,30 @@ public sealed partial class ArtistsViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private Task Save() => RunAsync(() =>
+    private async Task Save()
+    {
+        // renaming an artist rewrites the artist stored inside every one of their songs' WAV files (CART and SCOT chunks); aliases, notes and links never touch a file
+        string? renamedId = null;
+        if (EditingId is not null)
+        {
+            var before = _main.State.Library.ListArtists(_main.Tenant).FirstOrDefault(a => a.Id == EditingId);
+            if (before is not null && !string.Equals(before.Name, Core.Services.LibraryService.CleanArtistName(FormName), StringComparison.Ordinal))
+            {
+                renamedId = before.Id;
+                var songIds = await Task.Run(() => _main.State.ChunkSync.SongIdsOfArtist(_main.Tenant, before.Id));
+                var wav = await Task.Run(() => _main.State.ChunkSync.CountWavFiles(_main.Tenant, songIds));
+                if (wav > 0 && !await Dialogs.ConfirmAsync($"Renaming this artist also rewrites the artist name stored inside {wav} WAV file{(wav == 1 ? "" : "s")} (their CART and SCOT chunks), so other software sees the new name.\n\nRename and update the files?", "Rename artist", "Rename")) return;
+            }
+        }
+        await SaveCore();
+        if (renamedId is not null && string.IsNullOrEmpty(Error))
+        {
+            var ids = await Task.Run(() => _main.State.ChunkSync.SongIdsOfArtist(_main.Tenant, renamedId));
+            await ChunkSyncUi.RunAsync(_main, ids);
+        }
+    }
+
+    private Task SaveCore() => RunAsync(() =>
     {
         var aliases = FormAliases.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
         string savedId;

@@ -87,7 +87,17 @@ public sealed class WatchAnalyzer : IWatchAnalyzer
                         if (others == 0 && _apply.Preflight(t, new[] { ac }).Count == 0) artistChanges.Add(ac);
                         else notes.Add($"artist name left as it is (\"{s.SuggestedArtist}\" would also rename other songs or an existing artist)");
                     }
-                    if (songChanges.Count > 0 || artistChanges.Count > 0) { _apply.ApplyNormalization(t, songChanges, artistChanges); done.Add("title / artist tidied"); }
+                    if (songChanges.Count > 0 || artistChanges.Count > 0)
+                    {
+                        var nr = _apply.ApplyNormalization(t, songChanges, artistChanges);
+                        done.Add("title / artist tidied");
+                        // the file's own chunks follow the library (the folder is the watched one: the user chose to let it be written)
+                        if (nr.SongIdsToSync is { Count: > 0 } ids)
+                        {
+                            var sr = new ChunkSyncService(_db).SyncSongs(t, ids, folder);
+                            if (sr.Failed > 0 || sr.Skipped - sr.NotWav > 0) notes.Add("the file's title / artist chunks were not all updated: " + string.Join("; ", sr.Problems.Take(2)));
+                        }
+                    }
                 }
             }
             catch (OperationCanceledException) { throw; }

@@ -758,6 +758,8 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
     {
         var res = await Task.Run(() => _main.State.AiApply.ApplyNormalization(_main.Tenant, songChanges, artistChanges));
         var extra = res.MergedArtists > 0 || res.OrphansRemoved > 0 ? $" ({res.MergedArtists} merged, {res.OrphansRemoved} orphans removed)" : "";
+        // the library now has the new titles and artist names: the audio files' chunks follow
+        if (res.SongIdsToSync is { Count: > 0 } sync) await ChunkSyncUi.RunAsync(_main, sync);
         await Finished($"✓ Applied {ApplyCount} update(s){extra}");
     }
 

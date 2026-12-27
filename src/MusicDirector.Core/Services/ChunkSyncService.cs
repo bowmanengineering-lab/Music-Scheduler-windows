@@ -5,7 +5,7 @@ using MusicDirector.Core.Scanner;
 namespace MusicDirector.Core.Services;
 
 public sealed record ChunkSyncProgress(int Done, int Total, string Title);
-public sealed record ChunkSyncResult(int Checked, int Complete, int Written, int CartChunksAdded, int Skipped, int Failed, List<string> Problems, bool Cancelled);
+public sealed record ChunkSyncResult(int Checked, int Complete, int Written, int CartChunksAdded, int Skipped, int Failed, List<string> Problems, bool Cancelled, int NotWav = 0);
 
 /// <summary>
 /// Brings the audio files' own chunks up to date with the library: for each WAV song, a CART chunk is added when the file has none (as CartTool does),
@@ -21,14 +21,52 @@ public sealed class ChunkSyncService
         IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default, int parallelism = 8, bool replaceAll = false)
         => Task.Run(() => Run(t, categoryId, dryRun, musicFolder, allowOutsideMusicFolder, progress, ct, parallelism, replaceAll), ct);
 
-    public ChunkSyncResult Run(Tenant t, string? categoryId, bool dryRun, string musicFolder, bool allowOutsideMusicFolder,
-        IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default, int parallelism = 8, bool replaceAll = false)
+    /// <summary>
+    /// After a DB change to chunk-visible fields (title, artist name, cut id, year): bring the chunks of exactly these songs in line with the library.
+    /// Only the text fields are compared, and only a file that differs is written (an unchanged file keeps its modified time). The file rules are the song editor's
+    /// (<see cref="Ai.AiApplyService.CartWriteTarget"/>): WAV only, inside the music folder, not ambiguous. A file that cannot be written is reported, never skipped silently.
+    /// </summary>
+    public ChunkSyncResult SyncSongs(Tenant t, IReadOnlyCollection<string> songIds, string musicFolder, IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default)
+        => Run(t, null, false, musicFolder, false, progress, ct, 4, replaceAll: true, onlySongIds: songIds, textOnly: true);
+
+    /// <summary>How many of these songs have a WAV file (the ones SyncSongs may rewrite).</summary>
+    public int CountWavFiles(Tenant t, IReadOnlyCollection<string> songIds)
     {
-        List<Song> songs; Dictionary<string, string> artists;
+        if (songIds.Count == 0) return 0;
+        using var c = _db.Open();
+        return Db.QueryIn<Song>(c, "SELECT * FROM songs WHERE id IN ({IN})", songIds.ToList()).Count(s => s.GroupId == t.GroupId && AudioFormats.IsWav(s.FilePath));
+    }
+
+    /// <summary>The ids of a group's songs whose primary artist is this one.</summary>
+    public List<string> SongIdsOfArtist(Tenant t, string artistId)
+    {
+        using var c = _db.Open();
+        return Db.Rows(c, "SELECT id FROM songs WHERE group_id = @g AND artist_id = @a", new { g = t.GroupId, a = artistId }).Select(r => r[0]!.ToString()!).ToList();
+    }
+
+    /// <summary>One line for the user: how many files were rewritten, which could not be, and how many songs have no WAV file to rewrite.</summary>
+    public static string Summarize(ChunkSyncResult r, int showNames = 3)
+    {
+        var text = $"Updated {r.Written} file{(r.Written == 1 ? "" : "s")}";
+        var bad = r.Failed + (r.Skipped - r.NotWav < 0 ? 0 : r.Skipped - r.NotWav);
+        if (r.Cancelled) text += " (stopped early)";
+        if (bad > 0) text += $"; {bad} could not be written: " + string.Join("; ", r.Problems.Take(showNames)) + (r.Problems.Count > showNames ? $"; and {r.Problems.Count - showNames} more" : "");
+        if (r.NotWav > 0) text += $". {r.NotWav} song{(r.NotWav == 1 ? " has" : "s have")} no WAV file, so the library is the only place {(r.NotWav == 1 ? "its" : "their")} text lives";
+        return text + (bad > 0 ? ". The library has the new values; the Utils chunk sync can bring those files in line later." : ".");
+    }
+
+    public ChunkSyncResult Run(Tenant t, string? categoryId, bool dryRun, string musicFolder, bool allowOutsideMusicFolder,
+        IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default, int parallelism = 8, bool replaceAll = false,
+        IReadOnlyCollection<string>? onlySongIds = null, bool textOnly = false)
+    {
+        List<Song> songs; Dictionary<string, string> artists; int notWav = 0;
         using (var c = _db.Open())
         {
-            songs = Db.Query<Song>(c, "SELECT * FROM songs WHERE group_id = @g" + (categoryId is null ? "" : " AND category_id = @c") + " ORDER BY title", new { g = t.GroupId, c = categoryId ?? "" })
-                .Where(s => AudioFormats.IsWav(s.FilePath)).ToList();
+            var all = onlySongIds is null
+                ? Db.Query<Song>(c, "SELECT * FROM songs WHERE group_id = @g" + (categoryId is null ? "" : " AND category_id = @c") + " ORDER BY title", new { g = t.GroupId, c = categoryId ?? "" })
+                : Db.QueryIn<Song>(c, "SELECT * FROM songs WHERE id IN ({IN})", onlySongIds.ToList()).Where(x => x.GroupId == t.GroupId).OrderBy(x => x.Title).ToList();
+            if (onlySongIds is not null) notWav = all.Count(x => !AudioFormats.IsWav(x.FilePath));
+            songs = all.Where(s => AudioFormats.IsWav(s.FilePath)).ToList();
             artists = Db.Rows(c, "SELECT id, name FROM artists WHERE group_id = @g", new { g = t.GroupId }).ToDictionary(r => r[0]!.ToString()!, r => r[1]?.ToString() ?? "");
         }
         int done = 0, complete = 0, written = 0, added = 0, skipped = 0, failed = 0; var problems = new List<string>();
@@ -47,7 +85,14 @@ public sealed class ChunkSyncService
                     // the song's own file only: a rooted path as stored, or a relative one under the music folder. The fallback to "music folder + file name" is never used
                     var stored = (s.FilePath ?? "").Trim();
                     string? path = null;
-                    if (Path.IsPathRooted(stored)) { if (File.Exists(stored)) path = stored; }
+                    if (onlySongIds is not null)
+                    {
+                        using var cc = _db.Open();
+                        var (target, why) = Ai.AiApplyService.CartWriteTarget(cc, s, musicFolder);
+                        if (target is null) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: {why}"); return; }
+                        path = target;
+                    }
+                    else if (Path.IsPathRooted(stored)) { if (File.Exists(stored)) path = stored; }
                     else if (musicFolder.Length > 0 && File.Exists(Path.Combine(musicFolder, stored))) path = Path.Combine(musicFolder, stored);
                     if (path is null) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: audio file not found"); return; }
                     if (!allowOutsideMusicFolder && musicFolder.Length > 0 && !AudioPaths.IsUnder(path, musicFolder)) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: outside the music folder"); return; }
@@ -83,11 +128,13 @@ public sealed class ChunkSyncService
                     scotIntroMissing = scotIntroFits && scotIntroNow is 0;
                     scotEomMissing = scotEomFits && scotEomNow is 0;
                 }
+                if (textOnly) cartIntroMissing = cartEomMissing = scotIntroMissing = scotEomMissing = false;   // only title, artist, cut id and year are being synced
                 // title, artist and cut id: missing from a chunk (or, with replace-all, different from the library)
                 var libArtist = artists.GetValueOrDefault(s.ArtistId ?? "") ?? "";
                 bool Need(string lib, string? held, int room) => lib.Trim().Length > 0 && lib.Trim().Length <= room && (replaceAll ? !string.Equals(lib.Trim(), (held ?? "").Trim(), StringComparison.Ordinal) : string.IsNullOrWhiteSpace(held));
                 bool textMissing = (cartNow is not null && (Need(s.Title ?? "", cartNow.Title, 64) || Need(libArtist, cartNow.Artist, 64) || Need(s.CutId ?? "", cartNow.CutId, 64)))
-                                   || (parsed.Scot is not null && (Need(s.Title ?? "", parsed.Scot.Title, 43) || Need(libArtist, parsed.Scot.Artist, 34) || Need(s.CutId ?? "", parsed.Scot.CutId, 4)));
+                                   || (parsed.Scot is not null && (Need(s.Title ?? "", parsed.Scot.Title, 43) || Need(libArtist, parsed.Scot.Artist, 34) || Need(s.CutId ?? "", parsed.Scot.CutId, 4)))
+                                   || (replaceAll && parsed.Scot is not null && s.ReleaseYear is >= 1000 and <= 9999 && !string.Equals((parsed.Scot.Year ?? "").Trim(), s.ReleaseYear.ToString(), StringComparison.Ordinal));
                 if (hasCart && hasScot && !textMissing && !cartIntroMissing && !cartEomMissing && !scotIntroMissing && !scotEomMissing) { Interlocked.Increment(ref complete); return; }
                     if (dryRun) { Interlocked.Increment(ref written); if (!hasCart) Interlocked.Increment(ref added); return; }
 
@@ -116,9 +163,9 @@ public sealed class ChunkSyncService
                 catch (Exception e) { Interlocked.Increment(ref failed); Note(problems, $"{label}: {e.Message}"); }
             });
         }
-        catch (OperationCanceledException) { return new(done, complete, written, added, skipped, failed, problems, true); }
+        catch (OperationCanceledException) { return new(done, complete, written, added, skipped, failed, problems, true, notWav); }
         progress?.Report(new(done, songs.Count, ""));
-        return new(done, complete, written, added, skipped, failed, problems, false);
+        return new(done, complete, written, added, skipped, failed, problems, false, notWav);
     }
 
     private static bool SeenFirst(HashSet<string> seen, string key) { lock (seen) return seen.Add(key); }

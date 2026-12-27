@@ -94,7 +94,8 @@ public sealed class AiApplyService
         return collisions;
     }
 
-    public sealed record NormalizeApplyResult(int UpdatedSongs, int UpdatedArtists, int MergedArtists, int OrphansRemoved);
+    /// <param name="SongIdsToSync">The songs whose title or artist name changed: their files' chunks have to follow (ChunkSyncService.SyncSongs).</param>
+    public sealed record NormalizeApplyResult(int UpdatedSongs, int UpdatedArtists, int MergedArtists, int OrphansRemoved, IReadOnlyList<string>? SongIdsToSync = null);
 
     public sealed class UnconfirmedMergeException : Exception
     {
@@ -117,12 +118,15 @@ public sealed class AiApplyService
         var mergedInto = new Dictionary<string, string>();
         var touched = new HashSet<string>();
         var unconfirmed = new List<Collision>();
+        var titleSongIds = new HashSet<string>();
 
         foreach (var ch in songChanges)
         {
             var newTitle = ClaudeService.CleanName(ch.Title);
             if (newTitle.Length == 0) continue;
-            updatedSongs += Db.Execute(c, "UPDATE songs SET title = @t WHERE id = @id AND group_id = @g", new { t = newTitle, id = ch.SongId, g = t.GroupId }, tx);
+            var n = Db.Execute(c, "UPDATE songs SET title = @t WHERE id = @id AND group_id = @g", new { t = newTitle, id = ch.SongId, g = t.GroupId }, tx);
+            updatedSongs += n;
+            if (n > 0) titleSongIds.Add(ch.SongId);
         }
         foreach (var ch in artistChanges)
         {
@@ -206,8 +210,13 @@ public sealed class AiApplyService
                 Db.Update(c, sg, tx);
             }
         }
+        // the songs whose files now disagree with the library: renamed titles, every song of a renamed artist and of the artist a merge went into
+        var renamedArtists = touched.Except(deleted).Concat(mergedInto.Values.Where(v => !deleted.Contains(v))).Distinct().ToList();
+        var sync = new HashSet<string>(titleSongIds);
+        if (renamedArtists.Count > 0)
+            foreach (var sg in Db.QueryIn<Song>(c, "SELECT * FROM songs WHERE artist_id IN ({IN})", renamedArtists, tx: tx).Where(x => x.GroupId == t.GroupId)) sync.Add(sg.Id);
         tx.Commit();
-        return new NormalizeApplyResult(updatedSongs, updatedArtists, mergedArtists, orphans);
+        return new NormalizeApplyResult(updatedSongs, updatedArtists, mergedArtists, orphans, sync.ToList());
     }
 
     // ── Intro times ───────────────────────────────────────────────────────────
