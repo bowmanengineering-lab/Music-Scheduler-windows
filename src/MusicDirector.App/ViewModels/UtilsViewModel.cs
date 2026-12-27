@@ -173,6 +173,31 @@ public sealed partial class UtilsViewModel : ViewModelBase
     [RelayCommand] private async Task ReimportDeleted() { await _main.FolderWatch.ReimportDeletedAsync(); OnUi(RefreshWatch); }
     [RelayCommand] private void TogglePauseWatch() { _main.FolderWatch.Paused = !_main.FolderWatch.Paused; RefreshWatch(); }
     [RelayCommand] private void RefreshWatchList() => RefreshWatch();
+
+    /// <summary>Save the folder watcher's record of imported songs as a CSV. Read-only: nothing in the library or on disk changes.</summary>
+    [RelayCommand]
+    private async Task ExportWatchLog()
+    {
+        var (ok, includeOther) = await Dialogs.ConfirmWithOptionAsync(
+            "Save the folder watcher's list of imported songs as a spreadsheet (CSV): when, category, file, song, and whether the song is still in the library.\n\nIt only reads the log: nothing in the library or on disk is changed.",
+            "Also include skipped and problem events", "Export watcher import log", "Choose file…");
+        if (!ok) return;
+        var tenant = _main.Tenant; var folder = _main.State.Settings.MusicFolder;
+        var exporter = new Core.Services.WatchLogExporter(_main.State.Db);
+        Core.Services.WatchExport export;
+        try { export = await Task.Run(() => exporter.Build(tenant, folder, includeOther)); }
+        catch (Exception e) { await Dialogs.AlertAsync("The watcher log could not be read: " + e.Message); return; }
+        if (export.Imported == 0 && (!includeOther || export.Other == 0)) { await Dialogs.AlertAsync("The folder watcher has not imported anything yet."); return; }
+        var path = await Dialogs.SaveFileAsync("Save the watcher import log", Core.Services.WatchLogExporter.SuggestedFileName(tenant, DateTime.Now), new[] { Dialogs.CsvType });
+        if (path is null) return;
+        try
+        {
+            await Task.Run(() => Core.Services.WatchLogExporter.Save(path, export.Csv));
+            _main.ShowTransient($"Exported {export.Imported} song{(export.Imported == 1 ? "" : "s")}{(includeOther && export.Other > 0 ? $" and {export.Other} other event{(export.Other == 1 ? "" : "s")}" : "")} to {path}", 10000);
+        }
+        catch (IOException e) { await Dialogs.AlertAsync("The file could not be written (it may be open in Excel): " + e.Message); }
+        catch (UnauthorizedAccessException e) { await Dialogs.AlertAsync("The file could not be written (read-only or no permission): " + e.Message); }
+    }
     public string InstallId => _main.State.Preferences.InstallId ?? "";
 
     public bool AutoBackup

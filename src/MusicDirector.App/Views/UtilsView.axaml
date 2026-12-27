@@ -72,6 +72,7 @@
             <Button Content="Re-import deleted songs" Command="{Binding ReimportDeletedCommand}" ToolTip.Tip="Songs you deleted from the library whose files are still in a watched folder are imported again" />
             <Button Content="{Binding WatchPauseLabel}" Command="{Binding TogglePauseWatchCommand}" />
             <Button Content="Refresh list" Command="{Binding RefreshWatchListCommand}" />
+            <Button Content="Export watcher import log" Command="{Binding ExportWatchLogCommand}" ToolTip.Tip="Save the list of songs the watcher imported as a spreadsheet (CSV). Read-only: nothing is changed." />
           </StackPanel>
           <TextBlock Classes="label" Text="RECENT ACTIVITY" Margin="0,8,0,0" />
           <TextBlock Classes="muted" Text="Nothing yet." IsVisible="{Binding !HasWatchEvents}" />
