@@ -121,7 +121,7 @@ public sealed partial class ArtistsViewModel : ViewModelBase
                 var n = await Task.Run(() => _main.State.ChunkSync.CountAudioFiles(_main.Tenant, songIds));
                 Core.Services.ChunkPreview? pre = null;
                 if (n.Wav + n.Mp3 > 0) { _main.ShowTransient("Checking the audio files first…", 4000); pre = await Task.Run(() => _main.State.ChunkSync.PreviewDifferences(_main.Tenant, _main.State.Settings.MusicFolder, songIds)); }
-                if (n.Wav + n.Mp3 > 0 && !await PreviewDialogs.ConfirmAsync($"Renaming this artist also rewrites the artist name stored inside {Core.Services.ChunkSyncService.DescribeFiles(n)}, so other software sees the new name.\n\nRename and update the files?", "Rename artist", "Rename", pre, n.Wav + n.Mp3)) return;
+                if (n.Wav + n.Mp3 > 0 && !await PreviewDialogs.ConfirmAsync($"Renaming this artist also writes into {Core.Services.ChunkSyncService.DescribeFiles(n)}.\n\n{Core.Services.ChunkSyncService.WriteScopeText}\n\nRename and update the files?", "Rename artist", "Rename", pre, n.Wav + n.Mp3)) return;
             }
         }
         await SaveCore();

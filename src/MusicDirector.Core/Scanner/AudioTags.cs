@@ -41,52 +41,134 @@ public sealed record TagDiff(string Field, string FileValue, string LibraryValue
 
 public static class AudioTags
 {
-    // TagLib's ID3v2 version is a static setting: it is changed only while this lock is held and is always put back
-    private static readonly object WriteLock = new();
+    /// <summary>The "/" TagLib splits ID3v2.3 artist and genre text on, put back together: "AC/DC" and "R&amp;B/Soul" are one value, not two.</summary>
+    private static string Joined(IEnumerable<string>? values) => string.Join("/", (values ?? Array.Empty<string>()).Select(v => (v ?? "").Replace('\0', ' ').Trim()).Where(v => v.Length > 0));
 
     /// <summary>
-    /// Bring an MP3's ID3 tags in line with the library: title, artist, album, genre, release year and BPM (the fields the importer reads). The tag is written as ID3v2.3;
-    /// an ID3v1 tag the file already has is updated too, none is added; every other frame (cover art, comments, ReplayGain, TXXX ...) and the audio are untouched.
-    /// A file whose tags already agree is not written, so its modified time stays. An empty library value never blanks a tag that has one
-    /// (with <paramref name="onlyIfEmpty"/> no tag that already has a value is replaced). <paramref name="dryRun"/> only reports what would change.
+    /// Bring an MP3's ID3 tags in line with the library: title, artist, album, genre, release year and BPM (the fields the importer reads).
+    /// An existing ID3v2 tag keeps its own version (2.2, 2.3 or 2.4: nothing is downgraded, every other frame is kept); a file with no ID3v2 tag gets 2.3.
+    /// An ID3v1 tag the file already has is updated too, none is added. The audio is never touched. A file whose tags already agree is not written, so its modified time stays.
+    /// An empty library value never blanks a tag that has one (with <paramref name="onlyIfEmpty"/> no tag that already has a value is replaced). <paramref name="dryRun"/> only reports what would change.
+    /// Every write is checked afterwards (the file re-opens, the audio bytes and length are unchanged, the tags read back). When the new tag does not fit in the old one's space the
+    /// audio would have to move: that save is made on a copy, checked, and only then replaces the original, so an interrupted or failed save never leaves a damaged file.
     /// </summary>
     public static TagWriteResult WriteTags(string path, string title, string artist, string album, string genre, int year, int bpm, bool onlyIfEmpty = false, bool dryRun = false)
     {
-        lock (WriteLock)
+        string? tmp = null;
+        try
         {
-            var oldVersion = TagLib.Id3v2.Tag.DefaultVersion; var oldForce = TagLib.Id3v2.Tag.ForceDefaultVersion;
-            try
+            List<TagDiff> diffs; long oldStart, oldEnd, lengthBefore; DateTime mtimeBefore; TimeSpan durationBefore;
+            using (var probe = TagLib.File.Create(path))
             {
-                TagLib.Id3v2.Tag.DefaultVersion = 3; TagLib.Id3v2.Tag.ForceDefaultVersion = true;
-                using var f = TagLib.File.Create(path);
-                var changed = Diffs(f, title, artist, album, genre, year, bpm, onlyIfEmpty).Select(d => d.Field).ToList();
-                bool wTitle = changed.Contains("title"), wArtist = changed.Contains("artist"), wAlbum = changed.Contains("album"), wGenre = changed.Contains("genre"), wYear = changed.Contains("year"), wBpm = changed.Contains("BPM");
-                if (changed.Count == 0) return new(true, false, "tags already agree");
-                if (dryRun) return new(true, true, "would change " + string.Join(", ", changed));
+                diffs = Diffs(probe, title, artist, album, genre, year, bpm, onlyIfEmpty);
+                if (diffs.Count == 0) return new(true, false, "tags already agree");
+                if (dryRun) return new(true, true, "would change " + string.Join(", ", diffs.Select(d => d.Field)));
+                oldStart = probe.InvariantStartPosition; oldEnd = probe.InvariantEndPosition; durationBefore = probe.Properties.Duration;
+            }
+            var info = new FileInfo(path); lengthBefore = info.Length; mtimeBefore = info.LastWriteTimeUtc;
+            var audioHash = HashRange(path, oldStart, oldEnd);
+            var names = diffs.Select(d => d.Field).ToList();
+            bool wTitle = names.Contains("title"), wArtist = names.Contains("artist"), wAlbum = names.Contains("album"), wGenre = names.Contains("genre"), wYear = names.Contains("year"), wBpm = names.Contains("BPM");
 
+            void Edit(TagLib.File f)
+            {
+                bool hadV2 = f.TagTypesOnDisk.HasFlag(TagLib.TagTypes.Id3v2), hadV1 = f.TagTypesOnDisk.HasFlag(TagLib.TagTypes.Id3v1);
                 var v2 = (TagLib.Id3v2.Tag)f.GetTag(TagLib.TagTypes.Id3v2, true);
+                if (!hadV2) v2.Version = 3;                               // a new ID3v2 tag is 2.3; an existing one keeps the version it has (set on this tag only, never a static default)
                 // TagLib shows an empty ID3v1 tag on every MP3 and would write it on save: only a v1 tag that is really on disk is touched, none is added
-                bool hadV1 = f.TagTypesOnDisk.HasFlag(TagLib.TagTypes.Id3v1);
                 var v1 = hadV1 ? f.GetTag(TagLib.TagTypes.Id3v1, false) : null;
                 if (!hadV1) f.RemoveTags(TagLib.TagTypes.Id3v1);
                 foreach (var tag in new TagLib.Tag?[] { v2, v1 })
                 {
                     if (tag is null) continue;
                     if (wTitle) tag.Title = title.Trim();
-                    if (wArtist) tag.Performers = new[] { artist.Trim() };
+                    if (wArtist) tag.Performers = new[] { artist.Trim() };           // one value: a "/" in it is part of the name
                     if (wAlbum) tag.Album = album.Trim();
                     if (wGenre && (tag != v1 || TagLib.Genres.AudioToIndex(genre.Trim()) != 255)) tag.Genres = new[] { genre.Trim() };   // ID3v1 only has a fixed genre list
                     if (wYear) tag.Year = (uint)year;
                     if (wBpm && tag == v2) tag.BeatsPerMinute = (uint)bpm;                       // ID3v1 has no BPM
                 }
-                f.Save();
-                return new(true, true, "ID3v2.3: " + string.Join(", ", changed));
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(false, false, "the file is in use or read-only (" + e.Message + ")"); }
-            catch (Exception e) when (e is TagLib.CorruptFileException or TagLib.UnsupportedFormatException) { return new(false, false, "the file's tags could not be read (" + e.Message + ")"); }
-            catch (Exception e) { return new(false, false, e.Message); }
-            finally { TagLib.Id3v2.Tag.DefaultVersion = oldVersion; TagLib.Id3v2.Tag.ForceDefaultVersion = oldForce; }
+
+            // will the new tag fit in the space the old one has? Try it on a copy of just the head of the file
+            bool movesAudio = EditsMoveAudio(path, oldStart, lengthBefore, Edit);
+            string target = path;
+            if (movesAudio)
+            {
+                tmp = path + ".md-tmp";                                   // beside the original (same volume), so the final replace is atomic
+                File.Copy(path, tmp, overwrite: true);
+                target = tmp;
+            }
+            using (var f = TagLib.File.Create(target, "taglib/mp3", TagLib.ReadStyle.Average)) { Edit(f); f.Save(); }
+
+            var bad = VerifyWritten(target, audioHash, durationBefore, out var version, g => Diffs(g, title, artist, album, genre, year, bpm, onlyIfEmpty));
+            if (bad is not null)
+            {
+                if (movesAudio) return new(false, false, "NOT WRITTEN: the checked copy failed (" + bad + "); the original file is untouched");
+                return new(false, false, "FAILED: the file was written but did not check out (" + bad + "): restore it from a backup");
+            }
+            if (movesAudio)
+            {
+                var now = new FileInfo(path);
+                if (now.Length != lengthBefore || now.LastWriteTimeUtc != mtimeBefore) return new(false, false, "NOT WRITTEN: the file changed while it was being updated; try again");
+                File.Replace(tmp!, path, null, ignoreMetadataErrors: true);
+                tmp = null;
+            }
+            return new(true, true, $"ID3v2.{version}: " + string.Join(", ", names) + (movesAudio ? " (the tag had to grow: written as a checked copy that replaced the file)" : ""));
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(false, false, "the file is in use or read-only (" + e.Message + ")"); }
+        catch (Exception e) when (e is TagLib.CorruptFileException or TagLib.UnsupportedFormatException) { return new(false, false, "the file's tags could not be read (" + e.Message + ")"); }
+        catch (Exception e) { return new(false, false, e.Message); }
+        finally { if (tmp is not null) { try { File.Delete(tmp); } catch { } } }
+    }
+
+    /// <summary>Would these edits make the tag area grow, so the audio has to move? Found by saving them on a copy of the file's first bytes (the tag plus 256 KB of audio).</summary>
+    private static bool EditsMoveAudio(string path, long oldStart, long length, Action<TagLib.File> edit)
+    {
+        var trial = Path.Combine(Path.GetTempPath(), "md-trial-" + Guid.NewGuid().ToString("N") + ".mp3");
+        try
+        {
+            var take = Math.Min(length, oldStart + 262144);
+            using (var src = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var dst = File.Create(trial))
+            {
+                var buf = new byte[81920]; long left = take;
+                while (left > 0) { int n = src.Read(buf, 0, (int)Math.Min(buf.Length, left)); if (n <= 0) break; dst.Write(buf, 0, n); left -= n; }
+            }
+            using (var f = TagLib.File.Create(trial, "taglib/mp3", TagLib.ReadStyle.Average)) { edit(f); f.Save(); }
+            using var g = TagLib.File.Create(trial, "taglib/mp3", TagLib.ReadStyle.Average);
+            return g.InvariantStartPosition != oldStart;
+        }
+        catch { return true; }                                           // when in doubt, the safe way
+        finally { try { File.Delete(trial); } catch { } }
+    }
+
+    private static byte[] HashRange(string path, long start, long end)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        fs.Seek(start, SeekOrigin.Begin);
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        var buf = new byte[81920]; var left = Math.Max(0, end - start);
+        while (left > 0) { int n = fs.Read(buf, 0, (int)Math.Min(buf.Length, left)); if (n <= 0) break; sha.TransformBlock(buf, 0, n, null, 0); left -= n; }
+        sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        return sha.Hash!;
+    }
+
+    /// <summary>After a write: the file re-opens, its audio bytes and length are what they were, and the tags read back as written. Null when all is well.</summary>
+    private static string? VerifyWritten(string path, byte[] audioHash, TimeSpan duration, out byte version, Func<TagLib.File, List<TagDiff>> remaining)
+    {
+        version = 0;
+        try
+        {
+            using var g = TagLib.File.Create(path, "taglib/mp3", TagLib.ReadStyle.Average);
+            if (!HashRange(path, g.InvariantStartPosition, g.InvariantEndPosition).SequenceEqual(audioHash)) return "the audio data changed";
+            if (Math.Abs((g.Properties.Duration - duration).TotalMilliseconds) > 1) return "the audio length changed";
+            var left = remaining(g);
+            if (left.Count > 0) return "these tags did not read back: " + string.Join(", ", left.Select(d => d.Field));
+            if (g.GetTag(TagLib.TagTypes.Id3v2, false) is TagLib.Id3v2.Tag v2) version = v2.Version;
+            return null;
+        }
+        catch (Exception e) { return "it could not be re-opened (" + e.Message + ")"; }
     }
 
     /// <summary>The one comparison the writer, the dry run and the preview all use: which of the six fields differ, with the tag's value and the library's.</summary>
@@ -94,7 +176,7 @@ public static class AudioTags
     {
         var now = f.Tag;
         string Clean(string? x) => (x ?? "").Replace('\0', ' ').Trim();
-        var heldArtist = Clean(now.FirstPerformer); if (heldArtist.Length == 0) heldArtist = Clean(now.FirstAlbumArtist);
+        var heldArtist = Joined(now.Performers); if (heldArtist.Length == 0) heldArtist = Joined(now.AlbumArtists);
         var list = new List<TagDiff>();
         void Text(string name, string lib, string held)
         {
@@ -104,7 +186,7 @@ public static class AudioTags
             if (string.Equals(lib, held, StringComparison.Ordinal)) return;
             list.Add(new TagDiff(name, held, lib));
         }
-        Text("title", title, Clean(now.Title)); Text("artist", artist, heldArtist); Text("album", album, Clean(now.Album)); Text("genre", genre, Clean(now.FirstGenre));
+        Text("title", title, Clean(now.Title)); Text("artist", artist, heldArtist); Text("album", album, Clean(now.Album)); Text("genre", genre, Joined(now.Genres));
         var heldYear = (int)Math.Min(now.Year, 9999);
         if (year is >= 1000 and <= 9999 && (!onlyIfEmpty || now.Year == 0) && heldYear != year) list.Add(new TagDiff("year", heldYear == 0 ? "" : heldYear.ToString(), year.ToString()));
         var heldBpm = (int)Math.Min(now.BeatsPerMinute, 400);

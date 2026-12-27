@@ -15,12 +15,19 @@ internal static class ChunkSyncUi
             // a file that is playing is held open by the player: let it go first, as the song editor does
             var player = AudioPlayer.Instance;
             if (player.NowPlayingId is string playing && songIds.Contains(playing)) player.Stop();
-            main.ShowTransient($"Updating the audio files of {songIds.Count} song{(songIds.Count == 1 ? "" : "s")}…", 4000);
             var folder = main.State.Settings.MusicFolder;
             var tenant = main.Tenant;
-            var result = await Task.Run(() => main.State.ChunkSync.SyncSongs(tenant, songIds, folder));
+            using var cts = new CancellationTokenSource();
+            var win = SyncProgressWindow.Open(songIds.Count, cts);   // a counter and a Cancel button: a long run on the network drive can be stopped between files
+            ChunkSyncResult result;
+            try
+            {
+                var progress = new Progress<ChunkSyncProgress>(p => win?.Report(p));
+                result = await Task.Run(() => main.State.ChunkSync.SyncSongs(tenant, songIds, folder, progress, cts.Token));
+            }
+            finally { win?.Finish(); }
             var text = ChunkSyncService.Summarize(result);
-            if (result.Failed > 0 || result.Skipped - result.NotWav > 0) await Dialogs.AlertAsync(text);
+            if (result.Busy || result.Cancelled || result.NotWritten > 0) await Dialogs.AlertAsync(text);
             else main.ShowTransient(text, 9000);
         }
         catch (Exception e) { await Dialogs.AlertAsync("The library was updated, but the audio files could not be: " + e.Message + "\n\nThe Utils chunk sync can bring them in line later."); }

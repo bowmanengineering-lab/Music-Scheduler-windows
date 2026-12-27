@@ -148,6 +148,7 @@ public sealed class AiApplyService
                     unconfirmed.Add(new Collision(source.Id, source.Name, existing.Id, existing.Name, 0, newName));
                     continue;
                 }
+                foreach (var moved in Db.Rows(c, "SELECT id FROM songs WHERE group_id = @g AND artist_id = @old", new { g = t.GroupId, old = source.Id }, tx)) titleSongIds.Add(moved[0]!.ToString()!);   // these songs change artist
                 Db.Execute(c, "UPDATE songs SET artist_id = @new WHERE group_id = @g AND artist_id = @old", new { @new = existing.Id, g = t.GroupId, old = source.Id }, tx);
                 if (Db.ScalarLong(c, "SELECT COUNT(*) FROM songs WHERE artist_id = @a", new { a = source.Id }, tx) == 0)
                 {
@@ -159,6 +160,7 @@ public sealed class AiApplyService
             }
             else
             {
+                foreach (var renamed in Db.Rows(c, "SELECT id FROM songs WHERE group_id = @g AND artist_id = @id", new { g = t.GroupId, id = source.Id }, tx)) titleSongIds.Add(renamed[0]!.ToString()!);   // these songs' artist name changes
                 Db.Execute(c, "UPDATE artists SET name = @n WHERE id = @id", new { n = newName, id = source.Id }, tx);
                 touched.Add(source.Id);
                 updatedArtists++;
@@ -210,13 +212,9 @@ public sealed class AiApplyService
                 Db.Update(c, sg, tx);
             }
         }
-        // the songs whose files now disagree with the library: renamed titles, every song of a renamed artist and of the artist a merge went into
-        var renamedArtists = touched.Except(deleted).Concat(mergedInto.Values.Where(v => !deleted.Contains(v))).Distinct().ToList();
-        var sync = new HashSet<string>(titleSongIds);
-        if (renamedArtists.Count > 0)
-            foreach (var sg in Db.QueryIn<Song>(c, "SELECT * FROM songs WHERE artist_id IN ({IN})", renamedArtists, tx: tx).Where(x => x.GroupId == t.GroupId)) sync.Add(sg.Id);
+        // exactly the songs this call changed: a renamed title, the songs of a renamed artist, the songs a merge moved (not the artist's other songs: they did not change)
         tx.Commit();
-        return new NormalizeApplyResult(updatedSongs, updatedArtists, mergedArtists, orphans, sync.ToList());
+        return new NormalizeApplyResult(updatedSongs, updatedArtists, mergedArtists, orphans, titleSongIds.ToList());
     }
 
     // ── Intro times ───────────────────────────────────────────────────────────

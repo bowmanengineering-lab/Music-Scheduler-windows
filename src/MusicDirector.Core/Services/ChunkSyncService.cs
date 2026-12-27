@@ -5,12 +5,18 @@ using MusicDirector.Core.Scanner;
 namespace MusicDirector.Core.Services;
 
 public sealed record ChunkSyncProgress(int Done, int Total, string Title);
-public sealed record ChunkSyncResult(int Checked, int Complete, int Written, int CartChunksAdded, int Skipped, int Failed, List<string> Problems, bool Cancelled, int NotWav = 0);
+/// <summary>What a sync did. Skipped = songs whose file could not be used (not found, outside the music folder, shared by two songs); Failed = files that were tried and could not be written or did not check out;
+/// NotWav = songs with neither a WAV nor an MP3 file (never tried). Busy = another file update was already running, nothing was done.</summary>
+public sealed record ChunkSyncResult(int Checked, int Complete, int Written, int CartChunksAdded, int Skipped, int Failed, List<string> Problems, bool Cancelled, int NotWav = 0, bool Busy = false)
+{
+    /// <summary>Songs whose file was NOT brought in line, counted from what actually happened (NotWav songs never enter the loop, so they are not in Skipped).</summary>
+    public int NotWritten => Failed + Skipped;
+}
 
 /// <summary>One field of a file that differs from the library: what the file says and what the library says ("" = nothing).</summary>
 public sealed record ChunkDiffField(string Field, string FileSays, string LibrarySays);
 /// <summary>A song whose file disagrees with the library, with the differing fields. Kind is "WAV chunks" or "MP3 tag".</summary>
-public sealed record ChunkDiff(string SongId, string Title, string Path, string Kind, List<ChunkDiffField> Fields);
+public sealed record ChunkDiff(string SongId, string Title, string Path, string Kind, List<ChunkDiffField> Fields, List<string>? Notes = null);
 /// <summary>A song whose file could not be checked, and why (not found, outside the music folder, in use, unreadable).</summary>
 public sealed record ChunkUnreadable(string SongId, string Title, string Reason);
 /// <summary>The read-only preview: how many files were checked, which differ, which could not be checked.</summary>
@@ -26,6 +32,71 @@ public sealed class ChunkSyncService
 {
     private readonly Db _db;
     public ChunkSyncService(Db db) => _db = db;
+
+    /// <summary>Only one run that writes audio files at a time, whoever asks (bulk edit, Utils, the watcher, the AI clean-up): a second one is told to wait.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Db, SemaphoreSlim> Gates = new();
+    private SemaphoreSlim WriteGate => Gates.GetValue(_db, _ => new SemaphoreSlim(1, 1));   // one per database: in the app that is one for the whole process
+
+    /// <summary>What every confirmation says about the write, exactly.</summary>
+    public const string WriteScopeText = "Every text field that differs between the library and the file will be written (WAV: title, artist, cut #, year; MP3: title, artist, album, genre, year, BPM); WAV files without CART/SCOT chunks get them; files are changed in place.";
+
+    private sealed record SharedFile(bool Conflict, string Message);
+
+    private static string FileKey(string? stored, string musicFolder)
+    {
+        var p = (stored ?? "").Trim();
+        if (p.Length == 0) return "";
+        var full = Path.IsPathRooted(p) ? p : (musicFolder.Length > 0 ? Path.Combine(musicFolder, p) : p);
+        try { full = Path.GetFullPath(full); } catch { }
+        return AudioPaths.NormalizePathKey(full);
+    }
+
+    /// <summary>
+    /// Songs that point at one and the same file (identical path, or the same file spelled differently, or relative and absolute), over the WHOLE group, whatever subset is being synced.
+    /// When their values differ every one of them is left alone and reported ("songs A and B share one file: their values differ, fix one"); when they agree only the one with the
+    /// lowest id is written. Decided from the library rows alone, so it never depends on which file or thread is reached first.
+    /// </summary>
+    private Dictionary<string, SharedFile> SharedFiles(Tenant t, string musicFolder, Dictionary<string, string> artists)
+    {
+        List<Song> all; using (var c = _db.Open()) all = Db.Query<Song>(c, "SELECT * FROM songs WHERE group_id = @g", new { g = t.GroupId });
+        var result = new Dictionary<string, SharedFile>();
+        foreach (var g in all.Where(x => AudioFormats.IsWav(x.FilePath) || AudioFormats.IsMp3(x.FilePath)).GroupBy(x => FileKey(x.FilePath, musicFolder)).Where(g => g.Key.Length > 0 && g.Count() > 1))
+        {
+            var members = g.OrderBy(x => x.Id, StringComparer.Ordinal).ToList();
+            string Sig(Song x) => string.Join("\u001f", (x.Title ?? "").Trim(), (artists.GetValueOrDefault(x.ArtistId ?? "") ?? "").Trim(), (x.CutId ?? "").Trim(), x.ReleaseYear, (x.Album ?? "").Trim(), (x.Genre ?? "").Trim(), x.Bpm);
+            if (members.Select(Sig).Distinct(StringComparer.Ordinal).Count() > 1)
+            {
+                var names = string.Join(" and ", members.Take(3).Select(m => "\"" + (string.IsNullOrWhiteSpace(m.Title) ? m.Id : m.Title) + "\"")) + (members.Count > 3 ? $" and {members.Count - 3} more" : "");
+                foreach (var m in members) result[m.Id] = new SharedFile(true, $"songs {names} share one file: their values differ, fix one");
+            }
+            else for (int i = 1; i < members.Count; i++) result[members[i].Id] = new SharedFile(false, "same file and the same values as another song");
+        }
+        return result;
+    }
+
+    /// <summary>The WAV and MP3 files in a category (or the whole library): how many chunk-writes and how many tag-writes a library-wide run may do.</summary>
+    public (int Wav, int Mp3) CountAudioFilesInCategory(Tenant t, string? categoryId)
+    {
+        using var c = _db.Open();
+        var rows = Db.Query<Song>(c, "SELECT * FROM songs WHERE group_id = @g" + (categoryId is null ? "" : " AND category_id = @c"), new { g = t.GroupId, c = categoryId ?? "" });
+        return (rows.Count(x => AudioFormats.IsWav(x.FilePath)), rows.Count(x => AudioFormats.IsMp3(x.FilePath)));
+    }
+
+    /// <summary>Notes for values too long for a WAV chunk field: the writer blanks SCOT and keeps the text in CART (cut to its 64 characters when even that is too short).</summary>
+    internal static List<string> LongValueNotes(Song s, string libArtist)
+    {
+        var notes = new List<string>();
+        void Check(string what, string value, int scotRoom)
+        {
+            value = (value ?? "").Trim();
+            if (value.Length <= scotRoom) return;
+            notes.Add(value.Length > 64
+                ? $"{what} is {value.Length} characters: longer than the SCOT field ({scotRoom}), so SCOT is left blank, and CART keeps only its first 64"
+                : $"{what} is {value.Length} characters, longer than the SCOT field ({scotRoom}): SCOT is left blank, CART holds the full text");
+        }
+        Check("title", s.Title ?? "", 43); Check("artist", libArtist, 34); Check("cut id", s.CutId ?? "", 4);
+        return notes;
+    }
 
     public Task<ChunkSyncResult> RunAsync(Tenant t, string? categoryId, bool dryRun, string musicFolder, bool allowOutsideMusicFolder,
         IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default, int parallelism = 8, bool replaceAll = false)
@@ -70,8 +141,9 @@ public sealed class ChunkSyncService
     /// <summary>One line for the user: how many files were rewritten, which could not be, and how many songs have no WAV file to rewrite.</summary>
     public static string Summarize(ChunkSyncResult r, int showNames = 3)
     {
+        if (r.Busy) return "Another file update is running, so nothing was changed. Try again when it has finished.";
         var text = $"Updated {r.Written} file{(r.Written == 1 ? "" : "s")}";
-        var bad = r.Failed + (r.Skipped - r.NotWav < 0 ? 0 : r.Skipped - r.NotWav);
+        var bad = r.NotWritten;
         if (r.Cancelled) text += " (stopped early)";
         if (bad > 0) text += $"; {bad} could not be written: " + string.Join("; ", r.Problems.Take(showNames)) + (r.Problems.Count > showNames ? $"; and {r.Problems.Count - showNames} more" : "");
         if (r.NotWav > 0) text += $". {r.NotWav} song{(r.NotWav == 1 ? " has" : "s have")} neither a WAV nor an MP3 file, so the library is the only place {(r.NotWav == 1 ? "its" : "their")} text lives";
@@ -81,6 +153,15 @@ public sealed class ChunkSyncService
     public ChunkSyncResult Run(Tenant t, string? categoryId, bool dryRun, string musicFolder, bool allowOutsideMusicFolder,
         IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default, int parallelism = 8, bool replaceAll = false,
         IReadOnlyCollection<string>? onlySongIds = null, bool textOnly = false)
+    {
+        if (dryRun) return RunCore(t, categoryId, dryRun, musicFolder, allowOutsideMusicFolder, progress, ct, parallelism, replaceAll, onlySongIds, textOnly);
+        if (!WriteGate.Wait(0)) return new(0, 0, 0, 0, 0, 0, new List<string> { "another file update is running" }, false, 0, true);
+        try { return RunCore(t, categoryId, dryRun, musicFolder, allowOutsideMusicFolder, progress, ct, parallelism, replaceAll, onlySongIds, textOnly); }
+        finally { WriteGate.Release(); }
+    }
+
+    private ChunkSyncResult RunCore(Tenant t, string? categoryId, bool dryRun, string musicFolder, bool allowOutsideMusicFolder,
+        IProgress<ChunkSyncProgress>? progress, CancellationToken ct, int parallelism, bool replaceAll, IReadOnlyCollection<string>? onlySongIds, bool textOnly)
     {
         List<Song> songs; Dictionary<string, string> artists; int notWav = 0;
         using (var c = _db.Open())
@@ -93,7 +174,7 @@ public sealed class ChunkSyncService
             artists = Db.Rows(c, "SELECT id, name FROM artists WHERE group_id = @g", new { g = t.GroupId }).ToDictionary(r => r[0]!.ToString()!, r => r[1]?.ToString() ?? "");
         }
         int done = 0, complete = 0, written = 0, added = 0, skipped = 0, failed = 0; var problems = new List<string>();
-        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var shared = SharedFiles(t, musicFolder, artists);
         // Several files at once: on a network drive each one spends most of its time waiting. Each file is still handled by one thread alone.
         var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, parallelism), CancellationToken = ct };
         try
@@ -105,6 +186,7 @@ public sealed class ChunkSyncService
                 var label = string.IsNullOrWhiteSpace(s.Title) ? s.Id : s.Title;
                 try
                 {
+                    if (shared.TryGetValue(s.Id, out var sh)) { if (sh.Conflict) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: {sh.Message}"); } else Interlocked.Increment(ref complete); return; }
                     // the song's own file only: a rooted path as stored, or a relative one under the music folder. The fallback to "music folder + file name" is never used
                     var stored = (s.FilePath ?? "").Trim();
                     string? path = null;
@@ -119,7 +201,6 @@ public sealed class ChunkSyncService
                     else if (musicFolder.Length > 0 && File.Exists(Path.Combine(musicFolder, stored))) path = Path.Combine(musicFolder, stored);
                     if (path is null) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: audio file not found"); return; }
                     if (!allowOutsideMusicFolder && musicFolder.Length > 0 && !AudioPaths.IsUnder(path, musicFolder)) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: outside the music folder"); return; }
-                    if (!SeenFirst(seenFiles, AudioPaths.NormalizePathKey(path))) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: another song uses the same file"); return; }
                     if (!allowOutsideMusicFolder && musicFolder.Length > 0 && !AudioPaths.IsUnder(path, musicFolder)) { Interlocked.Increment(ref skipped); Note(problems, $"{label}: outside the music folder"); return; }
                     if (AudioFormats.IsMp3(path))
                     {
@@ -185,6 +266,17 @@ public sealed class ChunkSyncService
                     else if (!tx.Detail.Contains("no CART or SCOT")) errs.Add("title / artist: " + tx.Detail);
                     if (scotIntroMissing) Step(RiffParser.WriteScotTimerMs(path, "INT", intro, onlyIfEmpty: !replaceAll), "intro (SCOT)", errs, ref touched);
                     if (scotEomMissing) Step(RiffParser.WriteScotTimerMs(path, "SEG", eom, onlyIfEmpty: !replaceAll), "EOM (SCOT)", errs, ref touched);
+                    if (touched && errs.Count == 0)
+                    {
+                        // the file must still be what it was, plus the new text: the audio length is unchanged and the chunks read back
+                        try
+                        {
+                            var after = RiffParser.ParseFile(path);
+                            if (parsed.DurationMs > 0 && Math.Abs(after.DurationMs - parsed.DurationMs) > 1) errs.Add("FAILED check: the audio length changed after writing");
+                            else if (replaceAll && TextDiffs(s, libArtist, true, RiffParser.ReadCartChunk(path), after.Scot).Count > 0) errs.Add("FAILED check: the text did not read back from the chunks");
+                        }
+                        catch (Exception e) { errs.Add("FAILED check: the file could not be re-read after writing (" + e.Message + ")"); }
+                    }
                     if (errs.Count > 0) { Interlocked.Increment(ref failed); Note(problems, $"{label}: " + string.Join("; ", errs)); }
                     if (touched) Interlocked.Increment(ref written);
                     else if (errs.Count == 0) Interlocked.Increment(ref complete);
@@ -239,7 +331,7 @@ public sealed class ChunkSyncService
             artists = Db.Rows(c, "SELECT id, name FROM artists WHERE group_id = @g", new { g = t.GroupId }).ToDictionary(r => r[0]!.ToString()!, r => r[1]?.ToString() ?? "");
         }
         var diffs = new List<ChunkDiff>(); var bad = new List<ChunkUnreadable>(); int done = 0;
-        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var shared = SharedFiles(t, musicFolder, artists);
         var options = new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct };
         try
         {
@@ -251,12 +343,12 @@ public sealed class ChunkSyncService
                 void Bad(string reason) { lock (bad) bad.Add(new ChunkUnreadable(s.Id, label, reason)); }
                 try
                 {
+                    if (shared.TryGetValue(s.Id, out var sh)) { if (sh.Conflict) Bad(sh.Message); return; }
                     string? path; string why;
                     using (var cc = _db.Open()) (path, why) = Ai.AiApplyService.CartWriteTarget(cc, s, musicFolder);
                     if (path is null) { Bad(why); return; }
-                    if (!SeenFirst(seenFiles, AudioPaths.NormalizePathKey(path))) { Bad("another song uses the same file"); return; }
                     var libArtist = artists.GetValueOrDefault(s.ArtistId ?? "") ?? "";
-                    List<ChunkDiffField> fields; string kind;
+                    List<ChunkDiffField> fields; string kind; List<string>? notes = null;
                     if (AudioFormats.IsMp3(path))
                     {
                         kind = "MP3 tag";
@@ -271,8 +363,9 @@ public sealed class ChunkSyncService
                         // a file with no CART or SCOT chunk is given one by the sync, which writes the file
                         if (RiffParser.FindChunk(path, "scot") is null) fields.Insert(0, new ChunkDiffField("SCOT chunk", "missing", "will be added"));
                         if (cartNow is null) fields.Insert(0, new ChunkDiffField("CART chunk", "missing", "will be added"));
+                        if (fields.Count > 0) { var longNotes = LongValueNotes(s, libArtist); if (longNotes.Count > 0) notes = longNotes; }
                     }
-                    if (fields.Count > 0) lock (diffs) diffs.Add(new ChunkDiff(s.Id, label, path, kind, fields));
+                    if (fields.Count > 0) lock (diffs) diffs.Add(new ChunkDiff(s.Id, label, path, kind, fields, notes));
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Bad("the file is in use or unreadable (" + e.Message + ")"); }
@@ -290,12 +383,14 @@ public sealed class ChunkSyncService
         var sb = new System.Text.StringBuilder();
         static string Row(params string[] cells) => string.Join(",", cells.Select(WatchLogExporter.Cell)) + "\r\n";
         sb.Append(Row("Song", "Kind", "File", "Field", "File says", "Library says"));
-        foreach (var d in p.Differences) foreach (var f in d.Fields) sb.Append(Row(d.Title, d.Kind, d.Path, f.Field, f.FileSays, f.LibrarySays));
+        foreach (var d in p.Differences)
+        {
+            foreach (var f in d.Fields) sb.Append(Row(d.Title, d.Kind, d.Path, f.Field, f.FileSays, f.LibrarySays));
+            foreach (var n in d.Notes ?? new()) sb.Append(Row(d.Title, d.Kind, d.Path, "note", n, ""));
+        }
         foreach (var u in p.Unreadable) sb.Append(Row(u.Title, "not checked", "", "", u.Reason, ""));
         return sb.ToString();
     }
-
-    private static bool SeenFirst(HashSet<string> seen, string key) { lock (seen) return seen.Add(key); }
 
     private static void Step((bool Ok, string Detail) r, string what, List<string> errs, ref bool touched)
     {

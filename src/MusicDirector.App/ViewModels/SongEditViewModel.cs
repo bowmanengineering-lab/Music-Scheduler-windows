@@ -379,7 +379,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
             {
                 var folder0 = _main.State.Settings.MusicFolder;
                 var pre = await Task.Run(() => _main.State.ChunkSync.PreviewDifferences(t, folder0, new[] { song.Id }));
-                if (!await PreviewDialogs.ConfirmAsync("Saving this song also updates the title, artist and other text stored inside its audio file.", "Save song and audio file", "Save", pre, 1)) return false;
+                if (!await PreviewDialogs.ConfirmAsync("Saving this song also writes into its audio file.\n\n" + Core.Services.ChunkSyncService.WriteScopeText, "Save song and audio file", "Save", pre, 1)) return false;
             }
             // A typed artist that is not in the library yet is created now (an existing one is found, never duplicated)
             var typedArtist = MusicDirector.Core.Services.LibraryService.CleanArtistName(ArtistText);

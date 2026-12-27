@@ -16,12 +16,16 @@ public static class PreviewRowBuilder
     public static List<PreviewRow> Flatten(ChunkPreview p, int max = 2000)
     {
         var rows = new List<PreviewRow>();
-        foreach (var d in p.Differences) foreach (var f in d.Fields) { if (rows.Count >= max) return rows; rows.Add(new PreviewRow(d.Title + "  (" + d.Kind + ")", f.Field, f.FileSays, f.LibrarySays)); }
+        foreach (var d in p.Differences)
+        {
+            foreach (var f in d.Fields) { if (rows.Count >= max) return rows; rows.Add(new PreviewRow(d.Title + "  (" + d.Kind + ")", f.Field, f.FileSays, f.LibrarySays)); }
+            foreach (var n in d.Notes ?? new()) { if (rows.Count >= max) return rows; rows.Add(new PreviewRow(d.Title + "  (" + d.Kind + ")", "note", n, "")); }
+        }
         foreach (var u in p.Unreadable) { if (rows.Count >= max) return rows; rows.Add(new PreviewRow(u.Title, "not checked", u.Reason, "")); }
         return rows;
     }
 
-    public static int RowCount(ChunkPreview p) => p.Differences.Sum(d => d.Fields.Count) + p.Unreadable.Count;
+    public static int RowCount(ChunkPreview p) => p.Differences.Sum(d => d.Fields.Count + (d.Notes?.Count ?? 0)) + p.Unreadable.Count;
 }
 
 /// <summary>A scrollable list of what differs between the audio files and the library: song, field, what the file says, what the library says. Read-only.</summary>
@@ -100,4 +104,44 @@ public static class PreviewDialogs
         await dlg.ShowDialog(owner);
         return result;
     }
+}
+
+/// <summary>A small window for a running file update: "N of M" and a Cancel button. Cancel stops between files (the one being written is finished and checked first).</summary>
+public sealed class SyncProgressWindow : Window
+{
+    private readonly TextBlock _text = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly ProgressBar _bar = new() { Minimum = 0, IsIndeterminate = false };
+    private readonly CancellationTokenSource _cts;
+    private bool _finished;
+
+    private SyncProgressWindow(int total, CancellationTokenSource cts)
+    {
+        _cts = cts;
+        Title = "Updating audio files"; Width = 460; SizeToContent = SizeToContent.Height; CanResize = false; ShowInTaskbar = false;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        _bar.Maximum = Math.Max(1, total);
+        _text.Text = $"Updating {total} audio file{(total == 1 ? "" : "s")}…";
+        var cancel = new Button { Content = "Cancel", MinWidth = 80, HorizontalAlignment = HorizontalAlignment.Right };
+        cancel.Click += (_, _) => { _cts.Cancel(); _text.Text = "Stopping after the file being written…"; cancel.IsEnabled = false; };
+        Content = new StackPanel { Margin = new Thickness(20), Spacing = 12, Children = { _text, _bar, cancel } };
+        Closing += (_, _) => { if (!_finished) _cts.Cancel(); };   // closing the window is the same as Cancel
+    }
+
+    public static SyncProgressWindow? Open(int total, CancellationTokenSource cts)
+    {
+        var owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+        if (owner is null) return null;
+        var w = new SyncProgressWindow(total, cts);
+        w.Show(owner);
+        return w;
+    }
+
+    public void Report(ChunkSyncProgress p)
+    {
+        if (_finished) return;
+        _bar.Maximum = Math.Max(1, p.Total); _bar.Value = p.Done;
+        _text.Text = p.Done >= p.Total && p.Title.Length == 0 ? $"Checking the last files…" : $"Updated {p.Done} of {p.Total}: {p.Title}";
+    }
+
+    public void Finish() { _finished = true; try { Close(); } catch { } }
 }

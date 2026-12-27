@@ -131,6 +131,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
         try
         {
             var r = await _main.State.ChunkSync.RunAsync(_main.Tenant, cat, dryRun, _main.State.Settings.MusicFolder, ChunkAllowOutside, progress, _chunkCts.Token, 8, ChunkReplaceAll);
+            if (r.Busy) { ChunkStatus = MusicDirector.Core.Services.ChunkSyncService.Summarize(r); return; }
             ChunkStatus = (r.Cancelled ? "Stopped. " : "") + (dryRun
                 ? $"{r.Checked} WAV songs looked at: {r.Complete} already complete, {r.Written} need chunk data ({r.CartChunksAdded} of them have no CART chunk), {r.Skipped} skipped, {r.Failed} with problems. Nothing was changed."
                 : $"{r.Checked} WAV songs looked at: {r.Written} files updated ({r.CartChunksAdded} got a new CART chunk), {r.Complete} already complete, {r.Skipped} skipped, {r.Failed} with problems.");
@@ -142,7 +143,19 @@ public sealed partial class UtilsViewModel : ViewModelBase
     }
 
     [RelayCommand] private Task CheckChunks() => RunChunks(true);
-    [RelayCommand] private Task WriteChunks() => RunChunks(false);
+    /// <summary>"Write missing chunk data" also writes MP3 tags, library-wide: the confirmation says so, with the counts.</summary>
+    [RelayCommand]
+    private async Task WriteChunks()
+    {
+        var cat = string.IsNullOrEmpty(ChunkCategory?.Id) ? null : ChunkCategory!.Id;
+        var n = await Task.Run(() => _main.State.ChunkSync.CountAudioFilesInCategory(_main.Tenant, cat));
+        var scope = cat is null ? "the whole library" : "the category \"" + ChunkCategory!.Label + "\"";
+        var what = ChunkReplaceAll
+            ? "\"Run ALL selected songs\" is ticked: " + MusicDirector.Core.Services.ChunkSyncService.WriteScopeText + " WAV intro and EOM already in a file are replaced by the library's."
+            : "Only values a file does not have yet are filled in (an empty chunk value, an empty tag); nothing already in a file is replaced. WAV files without CART/SCOT chunks get them.";
+        if (!await Dialogs.ConfirmAsync($"This writes into the audio files of {scope}: up to {n.Wav} WAV file{(n.Wav == 1 ? "" : "s")} (CART/SCOT chunks) and up to {n.Mp3} MP3 file{(n.Mp3 == 1 ? "" : "s")} (ID3 tags: title, artist, album, genre, year, BPM).\n\n{what}\n\nFiles are changed in place. Continue?", "Write chunk data and tags", "Write")) return;
+        await RunChunks(false);
+    }
     [RelayCommand] private void StopChunks() => _chunkCts?.Cancel();
 
     // ── preview file differences (read-only) ──
@@ -151,6 +164,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
     [ObservableProperty] private bool _hasPreview;
     [ObservableProperty] private string _previewStatus = "";
     private MusicDirector.Core.Services.ChunkPreview? _preview;
+    private string? _previewCategory;   // what the list on screen was made for: "write now" checks the same scope again first
     private CancellationTokenSource? _previewCts;
     public bool CanWritePreview => _preview is { Differences.Count: > 0 } && !PreviewBusy;
     partial void OnPreviewBusyChanged(bool value) => OnPropertyChanged(nameof(CanWritePreview));
@@ -162,6 +176,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
         PreviewBusy = true; PreviewList.Clear(); _preview = null; HasPreview = false; PreviewStatus = "Checking…";
         _previewCts = new CancellationTokenSource();
         var cat = string.IsNullOrEmpty(ChunkCategory?.Id) ? null : ChunkCategory!.Id;
+        _previewCategory = cat;
         var tenant = _main.Tenant; var folder = _main.State.Settings.MusicFolder; var token = _previewCts.Token;
         var progress = new Progress<MusicDirector.Core.Services.ChunkSyncProgress>(p => PreviewStatus = $"Checking… {p.Done} of {p.Total}  {p.Title}");
         try
@@ -192,14 +207,24 @@ public sealed partial class UtilsViewModel : ViewModelBase
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await Dialogs.AlertAsync("The file could not be written (it may be open in Excel): " + e.Message); }
     }
 
-    /// <summary>Run the sync for exactly the songs the preview listed, after the usual confirmation.</summary>
+    /// <summary>
+    /// Write the differing files: the differences are worked out again right now (the list on screen may be old: a file or the library may have changed since), the
+    /// confirmation gives the final count, and the sync runs for exactly those songs.
+    /// </summary>
     [RelayCommand]
     private async Task WriteDifferingFiles()
     {
-        var p = _preview; if (p is null || p.Differences.Count == 0) return;
-        var ids = p.Differences.Select(d => d.SongId).ToList();
-        var wav = p.Differences.Count(d => d.Kind == "WAV chunks"); var mp3 = p.Differences.Count - wav;
-        if (!await Dialogs.ConfirmAsync($"Write the library's values into these {ids.Count} audio files now ({wav} WAV chunk{(wav == 1 ? "" : "s")} / {mp3} MP3 tag{(mp3 == 1 ? "" : "s")})?\n\nOnly the fields listed in the preview change. The library is not changed.", "Write file differences", "Write files")) return;
+        if (PreviewBusy || _preview is null) return;
+        PreviewBusy = true; PreviewStatus = "Checking again before writing…";
+        MusicDirector.Core.Services.ChunkPreview fresh;
+        var tenant = _main.Tenant; var folder = _main.State.Settings.MusicFolder; var cat = _previewCategory;
+        try { fresh = await Task.Run(() => _main.State.ChunkSync.PreviewDifferences(tenant, folder, null, cat)); }
+        catch (Exception e) { PreviewStatus = "Failed: " + e.Message; PreviewBusy = false; return; }
+        PreviewBusy = false;
+        if (fresh.Differences.Count == 0) { PreviewStatus = "Nothing differs any more: no file was written."; await PreviewDifferences(); return; }
+        var ids = fresh.Differences.Select(d => d.SongId).ToList();
+        var wav = fresh.Differences.Count(d => d.Kind == "WAV chunks"); var mp3 = fresh.Differences.Count - wav;
+        if (!await Dialogs.ConfirmAsync($"{ids.Count} audio file{(ids.Count == 1 ? "" : "s")} differ from the library right now ({wav} WAV chunk{(wav == 1 ? "" : "s")} / {mp3} MP3 tag{(mp3 == 1 ? "" : "s")}).\n\n{MusicDirector.Core.Services.ChunkSyncService.WriteScopeText}\n\nThe library is not changed. Write these {ids.Count} files now?", "Write file differences", "Write files")) { await PreviewDifferences(); return; }
         await ChunkSyncUi.RunAsync(_main, ids);
         await PreviewDifferences();   // what is left (nothing, unless a file could not be written)
     }

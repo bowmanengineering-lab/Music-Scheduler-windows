@@ -20,6 +20,12 @@ public sealed class WatchAnalyzer : IWatchAnalyzer
     public WatchAnalyzer(Db db, SettingsService settings, AiApplyService apply, IntroDetector? intros, Func<double> eomLevelDb)
     { _db = db; _settings = settings; _apply = apply; _intros = intros; _eomLevelDb = eomLevelDb; }
 
+    private void LogWatch(Tenant t, Song song, string path, string kind, string message)
+    {
+        try { using var c = _db.Open(); Db.Insert(c, new WatchEvent { GroupId = t.GroupId, CategoryId = song.CategoryId, Kind = kind, Path = path, Message = message }); }
+        catch { /* the log must never stop an analysis */ }
+    }
+
     public async Task<WatchAnalysisResult> AnalyzeAsync(Tenant t, Song song, string path, WatchOptions o, CancellationToken ct)
     {
         var done = new List<string>(); var notes = new List<string>(); bool retry = false;
@@ -94,8 +100,21 @@ public sealed class WatchAnalyzer : IWatchAnalyzer
                         // the file's own chunks follow the library (the folder is the watched one: the user chose to let it be written)
                         if (nr.SongIdsToSync is { Count: > 0 } ids)
                         {
-                            var sr = new ChunkSyncService(_db).SyncSongs(t, ids, folder);
-                            if (sr.Failed > 0 || sr.Skipped - sr.NotWav > 0) notes.Add("the file's title / artist chunks were not all updated: " + string.Join("; ", sr.Problems.Take(2)));
+                            // unattended: never rewrite a pile of files quietly. A big change is left for the user to look at; a small one is written and logged.
+                            const int Cap = 25;
+                            if (ids.Count > Cap)
+                            {
+                                var msg = $"{ids.Count} files differ; use Utils > Preview file differences";
+                                notes.Add(msg); LogWatch(t, song, path, "problem", msg);
+                            }
+                            else
+                            {
+                                var sr = new ChunkSyncService(_db).SyncSongs(t, ids, _settings.MusicFolder);   // the real music folder is the guard, not the watched folder
+                                var line = ChunkSyncService.Summarize(sr);
+                                bool bad = sr.NotWritten > 0 || sr.Busy;
+                                LogWatch(t, song, path, bad ? "problem" : "analysed", "title / artist tidied: " + line);
+                                if (bad) notes.Add("the file's title / artist were not all updated: " + line);
+                            }
                         }
                     }
                 }
