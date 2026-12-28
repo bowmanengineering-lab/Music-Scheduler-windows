@@ -14,7 +14,11 @@ public sealed record ChunkSyncResult(int Checked, int Complete, int Written, int
 }
 
 /// <summary>One field of a file that differs from the library: what the file says and what the library says ("" = nothing).</summary>
-public sealed record ChunkDiffField(string Field, string FileSays, string LibrarySays);
+public sealed record ChunkDiffField(string Field, string FileSays, string LibrarySays)
+{
+    /// <summary>The file already holds a value and it is not the library's (a field the file lacks, or a chunk about to be added, is not a conflict).</summary>
+    public bool IsConflict => FileSays != "" && LibrarySays != "will be added" && !string.Equals(FileSays, LibrarySays, StringComparison.Ordinal);
+}
 /// <summary>A song whose file disagrees with the library, with the differing fields. Kind is "WAV chunks" or "MP3 tag".</summary>
 public sealed record ChunkDiff(string SongId, string Title, string Path, string Kind, List<ChunkDiffField> Fields, List<string>? Notes = null);
 /// <summary>A song whose file could not be checked, and why (not found, outside the music folder, in use, unreadable).</summary>
@@ -382,13 +386,13 @@ public sealed class ChunkSyncService
     {
         var sb = new System.Text.StringBuilder();
         static string Row(params string[] cells) => string.Join(",", cells.Select(WatchLogExporter.Cell)) + "\r\n";
-        sb.Append(Row("Song", "Kind", "File", "Field", "File says", "Library says"));
+        sb.Append(Row("Song", "Kind", "File", "Field", "File says", "Library says", "Conflict"));
         foreach (var d in p.Differences)
         {
-            foreach (var f in d.Fields) sb.Append(Row(d.Title, d.Kind, d.Path, f.Field, f.FileSays, f.LibrarySays));
-            foreach (var n in d.Notes ?? new()) sb.Append(Row(d.Title, d.Kind, d.Path, "note", n, ""));
+            foreach (var f in d.Fields) sb.Append(Row(d.Title, d.Kind, d.Path, f.Field, f.FileSays, f.LibrarySays, f.IsConflict ? "CONFLICT" : "missing"));
+            foreach (var n in d.Notes ?? new()) sb.Append(Row(d.Title, d.Kind, d.Path, "note", n, "", ""));
         }
-        foreach (var u in p.Unreadable) sb.Append(Row(u.Title, "not checked", "", "", u.Reason, ""));
+        foreach (var u in p.Unreadable) sb.Append(Row(u.Title, "not checked", "", "", u.Reason, "", ""));
         return sb.ToString();
     }
 

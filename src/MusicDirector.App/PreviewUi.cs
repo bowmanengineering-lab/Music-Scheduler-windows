@@ -13,16 +13,35 @@ public sealed record PreviewRow(string Song, string Field, string FileSays, stri
 public static class PreviewRowBuilder
 {
     /// <summary>The preview as list rows (differences first, then the files that could not be checked), at most <paramref name="max"/> of them.</summary>
-    public static List<PreviewRow> Flatten(ChunkPreview p, int max = 2000)
+    public static List<PreviewRow> Flatten(ChunkPreview p, int max = 2000, bool conflictsOnly = false)
     {
         var rows = new List<PreviewRow>();
-        foreach (var d in p.Differences)
+        foreach (var d in p.Differences.OrderByDescending(x => x.Fields.Any(f => f.IsConflict)))
         {
-            foreach (var f in d.Fields) { if (rows.Count >= max) return rows; rows.Add(new PreviewRow(d.Title + "  (" + d.Kind + ")", f.Field, f.FileSays, f.LibrarySays)); }
-            foreach (var n in d.Notes ?? new()) { if (rows.Count >= max) return rows; rows.Add(new PreviewRow(d.Title + "  (" + d.Kind + ")", "note", n, "")); }
+            foreach (var f in d.Fields.Where(f => !conflictsOnly || f.IsConflict).OrderByDescending(f => f.IsConflict)) { if (rows.Count >= max) return rows; rows.Add(new PreviewRow(d.Title + "  (" + d.Kind + ")", (f.IsConflict ? "CONFLICT: " : "") + f.Field, f.FileSays, f.LibrarySays)); }
+            if (!conflictsOnly) foreach (var n in d.Notes ?? new()) { if (rows.Count >= max) return rows; rows.Add(new PreviewRow(d.Title + "  (" + d.Kind + ")", "note", n, "")); }
         }
-        foreach (var u in p.Unreadable) { if (rows.Count >= max) return rows; rows.Add(new PreviewRow(u.Title, "not checked", u.Reason, "")); }
+        if (!conflictsOnly) foreach (var u in p.Unreadable) { if (rows.Count >= max) return rows; rows.Add(new PreviewRow(u.Title, "not checked", u.Reason, "")); }
         return rows;
+    }
+
+    /// <summary>What is wrong, in bulk: how many files per kind of difference ("WAV chunks: Artist differs 412 files"), biggest first, then the unreadable ones by reason.</summary>
+    public static List<string> Summarize(ChunkPreview p)
+    {
+        var lines = new List<string>();
+        var all = p.Differences.SelectMany(d => d.Fields.Select(f => (d.Kind, f.Field, Conflict: f.IsConflict, d.SongId))).ToList();
+        var files = all.Where(x => x.Conflict).Select(x => x.SongId).Distinct().Count();
+        if (files > 0) lines.Add($"CONFLICTS: {files} file{(files == 1 ? "" : "s")} hold a value that disagrees with the library (writing replaces it with the library's):");
+        foreach (var g in all.Where(x => x.Conflict).GroupBy(x => (x.Kind, x.Field)).OrderByDescending(g => g.Count()).ThenBy(g => g.Key.Field))
+            lines.Add($"    {g.Count()} file{(g.Count() == 1 ? "" : "s")}: {g.Key.Kind}, {g.Key.Field}");
+        var conflicted = all.Where(x => x.Conflict).Select(x => x.SongId).ToHashSet();
+        var miss = all.Where(x => !x.Conflict && !conflicted.Contains(x.SongId)).Select(x => x.SongId).Distinct().Count();
+        if (miss > 0) lines.Add($"Missing only (no conflict): {miss} file{(miss == 1 ? "" : "s")} lack a value the library has (writing just fills it in):");
+        foreach (var g in all.Where(x => !x.Conflict).GroupBy(x => (x.Kind, x.Field)).OrderByDescending(g => g.Count()).ThenBy(g => g.Key.Field))
+            lines.Add($"    {g.Count()} file{(g.Count() == 1 ? "" : "s")}: {g.Key.Kind}, {g.Key.Field}");
+        foreach (var g in p.Unreadable.GroupBy(u => u.Reason).OrderByDescending(g => g.Count()).Take(8))
+            lines.Add($"{g.Count()} not checked: {g.Key}");
+        return lines;
     }
 
     public static int RowCount(ChunkPreview p) => p.Differences.Sum(d => d.Fields.Count + (d.Notes?.Count ?? 0)) + p.Unreadable.Count;
@@ -36,15 +55,18 @@ public sealed class PreviewListWindow : Window
         Title = "Files that differ from the library"; Width = 900; Height = 560; WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false;
         var rows = PreviewRowBuilder.Flatten(p, 2000);
         var list = new ListBox { ItemsSource = rows, Margin = new Thickness(0, 6) };
+        var onlyConflicts = new CheckBox { Content = "Show only conflicts (the file holds a different value than the library)" };
+        var empty = new TextBlock { Text = "No conflicts: nothing in these files disagrees with the library.", IsVisible = false, Opacity = 0.7 };
+        onlyConflicts.IsCheckedChanged += (_, _) => { var only = onlyConflicts.IsChecked == true; var r = PreviewRowBuilder.Flatten(p, 2000, only); list.ItemsSource = r; empty.IsVisible = only && r.Count == 0; };
         list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<PreviewRow>((r, _) =>
         {
-            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("260,120,*,*"), Margin = new Thickness(2, 1) };
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("240,190,*,*"), Margin = new Thickness(2, 1) };
             TextBlock Cell(string t, int col, bool muted = false) { var tb = new TextBlock { Text = t, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 8, 0), Opacity = muted ? 0.7 : 1 }; Grid.SetColumn(tb, col); return tb; }
             if (r is null) return g;
             g.Children.Add(Cell(r.Song, 0)); g.Children.Add(Cell(r.Field, 1, true)); g.Children.Add(Cell(r.FileSays, 2)); g.Children.Add(Cell(r.LibrarySays, 3));
             return g;
         });
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("260,120,*,*"), Margin = new Thickness(8, 0, 8, 0) };
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("240,190,*,*"), Margin = new Thickness(8, 0, 8, 0) };
         string[] heads = { "Song", "Field", "File says", "Library says" };
         for (int i = 0; i < 4; i++) { var tb = new TextBlock { Text = heads[i], FontWeight = FontWeight.SemiBold }; Grid.SetColumn(tb, i); header.Children.Add(tb); }
         var close = new Button { Content = "Close", MinWidth = 80, HorizontalAlignment = HorizontalAlignment.Right };
@@ -52,7 +74,7 @@ public sealed class PreviewListWindow : Window
         var more = PreviewRowBuilder.RowCount(p) > rows.Count ? $"Showing the first {rows.Count} of {PreviewRowBuilder.RowCount(p)} lines. " : "";
         var dock = new DockPanel { Margin = new Thickness(16) };
         DockPanel.SetDock(close, Dock.Bottom); dock.Children.Add(close);
-        var top = new StackPanel { Spacing = 4, Children = { new TextBlock { Text = heading, FontSize = 14, FontWeight = FontWeight.SemiBold }, new TextBlock { Text = more + "Nothing here has been written: this only shows what a sync would change.", Opacity = 0.7, TextWrapping = TextWrapping.Wrap }, header } };
+        var top = new StackPanel { Spacing = 4, Children = { new TextBlock { Text = heading, FontSize = 14, FontWeight = FontWeight.SemiBold }, new ScrollViewer { MaxHeight = 150, Content = new TextBlock { Text = $"{p.Differences.Count} file{(p.Differences.Count == 1 ? "" : "s")} differ" + (p.Unreadable.Count > 0 ? $", {p.Unreadable.Count} could not be checked" : "") + (PreviewRowBuilder.Summarize(p) is { Count: > 0 } sm ? ":\n" + string.Join("\n", sm) : "."), TextWrapping = TextWrapping.Wrap, FontSize = 12 } }, new TextBlock { Text = more + "Nothing here has been written: this only shows what a sync would change.", Opacity = 0.7, TextWrapping = TextWrapping.Wrap }, onlyConflicts, empty, header } };
         DockPanel.SetDock(top, Dock.Top); dock.Children.Add(top);
         dock.Children.Add(list);
         Content = dock;

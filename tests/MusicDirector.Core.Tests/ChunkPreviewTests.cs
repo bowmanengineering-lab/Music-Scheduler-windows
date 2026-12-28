@@ -121,8 +121,21 @@ public class ChunkPreviewTests
             new() { new ChunkDiff("1", "Title, with \"quotes\"", @"C:\m\a.wav", "WAV chunks", new() { new ChunkDiffField("title (CART)", "old\nline", "=cmd()") }) },
             new() { new ChunkUnreadable("2", "Gone", "audio file not found") }, false);
         var csv = ChunkSyncService.PreviewToCsv(p);
-        Assert.StartsWith("Song,Kind,File,Field,File says,Library says\r\n", csv);
+        Assert.StartsWith("Song,Kind,File,Field,File says,Library says,Conflict\r\n", csv);
         Assert.Contains("\"Title, with \"\"quotes\"\"\",WAV chunks,C:\\m\\a.wav,title (CART),\"old\nline\",'=cmd()", csv);   // quoted, doubled quotes, no formula
         Assert.Contains("Gone,not checked,,,audio file not found,", csv);
+    }
+
+    [Fact]
+    public void A_conflict_is_a_value_the_file_holds_that_differs_and_the_csv_says_so()
+    {
+        Assert.True(new ChunkDiffField("title (CART)", "Old", "New").IsConflict);
+        Assert.True(new ChunkDiffField("title (CART)", "missing", "New").IsConflict);   // a song really titled "missing" is still a conflict
+        Assert.False(new ChunkDiffField("year (SCOT)", "", "1999").IsConflict);          // lacks a value: just filled in
+        Assert.False(new ChunkDiffField("CART chunk", "missing", "will be added").IsConflict);
+        var p = new ChunkPreview(1, new() { new ChunkDiff("1", "S", @"C:\m.wav", "WAV chunks", new() { new ChunkDiffField("title (CART)", "Old", "New"), new ChunkDiffField("year (SCOT)", "", "1999") }) }, new(), false);
+        var csv = ChunkSyncService.PreviewToCsv(p);
+        Assert.Contains("title (CART),Old,New,CONFLICT", csv);
+        Assert.Contains("year (SCOT),,1999,missing", csv);
     }
 }
