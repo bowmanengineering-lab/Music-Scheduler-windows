@@ -225,7 +225,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
         var ids = fresh.Differences.Select(d => d.SongId).ToList();
         var wav = fresh.Differences.Count(d => d.Kind == "WAV chunks"); var mp3 = fresh.Differences.Count - wav;
         if (!await Dialogs.ConfirmAsync($"{ids.Count} audio file{(ids.Count == 1 ? "" : "s")} differ from the library right now ({wav} WAV chunk{(wav == 1 ? "" : "s")} / {mp3} MP3 tag{(mp3 == 1 ? "" : "s")}).\n\n{MusicDirector.Core.Services.ChunkSyncService.WriteScopeText}\n\nThe library is not changed. Write these {ids.Count} files now?", "Write file differences", "Write files")) { await PreviewDifferences(); return; }
-        await ChunkSyncUi.RunAsync(_main, ids);
+        await ChunkSyncUi.RunAsync(_main, ids, timers: true);
         await PreviewDifferences();   // what is left (nothing, unless a file could not be written)
     }
 

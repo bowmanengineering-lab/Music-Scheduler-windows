@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using MusicDirector.Core.Data;
 using MusicDirector.Core.Models;
 using MusicDirector.Core.Scanner;
 using MusicDirector.Core.Services;
@@ -137,5 +138,45 @@ public class ChunkPreviewTests
         var csv = ChunkSyncService.PreviewToCsv(p);
         Assert.Contains("title (CART),Old,New,CONFLICT", csv);
         Assert.Contains("year (SCOT),,1999,missing", csv);
+    }
+
+    [Fact]
+    public void IntroAndEomArePreviewedAndWrittenLikeTitleAndArtist_MissingThenConflict()
+    {
+        using var l = new Lib();
+        var a = l.Wav("Timed", "t.wav", 1979);
+        var b = l.Wav("Untimed", "u.wav", 1979);   // the library has no intro/EOM for this one: nothing to write
+        var svc = new ChunkSyncService(l.Env.Db);
+        using (var c = l.Env.Db.Open()) Db.Execute(c, "UPDATE songs SET intro_duration_ms = 1000, segue_point_ms = 2500 WHERE id = @i", new { i = a.Id });
+
+        var p = svc.PreviewDifferences(l.Env.T, l.Env.Dir, new[] { a.Id, b.Id });
+        var d = Assert.Single(p.Differences);
+        Assert.Equal("Timed", d.Title);
+        Assert.Contains(d.Fields, f => f.Field == "intro (CART)" && f.FileSays == "" && f.LibrarySays == "1 s" && !f.IsConflict);
+        Assert.Contains(d.Fields, f => f.Field == "EOM (CART)" && f.FileSays == "" && f.LibrarySays == "2.5 s" && !f.IsConflict);
+        Assert.Contains(d.Fields, f => f.Field == "intro (SCOT)" && f.LibrarySays == "1 s");
+        Assert.Contains(d.Fields, f => f.Field == "EOM (SCOT)" && f.LibrarySays == "2.5 s");
+
+        Assert.Equal(1, svc.SyncSongs(l.Env.T, new[] { a.Id, b.Id }, l.Env.Dir, timers: true).Written);
+        Assert.Empty(svc.PreviewDifferences(l.Env.T, l.Env.Dir, new[] { a.Id, b.Id }).Differences);   // preview, sync, preview = empty
+
+        // the library changes: the file now holds a different value, which is a conflict
+        using (var c = l.Env.Db.Open()) Db.Execute(c, "UPDATE songs SET intro_duration_ms = 2000, segue_point_ms = 2200 WHERE id = @i", new { i = a.Id });
+        var q = Assert.Single(svc.PreviewDifferences(l.Env.T, l.Env.Dir, new[] { a.Id, b.Id }).Differences);
+        Assert.Contains(q.Fields, f => f.Field == "intro (CART)" && f.FileSays == "1 s" && f.LibrarySays == "2 s" && f.IsConflict);
+        Assert.Contains(q.Fields, f => f.Field == "EOM (CART)" && f.FileSays == "2.5 s" && f.LibrarySays == "2.2 s" && f.IsConflict);
+        Assert.Equal(1, svc.SyncSongs(l.Env.T, new[] { a.Id }, l.Env.Dir, timers: true).Written);
+        Assert.Empty(svc.PreviewDifferences(l.Env.T, l.Env.Dir, new[] { a.Id, b.Id }).Differences);
+    }
+
+    [Fact]
+    public void AnEditsOrTidysSyncLeavesTheFilesTimersAlone_OnlyTheExplicitWriteTouchesThem()
+    {
+        using var l = new Lib();
+        var a = l.Wav("Timed", "t2.wav", 1979);
+        using (var c = l.Env.Db.Open()) Db.Execute(c, "UPDATE songs SET intro_duration_ms = 1000 WHERE id = @i", new { i = a.Id });
+        var svc = new ChunkSyncService(l.Env.Db);
+        Assert.Equal(0, svc.SyncSongs(l.Env.T, new[] { a.Id }, l.Env.Dir).Written);      // the default sync is text only
+        Assert.Equal(1, svc.SyncSongs(l.Env.T, new[] { a.Id }, l.Env.Dir, timers: true).Written);
     }
 }

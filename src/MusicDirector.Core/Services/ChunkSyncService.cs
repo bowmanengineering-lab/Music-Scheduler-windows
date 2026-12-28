@@ -42,7 +42,7 @@ public sealed class ChunkSyncService
     private SemaphoreSlim WriteGate => Gates.GetValue(_db, _ => new SemaphoreSlim(1, 1));   // one per database: in the app that is one for the whole process
 
     /// <summary>What every confirmation says about the write, exactly.</summary>
-    public const string WriteScopeText = "Every text field that differs between the library and the file will be written (WAV: title, artist, cut #, year; MP3: title, artist, album, genre, year, BPM); WAV files without CART/SCOT chunks get them; files are changed in place.";
+    public const string WriteScopeText = "Every text field that differs between the library and the file will be written (WAV: title, artist, cut #, year, intro and EOM in CART and SCOT; MP3: title, artist, album, genre, year, BPM); WAV files without CART/SCOT chunks get them; files are changed in place.";
 
     private sealed record SharedFile(bool Conflict, string Message);
 
@@ -111,8 +111,8 @@ public sealed class ChunkSyncService
     /// Only the text fields are compared, and only a file that differs is written (an unchanged file keeps its modified time). The file rules are the song editor's
     /// (<see cref="Ai.AiApplyService.CartWriteTarget"/>): WAV only, inside the music folder, not ambiguous. A file that cannot be written is reported, never skipped silently.
     /// </summary>
-    public ChunkSyncResult SyncSongs(Tenant t, IReadOnlyCollection<string> songIds, string musicFolder, IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default)
-        => Run(t, null, false, musicFolder, false, progress, ct, 4, replaceAll: true, onlySongIds: songIds, textOnly: true);
+    public ChunkSyncResult SyncSongs(Tenant t, IReadOnlyCollection<string> songIds, string musicFolder, IProgress<ChunkSyncProgress>? progress = null, CancellationToken ct = default, bool timers = false)
+        => Run(t, null, false, musicFolder, false, progress, ct, 4, replaceAll: true, onlySongIds: songIds, textOnly: !timers);
 
     /// <summary>How many of these songs have a WAV file and how many an MP3 (the files SyncSongs may rewrite).</summary>
     public (int Wav, int Mp3) CountAudioFiles(Tenant t, IReadOnlyCollection<string> songIds)
@@ -221,31 +221,12 @@ public sealed class ChunkSyncService
                     bool hasCart = cartNow is not null;
                     bool hasScot = RiffParser.FindChunk(path, "scot") is not null;
                     int? sr = parsed.Fmt?.SampleRate ?? RiffParser.ReadSampleRate(path);
-                    int intro = s.IntroDurationMs ?? 0, eom = s.SeguePointMs;
                     int audioMs = parsed.DurationMs > 0 ? parsed.DurationMs : s.DurationMs;
-                    // a value that does not fit the audio is not written into the file (the reader would ignore it anyway)
-                    if (audioMs > 0 && intro >= audioMs) { Note(problems, $"{label}: library intro is longer than the song, not written"); intro = 0; }
-                    if (audioMs > 0 && eom >= audioMs) { Note(problems, $"{label}: library EOM is past the end of the song, not written"); eom = 0; }
-                    int cartIntro = cartNow?.IntroMs(sr ?? 44100) ?? 0, cartEom = cartNow?.SegueMs(sr ?? 44100) ?? 0;
-                int? scotIntroNow = hasScot ? RiffParser.ScotTimerMs(path, "INT") : null, scotEomNow = hasScot ? RiffParser.ScotTimerMs(path, "SEG") : null;
-                bool scotIntroFits = intro >= 500 && intro < 99500 && hasScot, scotEomFits = eom >= 50 && hasScot;   // the SCOT chunk holds whole seconds, 1 to 99
-                bool cartIntroMissing, cartEomMissing, scotIntroMissing, scotEomMissing;
-                if (replaceAll)
-                {
-                    // every selected song is made to match the library: a chunk whose value already agrees is left alone
-                    cartIntroMissing = intro > 0 && Math.Abs(cartIntro - intro) > 2;
-                    cartEomMissing = eom > 0 && Math.Abs(cartEom - eom) > 2;
-                    scotIntroMissing = scotIntroFits && scotIntroNow != (int)Math.Round(intro / 1000.0, MidpointRounding.AwayFromZero) * 1000;
-                    scotEomMissing = scotEomFits && scotEomNow != (int)Math.Round(eom / 100.0, MidpointRounding.AwayFromZero) * 100;
-                }
-                else
-                {
-                    cartIntroMissing = intro > 0 && cartIntro <= 0;
-                    cartEomMissing = eom > 0 && cartEom <= 0;
-                    scotIntroMissing = scotIntroFits && scotIntroNow is 0;
-                    scotEomMissing = scotEomFits && scotEomNow is 0;
-                }
-                if (textOnly) cartIntroMissing = cartEomMissing = scotIntroMissing = scotEomMissing = false;   // only title, artist, cut id and year are being synced
+                    var plan = PlanTimers(s, path, audioMs, cartNow, hasScot, sr, replaceAll);
+                    foreach (var pn in plan.Notes) Note(problems, $"{label}: {pn}");
+                    int intro = plan.Intro, eom = plan.Eom;
+                    bool cartIntroMissing = plan.CartIntro, cartEomMissing = plan.CartEom, scotIntroMissing = plan.ScotIntro, scotEomMissing = plan.ScotEom;
+                    if (textOnly) cartIntroMissing = cartEomMissing = scotIntroMissing = scotEomMissing = false;   // only title, artist, cut id and year are being synced
                 // title, artist and cut id: missing from a chunk (or, with replace-all, different from the library)
                 var libArtist = artists.GetValueOrDefault(s.ArtistId ?? "") ?? "";
                 bool textMissing = TextDiffs(s, libArtist, replaceAll, cartNow, parsed.Scot).Count > 0;   // the one comparison the preview uses too
@@ -291,6 +272,50 @@ public sealed class ChunkSyncService
         catch (OperationCanceledException) { return new(done, complete, written, added, skipped, failed, problems, true, notWav); }
         progress?.Report(new(done, songs.Count, ""));
         return new(done, complete, written, added, skipped, failed, problems, false, notWav);
+    }
+
+    internal readonly record struct TimerPlan(int Intro, int Eom, bool CartIntro, bool CartEom, bool ScotIntro, bool ScotEom, int CartIntroNow, int CartEomNow, int? ScotIntroNow, int? ScotEomNow, List<string> Notes);
+
+    /// <summary>Which of a WAV's four timers (CART and SCOT, intro and EOM) the sync would write: the one comparison the sync and the preview share. The library's value is not written when it does not fit the audio
+    /// (intro/EOM at or past the end); a library value of 0 means "not set" and never overwrites the file. SCOT holds whole seconds (intro, 1 to 99) and tenths (EOM).</summary>
+    internal static TimerPlan PlanTimers(Song s, string path, int audioMs, RiffParser.CartChunk? cartNow, bool hasScot, int? sr, bool replaceAll)
+    {
+        var notes = new List<string>();
+        int intro = s.IntroDurationMs ?? 0, eom = s.SeguePointMs;
+        if (audioMs > 0 && intro >= audioMs) { notes.Add("library intro is longer than the song, not written"); intro = 0; }
+        if (audioMs > 0 && eom >= audioMs) { notes.Add("library EOM is past the end of the song, not written"); eom = 0; }
+        int cartIntro = cartNow?.IntroMs(sr ?? 44100) ?? 0, cartEom = cartNow?.SegueMs(sr ?? 44100) ?? 0;
+        int? scotIntroNow = hasScot ? RiffParser.ScotTimerMs(path, "INT") : null, scotEomNow = hasScot ? RiffParser.ScotTimerMs(path, "SEG") : null;
+        bool scotIntroFits = intro >= 500 && intro < 99500 && scotIntroNow is not null, scotEomFits = eom >= 50 && scotEomNow is not null;   // a SCOT chunk too small to hold the field reads null: nothing can be written there
+        bool ci, ce, si, se;
+        if (replaceAll)
+        {
+            ci = intro > 0 && Math.Abs(cartIntro - intro) > 2;
+            ce = eom > 0 && Math.Abs(cartEom - eom) > 2;
+            si = scotIntroFits && scotIntroNow != (int)Math.Round(intro / 1000.0, MidpointRounding.AwayFromZero) * 1000;
+            se = scotEomFits && scotEomNow != (int)Math.Round(eom / 100.0, MidpointRounding.AwayFromZero) * 100;
+        }
+        else
+        {
+            ci = intro > 0 && cartIntro <= 0;
+            ce = eom > 0 && cartEom <= 0;
+            si = scotIntroFits && scotIntroNow is 0;
+            se = scotEomFits && scotEomNow is 0;
+        }
+        return new(intro, eom, ci, ce, si, se, cartIntro, cartEom, scotIntroNow, scotEomNow, notes);
+    }
+
+    private static string Secs(int ms) => ms <= 0 ? "" : (ms / 1000.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " s";
+
+    /// <summary>The timer rows of the preview: what each chunk holds and what the sync would write ("" = nothing in the file).</summary>
+    internal static List<ChunkDiffField> TimerDiffs(TimerPlan p)
+    {
+        var l = new List<ChunkDiffField>();
+        if (p.CartIntro) l.Add(new("intro (CART)", Secs(p.CartIntroNow), Secs(p.Intro)));
+        if (p.CartEom) l.Add(new("EOM (CART)", Secs(p.CartEomNow), Secs(p.Eom)));
+        if (p.ScotIntro) l.Add(new("intro (SCOT)", Secs(p.ScotIntroNow ?? 0), Secs((int)Math.Round(p.Intro / 1000.0, MidpointRounding.AwayFromZero) * 1000)));
+        if (p.ScotEom) l.Add(new("EOM (SCOT)", Secs(p.ScotEomNow ?? 0), Secs((int)Math.Round(p.Eom / 100.0, MidpointRounding.AwayFromZero) * 100)));
+        return l;
     }
 
     /// <summary>
@@ -364,10 +389,14 @@ public sealed class ChunkSyncService
                         var parsed = RiffParser.ParseFile(path);
                         var cartNow = RiffParser.ReadCartChunk(path);
                         fields = TextDiffs(s, libArtist, true, cartNow, parsed.Scot);
+                        var hasScotNow = RiffParser.FindChunk(path, "scot") is not null;
+                        var tp = PlanTimers(s, path, parsed.DurationMs > 0 ? parsed.DurationMs : s.DurationMs, cartNow, hasScotNow, parsed.Fmt?.SampleRate ?? RiffParser.ReadSampleRate(path), true);
+                        fields.AddRange(TimerDiffs(tp));
+                        if (tp.Notes.Count > 0) notes = new List<string>(tp.Notes);
                         // a file with no CART or SCOT chunk is given one by the sync, which writes the file
                         if (RiffParser.FindChunk(path, "scot") is null) fields.Insert(0, new ChunkDiffField("SCOT chunk", "missing", "will be added"));
                         if (cartNow is null) fields.Insert(0, new ChunkDiffField("CART chunk", "missing", "will be added"));
-                        if (fields.Count > 0) { var longNotes = LongValueNotes(s, libArtist); if (longNotes.Count > 0) notes = longNotes; }
+                        if (fields.Count > 0) { var longNotes = LongValueNotes(s, libArtist); if (longNotes.Count > 0) notes = (notes ?? new List<string>()).Concat(longNotes).ToList(); }
                     }
                     if (fields.Count > 0) lock (diffs) diffs.Add(new ChunkDiff(s.Id, label, path, kind, fields, notes));
                 }

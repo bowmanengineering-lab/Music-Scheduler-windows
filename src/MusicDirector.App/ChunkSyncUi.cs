@@ -7,7 +7,7 @@ namespace MusicDirector.App;
 /// and say what happened. The library change is never undone by a file that cannot be written: it is listed, and the Utils chunk sync can repair it later.</summary>
 internal static class ChunkSyncUi
 {
-    public static async Task RunAsync(MainViewModel main, IReadOnlyCollection<string> songIds)
+    public static async Task RunAsync(MainViewModel main, IReadOnlyCollection<string> songIds, bool timers = false)
     {
         if (songIds.Count == 0) return;
         try
@@ -23,7 +23,7 @@ internal static class ChunkSyncUi
             try
             {
                 var progress = new Progress<ChunkSyncProgress>(p => win?.Report(p));
-                result = await Task.Run(() => main.State.ChunkSync.SyncSongs(tenant, songIds, folder, progress, cts.Token));
+                result = await Task.Run(() => main.State.ChunkSync.SyncSongs(tenant, songIds, folder, progress, cts.Token, timers));
             }
             finally { win?.Finish(); }
             var text = ChunkSyncService.Summarize(result);

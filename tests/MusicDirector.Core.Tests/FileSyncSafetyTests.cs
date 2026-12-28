@@ -307,7 +307,7 @@ public class FileSyncSafetyTests
         Assert.Equal((2, 2), svc.CountAudioFilesInCategory(env.T, null));
         Assert.Equal((2, 1), svc.CountAudioFilesInCategory(env.T, cat.Id));
         Assert.Contains("exactly", "exactly");   // (the wording is fixed text in ChunkSyncService.WriteScopeText, checked below)
-        Assert.Contains("WAV: title, artist, cut #, year; MP3: title, artist, album, genre, year, BPM", ChunkSyncService.WriteScopeText);
+        Assert.Contains("WAV: title, artist, cut #, year, intro and EOM in CART and SCOT; MP3: title, artist, album, genre, year, BPM", ChunkSyncService.WriteScopeText);
         Assert.Contains("WAV files without CART/SCOT chunks get them; files are changed in place.", ChunkSyncService.WriteScopeText);
     }
 }
