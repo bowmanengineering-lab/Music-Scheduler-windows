@@ -98,7 +98,7 @@ public sealed class WeekGridControl : Control
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (!_painting) return;
+        if (!_painting) { ToolTip.SetTip(this, NameAt(e.GetPosition(this))); return; }
         var p = e.GetPosition(this);
         var c = ClampCell(p);
         if (_corner != c) { _corner = c; InvalidateVisual(); }
@@ -180,8 +180,8 @@ public sealed class WeekGridControl : Control
                 IBrush fill = emptyBrush;
                 if (id is not null)
                 {
-                    if (clocks.TryGetValue(id, out var cl)) { fill = new SolidColorBrush(ParseColor(cl.Color)); label = Trunc(cl.Name); }
-                    else { fill = new SolidColorBrush(ParseColor("#555555")); label = Trunc(id); }
+                    if (clocks.TryGetValue(id, out var cl)) { fill = new SolidColorBrush(ParseColor(cl.Color)); label = Fit(cl.Name, cw); }
+                    else { fill = new SolidColorBrush(ParseColor("#555555")); label = Fit(id, cw); }
                 }
                 ctx.FillRectangle(fill, rect, 2);
                 bool inSel = sel is { } s && d >= s.d0 && d <= s.d1 && h >= s.h0 && h <= s.h1;
@@ -199,7 +199,7 @@ public sealed class WeekGridControl : Control
                         var col = brushClock is not null ? ParseColor(brushClock.Color) : Color.Parse("#555555");
                         ctx.FillRectangle(new SolidColorBrush(col, 0.75), rect, 2);
                         ctx.DrawRectangle(new Pen(new SolidColorBrush(Colors.White, 0.6), 1, new DashStyle(new double[] { 2, 2 }, 0)), rect, 2);
-                        label = brushClock is not null ? Trunc(brushClock.Name) : "";
+                        label = brushClock is not null ? Fit(brushClock.Name, cw) : "";
                     }
                     else
                     {
@@ -216,5 +216,33 @@ public sealed class WeekGridControl : Control
             }
     }
 
-    private static string Trunc(string s) => s.Length > 8 ? s[..7] + "…" : s;
+    /// <summary>The clock's name cut to what the cell can show (about 5.5 px a character at 9 pt bold). When it will not fit, the code in the name's last
+    /// brackets ("Weekday Morning 1 (A1)" shows as "A1") says which clock it is, instead of a cut-off name every weekday clock shares.</summary>
+    private static string Fit(string s, double cellWidth)
+    {
+        int max = (int)Math.Max(3, (cellWidth - 8) / 5.5);
+        if (s.Length <= max) return s;
+        int open = s.LastIndexOf('(');
+        if (open >= 0 && s.EndsWith(')') && s.Length - open - 2 > 0)
+        {
+            var code = s.Substring(open + 1, s.Length - open - 2);
+            var head = s[..open].TrimEnd();
+            var tail = " (" + code + ")";
+            if (head.Length + tail.Length > max) head = head[..Math.Max(1, max - tail.Length - 1)].TrimEnd() + "…";
+            var combined = head + tail;
+            return combined.Length <= max ? combined : code;
+        }
+        return s[..(max - 1)] + "…";
+    }
+
+    /// <summary>Full name of the clock in a cell, for the tooltip.</summary>
+    private string? NameAt(Point p)
+    {
+        var cell = HitCell(p);
+        if (cell is not { } c || Slots is null || Slots.Count != 168) return null;
+        var id = Slots[c.Day * 24 + c.Hour];
+        if (id is null) return null;
+        var cl = (Clocks ?? Array.Empty<ClockSwatch>()).FirstOrDefault(x => x.Id == id);
+        return cl?.Name ?? id;
+    }
 }
