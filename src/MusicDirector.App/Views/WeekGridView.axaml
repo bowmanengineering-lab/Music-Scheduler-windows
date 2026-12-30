@@ -40,12 +40,14 @@
       <Setter Property="Background" Value="{DynamicResource MdAccentLight}" />
     </Style>
   </UserControl.Styles>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
   <DockPanel>
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
       <Button DockPanel.Dock="Right" Content="+ New Grid" Command="{Binding NewGridCommand}" />
       <TextBlock Classes="h1" Text="Week Program Grid" VerticalAlignment="Center" />
     </DockPanel>
-    <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Grids}" Margin="0,0,0,10">
+    <ScrollViewer DockPanel.Dock="Top" MaxHeight="120" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10">
+    <ItemsControl ItemsSource="{Binding Grids}">
       <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="vm:GridTab">
@@ -60,6 +62,7 @@
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
+    </ScrollViewer>
     <TextBlock DockPanel.Dock="Top" Classes="muted" Text="No grids yet — create one to get started." IsVisible="{Binding !HasGrids}" Margin="0,0,0,10" />
 
     <Border DockPanel.Dock="Top" Classes="card" IsVisible="{Binding ShowForm}" Margin="0,0,0,10">
@@ -102,6 +105,7 @@
           </StackPanel>
         </DockPanel>
         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,0,0,1" Padding="0,0,0,8" Margin="0,0,0,8">
+          <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
           <ItemsControl ItemsSource="{Binding Brushes}">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
@@ -118,9 +122,11 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          </ScrollViewer>
         </Border>
-        <ctl:WeekGridControl x:Name="Grid" MinHeight="300" EmptyBrush="{DynamicResource MdSurface2}" LabelBrush="{DynamicResource MdTextMuted}" />
+        <ctl:WeekGridControl x:Name="Grid" Height="720" MinHeight="300" EmptyBrush="{DynamicResource MdSurface2}" LabelBrush="{DynamicResource MdTextMuted}" />
       </DockPanel>
     </Border>
   </DockPanel>
+  </ScrollViewer>
 </UserControl>
