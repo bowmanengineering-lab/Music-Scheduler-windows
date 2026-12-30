@@ -9,6 +9,7 @@ namespace MusicDirector.App.Views;
 public partial class WeekGridView : UserControl
 {
     private WeekGridViewModel? _vm;
+    private string? _lastActive;
 
     public WeekGridView()
     {
@@ -17,6 +18,7 @@ public partial class WeekGridView : UserControl
         Grid.RangePainted += (d0, d1, h0, h1) => { _vm?.PaintRange(d0, d1, h0, h1); Grid.Refresh(); };
         Grid.DayClicked += d => { _vm?.FillDay(d); Grid.Refresh(); };
         Grid.HourClicked += h => { _vm?.FillHour(h); Grid.Refresh(); };
+        Grid.RangeErased += (d0, d1, h0, h1) => { _vm?.EraseRange(d0, d1, h0, h1); Grid.Refresh(); };
         // Drag-painting past the top or bottom edge scrolls the page so the far cells can be reached
         Grid.AutoScrollRequested += dy =>
         {
@@ -39,7 +41,7 @@ public partial class WeekGridView : UserControl
 
     private void OnVmChanged(object? s, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(WeekGridViewModel.BrushClockId) or nameof(WeekGridViewModel.Slots)) Sync();
+        if (e.PropertyName is nameof(WeekGridViewModel.BrushClockId) or nameof(WeekGridViewModel.SelectMode) or nameof(WeekGridViewModel.Slots) or nameof(WeekGridViewModel.Active)) Sync();
     }
 
     private void Sync()
@@ -48,6 +50,8 @@ public partial class WeekGridView : UserControl
         Grid.Slots = _vm.Slots;
         Grid.Clocks = _vm.Clocks;
         Grid.BrushClockId = _vm.BrushClockId;
+        Grid.SelectMode = _vm.SelectMode;
+        if (_vm.Active?.Id != _lastActive) { _lastActive = _vm.Active?.Id; Grid.ClearSelection(); }
         Grid.Refresh();
     }
 

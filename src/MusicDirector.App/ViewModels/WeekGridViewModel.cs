@@ -20,10 +20,12 @@ public sealed partial class BrushChoice : ObservableObject
 {
     public ClockSwatch? Clock { get; }
     [ObservableProperty] private bool _isSelected;
-    public BrushChoice(ClockSwatch? c) => Clock = c;
-    public string Name => Clock?.Name ?? "Erase";
-    public string Color => Clock?.Color ?? "#3a3f4a";
-    public bool IsErase => Clock is null;
+    /// <summary>The Select tool: clicking or dragging selects hours (nothing is painted); Delete then clears the selected hours.</summary>
+    public bool IsSelectTool { get; }
+    public BrushChoice(ClockSwatch? c, bool selectTool = false) { Clock = c; IsSelectTool = selectTool; }
+    public string Name => IsSelectTool ? "Select" : Clock?.Name ?? "Erase";
+    public string Color => IsSelectTool ? "#2c7be5" : Clock?.Color ?? "#3a3f4a";
+    public bool IsErase => Clock is null && !IsSelectTool;
 }
 
 public sealed partial class WeekGridViewModel : ViewModelBase
@@ -74,9 +76,10 @@ public sealed partial class WeekGridViewModel : ViewModelBase
         {
             Clocks = clocks.Select((c, i) => new ClockSwatch(c.Id, c.Name, Palette[i % Palette.Length])).ToList();
             Brushes.Clear();
-            Brushes.Add(new BrushChoice(null) { IsSelected = BrushClockId is null });
-            foreach (var c in Clocks) Brushes.Add(new BrushChoice(c) { IsSelected = c.Id == BrushClockId });
-            if (BrushClockId is not null && Clocks.All(c => c.Id != BrushClockId)) { BrushClockId = null; Brushes[0].IsSelected = true; }
+            Brushes.Add(new BrushChoice(null, selectTool: true) { IsSelected = SelectMode });
+            Brushes.Add(new BrushChoice(null) { IsSelected = !SelectMode && BrushClockId is null });
+            foreach (var c in Clocks) Brushes.Add(new BrushChoice(c) { IsSelected = !SelectMode && c.Id == BrushClockId });
+            if (!SelectMode && BrushClockId is not null && Clocks.All(c => c.Id != BrushClockId)) { BrushClockId = null; SelectMode = true; Brushes[0].IsSelected = true; }
             Grids.Clear();
             foreach (var g in grids) Grids.Add(new GridTab(g) { IsActive = g.Id == Active?.Id });
             OnPropertyChanged(nameof(HasGrids));
@@ -138,7 +141,19 @@ public sealed partial class WeekGridViewModel : ViewModelBase
     private void SelectBrush(BrushChoice b)
     {
         foreach (var x in Brushes) x.IsSelected = ReferenceEquals(x, b);
+        SelectMode = b.IsSelectTool;
         BrushClockId = b.Clock?.Id;
+    }
+
+    /// <summary>True while the Select tool is active: clicks select hours and paint nothing (the default, so a stray click never changes the grid).</summary>
+    [ObservableProperty] private bool _selectMode = true;
+
+    /// <summary>Clear the clock from the selected hours only (the Delete key); other hours and the grid itself are untouched.</summary>
+    public void EraseRange(int d0, int d1, int h0, int h1)
+    {
+        if (Active is null) return;
+        for (int d = d0; d <= d1; d++) for (int h = h0; h <= h1; h++) Slots[d * 24 + h] = null;
+        Dirty = true; SlotsVersion++;
     }
 
     public void PaintRange(int d0, int d1, int h0, int h1)
@@ -218,7 +233,10 @@ public sealed partial class WeekGridViewModel : ViewModelBase
     private async Task Delete()
     {
         if (Active is null) return;
-        if (!await Dialogs.ConfirmAsync($"Delete grid \"{Active.Name}\"?", "Delete grid", "Delete")) return;
+        var warn = $"Delete the whole grid \"{Active.Name}\"?\n\nThis removes the grid and all its hour assignments for the week. It cannot be undone."
+                   + (Active.IsDefault ? "\n\nThis is the DEFAULT grid: days without a special grid have no clock assignments until another grid is made the default." : "")
+                   + "\n\nTo take one clock out of the week, use the Erase swatch and click the hours instead.";
+        if (!await Dialogs.ConfirmAsync(warn, "Delete grid", "Delete the whole grid")) return;
         var id = Active.Id;
         await RunAsync(() =>
         {
