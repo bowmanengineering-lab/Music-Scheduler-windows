@@ -332,7 +332,9 @@ public sealed class AppSettings : Entity
     [Col("as_played_format"), JsonCol] public JsonNode? AsPlayedFormat { get; set; }
     [Col("as_played_auto")] public bool AsPlayedAuto { get; set; }
     /// <summary>HH:mm each day when the previous day's as-played file is reconciled automatically.</summary>
-    [Col("as_played_time")] public string? AsPlayedTime { get; set; } = "02:00";
+    [Col("as_played_time")] public string? AsPlayedTime { get; set; } = "09:00";
+    /// <summary>Which file the daily run reads: 0 = the one dated today (the export is named for the day it is made and covers the previous 24 hours), 1 = dated yesterday.</summary>
+    [Col("as_played_day_offset")] public int AsPlayedDayOffset { get; set; }
     /// <summary>Per station, the last day reconciled automatically: "stationId=yyyy-MM-dd" entries joined by ";".</summary>
     [Col("as_played_last_run")] public string? AsPlayedLastRun { get; set; } = "";
 

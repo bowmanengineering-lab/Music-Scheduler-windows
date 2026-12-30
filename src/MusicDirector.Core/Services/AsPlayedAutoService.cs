@@ -4,8 +4,8 @@ using MusicDirector.Core.Models;
 namespace MusicDirector.Core.Services;
 
 /// <summary>
-/// Reconciles by itself, once a day, while the program is open and the setting is on: from the set time (02:00 by default) it reconciles YESTERDAY's
-/// as-played file, once the automation has finished writing it (see <see cref="AsPlayedService.Decide"/>). It looks again every minute until it has
+/// Reconciles by itself, once a day, while the program is open and the setting is on: from the set time (09:00 by default) it reconciles the file dated TODAY (or yesterday, a setting; the automation names its export for the day it is made, covering the previous 24 hours)
+/// once the automation has finished writing it (see <see cref="AsPlayedService.Decide"/>). It looks again every minute until it has
 /// done that day or the day ends; a program that was closed at the set time does it at its next start. A plan the sanity guard distrusts is never
 /// applied automatically. A person's own calls are never overwritten, and it takes the service's lock, so it never runs at the same time as a
 /// reconcile started by hand. It never throws: a missing file, a bad path template or an unreadable file is recorded in <see cref="LastError"/>.
@@ -40,7 +40,7 @@ public sealed class AsPlayedAutoService : IDisposable
     /// <summary>Kept for callers that changed the settings; there is nothing cached any more.</summary>
     public void Forget() { }
 
-    /// <summary>One look: is it time, and is yesterday's file ready? Returns what it did (empty when nothing was done).</summary>
+    /// <summary>One look: is it time, and is the day's file ready? Returns what it did (empty when nothing was done).</summary>
     public string Cycle(Tenant t, DateTime now)
     {
         if (_disposed || !_allowed()) return "";
@@ -54,16 +54,16 @@ public sealed class AsPlayedAutoService : IDisposable
             AppSettings settings;
             try { settings = svc.Settings.Get(); } catch (Exception e) { LastError = e.Message; return ""; }
             if (!settings.AsPlayedAuto) return "";
-            if (!TimeOnly.TryParseExact((settings.AsPlayedTime ?? "02:00").Trim(), new[] { "HH:mm", "H:mm" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at))
+            if (!TimeOnly.TryParseExact((settings.AsPlayedTime ?? "09:00").Trim(), new[] { "HH:mm", "H:mm" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at))
             { Report("The daily time in Settings is not a valid HH:mm."); return ""; }
-            var yesterday = DateOnly.FromDateTime(now).AddDays(-1);
+            var yesterday = AsPlayedService.TargetDate(now, settings.AsPlayedDayOffset);   // the file's date
             var last = SettingsService.AsPlayedLastRunFor(settings.AsPlayedLastRun, t.StationId);
-            if (AsPlayedService.Decide(now, at, last, true, null) is AutoDecision.AlreadyDone or AutoDecision.NotYet) return "";   // cheap: nothing to look at yet
+            if (AsPlayedService.Decide(now, at, settings.AsPlayedDayOffset, last, true, null) is AutoDecision.AlreadyDone or AutoDecision.NotYet) return "";   // cheap: nothing to look at yet
             var rp = svc.ResolvePath(t, yesterday);
             if (rp.Path is null) { Report(rp.Problem); return ""; }
             FileInfo fi;
             try { fi = new FileInfo(rp.Path); } catch (Exception e) { Report(e.Message); return ""; }
-            var decision = AsPlayedService.Decide(now, at, last, fi.Exists, fi.Exists ? fi.LastWriteTime : null);
+            var decision = AsPlayedService.Decide(now, at, settings.AsPlayedDayOffset, last, fi.Exists, fi.Exists ? fi.LastWriteTime : null);
             if (decision == AutoDecision.FileMissing) { Report($"No as-played file for {yesterday:yyyy-MM-dd} yet ({rp.Path})."); return ""; }
             if (decision == AutoDecision.FileTooFresh) { Report($"The as-played file for {yesterday:yyyy-MM-dd} was written to a moment ago; waiting for the automation to finish."); return ""; }
             if (decision != AutoDecision.Run) return "";
@@ -92,16 +92,16 @@ public sealed class AsPlayedAutoService : IDisposable
         }
     }
 
-    /// <summary>"Reconcile yesterday now": the daily run's path (the same file, the same guard) without waiting for the set time or for the file to settle.
-    /// Works whether or not the daily run is switched on. Returns the result or the reason it did nothing.</summary>
-    public (bool Ok, string Text) RunYesterdayNow(Tenant t, DateTime now)
+    /// <summary>"Reconcile now": the daily run's path (the same file, today's or yesterday's as configured, the same guard) without waiting for the set time or
+    /// for the file to settle. Works whether or not the daily run is switched on. Returns the result or the reason it did nothing.</summary>
+    public (bool Ok, string Text) RunNow(Tenant t, DateTime now)
     {
         try
         {
             var svc = _service();
             if (svc is null) return (false, "Not available.");
             if (!_allowed()) return (false, "Not available while the licence check is pending.");
-            var yesterday = DateOnly.FromDateTime(now).AddDays(-1);
+            var yesterday = AsPlayedService.TargetDate(now, svc.Settings.Get().AsPlayedDayOffset);
             var rp = svc.ResolvePath(t, yesterday);
             if (rp.Path is null) return Done(false, rp.Problem ?? "The path is not usable.");
             if (!File.Exists(rp.Path)) return Done(false, $"No as-played file for {yesterday:yyyy-MM-dd} ({rp.Path}).");

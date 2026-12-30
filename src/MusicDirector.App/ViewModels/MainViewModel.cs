@@ -142,7 +142,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (State.Tenant is not { } t) { Notice = "No station is selected."; return; }
         try
         {
-            if (await AsPlayedFlow.PickDateAsync(State, t, DateOnly.FromDateTime(DateTime.Today).AddDays(-1)) is not { } date) return;
+            if (await AsPlayedFlow.PickDateAsync(State, t, AsPlayedService.TargetDate(DateTime.Now, State.Settings.Get().AsPlayedDayOffset)) is not { } date) return;
             if (await AsPlayedFlow.ReconcileAsync(State, t, date) is not { } r) return;
             ShowTransient($"As-played {date:yyyy-MM-dd}: {r.Moved} moved, {r.Missed} did not air.");
             if (Current is LogEditViewModel or ScheduleViewModel) await Current.OnActivatedAsync();

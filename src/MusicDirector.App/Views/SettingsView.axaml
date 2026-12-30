@@ -23,10 +23,8 @@
   </UserControl.Styles>
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
   <StackPanel Spacing="12" MaxWidth="900" HorizontalAlignment="Left">
-    <DockPanel>
-      <Button DockPanel.Dock="Right" Classes="primary" Content="{Binding SaveLabel}" Command="{Binding SaveCommand}" IsEnabled="{Binding CanSave}" />
-      <TextBlock Classes="h1" Text="Settings" VerticalAlignment="Center" />
-    </DockPanel>
+    <TextBlock Classes="h1" Text="Settings" VerticalAlignment="Center" />
+    <TextBlock Classes="muted" Text="Each section below has its own Save button; it saves only that section." />
     <Border Classes="banner-success" IsVisible="{Binding Notice, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Text="{Binding Notice}" Classes="success" /></Border>
     <Border Classes="banner-error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Text="{Binding Error}" Classes="danger" TextWrapping="Wrap" /></Border>
 
@@ -87,6 +85,11 @@
           <TextBox Text="{Binding MusicFolder}" Watermark="e.g. C:\Audio\Music" FontFamily="Consolas" />
         </DockPanel>
         <TextBlock Classes="muted" Text="To re-point all songs from an old folder to a new one, use Song Library → Relocate Files." />
+        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+          <Button Classes="sm primary" Content="Save" Command="{Binding SaveAudioCommand}" />
+          <TextBlock Classes="success" Text="{Binding AudioStatus.Message}" IsVisible="{Binding AudioStatus.ShowOk}" VerticalAlignment="Center" />
+          <TextBlock Classes="danger" Text="{Binding AudioStatus.Message}" IsVisible="{Binding AudioStatus.ShowError}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </StackPanel>
       </StackPanel>
     </Border>
 
@@ -99,6 +102,11 @@
           <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseCsvCommand}" Margin="8,0,0,0" />
           <TextBox Text="{Binding ScanErrorCsvPath}" Watermark="e.g. C:\Logs\scan_errors.csv" FontFamily="Consolas" />
         </DockPanel>
+        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+          <Button Classes="sm primary" Content="Save" Command="{Binding SaveScanCommand}" />
+          <TextBlock Classes="success" Text="{Binding ScanStatus.Message}" IsVisible="{Binding ScanStatus.ShowOk}" VerticalAlignment="Center" />
+          <TextBlock Classes="danger" Text="{Binding ScanStatus.Message}" IsVisible="{Binding ScanStatus.ShowError}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </StackPanel>
       </StackPanel>
     </Border>
 
@@ -126,7 +134,12 @@
           <Button Classes="sm" Content="Show/Hide" Command="{Binding ToggleShowKeyCommand}" />
           <Button Classes="sm" Content="Cancel" Command="{Binding CancelChangeCommand}" />
         </StackPanel>
-        <TextBlock Classes="muted" Text="Enter the new key and click Save Settings. The key is checked with Anthropic before it is saved." IsVisible="{Binding ApiKeyChangeMode}" />
+        <TextBlock Classes="muted" Text="Enter the new key and click Save in this section. The key is checked with Anthropic before it is saved." IsVisible="{Binding ApiKeyChangeMode}" />
+        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+          <Button Classes="sm primary" Content="{Binding AiSaveLabel}" Command="{Binding SaveAiCommand}" IsEnabled="{Binding !CheckingKey}" />
+          <TextBlock Classes="success" Text="{Binding AiStatus.Message}" IsVisible="{Binding AiStatus.ShowOk}" VerticalAlignment="Center" />
+          <TextBlock Classes="danger" Text="{Binding AiStatus.Message}" IsVisible="{Binding AiStatus.ShowError}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </StackPanel>
       </StackPanel>
     </Border>
 
@@ -144,6 +157,11 @@
         </StackPanel>
         <TextBlock Classes="label" Text="Mailgun Domain" /><TextBox Text="{Binding MailgunDomain}" Watermark="mg.yourdomain.com" MaxWidth="560" HorizontalAlignment="Left" MinWidth="360" />
         <TextBlock Classes="label" Text="App Base URL" /><TextBox Text="{Binding AppBaseUrl}" Watermark="https://music.scheduleradio.com" MaxWidth="560" HorizontalAlignment="Left" MinWidth="360" />
+        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+          <Button Classes="sm primary" Content="Save" Command="{Binding SaveEmailCommand}" />
+          <TextBlock Classes="success" Text="{Binding EmailStatus.Message}" IsVisible="{Binding EmailStatus.ShowOk}" VerticalAlignment="Center" />
+          <TextBlock Classes="danger" Text="{Binding EmailStatus.Message}" IsVisible="{Binding EmailStatus.ShowError}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </StackPanel>
       </StackPanel>
     </Border>
 
@@ -195,6 +213,11 @@
                 </StackPanel>
               </Grid>
             </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+              <Button Classes="sm primary" Content="Save" Command="{Binding SaveExport1Command}" />
+              <TextBlock Classes="success" Text="{Binding Export1Status.Message}" IsVisible="{Binding Export1Status.ShowOk}" VerticalAlignment="Center" />
+              <TextBlock Classes="danger" Text="{Binding Export1Status.Message}" IsVisible="{Binding Export1Status.ShowError}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </StackPanel>
           </StackPanel>
         </Border>
         <Border Background="{DynamicResource MdSurface2}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="1" CornerRadius="6" Padding="12">
@@ -209,6 +232,11 @@
               <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseExport2Command}" Margin="8,0,0,0" />
               <TextBox Text="{Binding Export2OutputPath}" Watermark="e.g. \\SERVER\Logs\PrintLogs\ or D:\Logs\" FontFamily="Consolas" />
             </DockPanel>
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+              <Button Classes="sm primary" Content="Save" Command="{Binding SaveExport2Command}" />
+              <TextBlock Classes="success" Text="{Binding Export2Status.Message}" IsVisible="{Binding Export2Status.ShowOk}" VerticalAlignment="Center" />
+              <TextBlock Classes="danger" Text="{Binding Export2Status.Message}" IsVisible="{Binding Export2Status.ShowError}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </StackPanel>
           </StackPanel>
         </Border>
       </StackPanel>
@@ -259,6 +287,11 @@
             </Border>
           </StackPanel>
         </Grid>
+        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+          <Button Classes="sm primary" Content="Save" Command="{Binding SavePrintCommand}" />
+          <TextBlock Classes="success" Text="{Binding PrintStatus.Message}" IsVisible="{Binding PrintStatus.ShowOk}" VerticalAlignment="Center" />
+          <TextBlock Classes="danger" Text="{Binding PrintStatus.Message}" IsVisible="{Binding PrintStatus.ShowError}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </StackPanel>
       </StackPanel>
     </Border>
     <Border Classes="card">

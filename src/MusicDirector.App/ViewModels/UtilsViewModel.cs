@@ -300,7 +300,8 @@ public sealed partial class UtilsViewModel : ViewModelBase
     [ObservableProperty] private string _asPlayedFolder = "";
     [ObservableProperty] private string _asPlayedFile = "";
     [ObservableProperty] private bool _asPlayedAuto;
-    [ObservableProperty] private string _asPlayedTime = "02:00";
+    [ObservableProperty] private string _asPlayedTime = "09:00";
+    [ObservableProperty] private DayChoice? _asPlayedDayOffset;
     [ObservableProperty] private bool _asPlayedSeveralStations;
     [ObservableProperty] private DelimiterChoice? _asPlayedDelimiter;
     [ObservableProperty] private bool _asPlayedHasHeader = true;
@@ -311,9 +312,16 @@ public sealed partial class UtilsViewModel : ViewModelBase
     [ObservableProperty] private string _asPlayedResolves = "";
     [ObservableProperty] private string _asPlayedAutoStatus = "";
     [ObservableProperty] private bool _asPlayedBusy;
+    [ObservableProperty] private string _asPlayedInferNote = "";
     private string _exportOutputPath = "";   // the saved export folder ({export} in the templates)
     private bool _loadingAsPlayed;
     private int _asPlayedVersion;
+    public sealed record DayChoice(int Offset, string Label);
+    public List<DayChoice> DayChoices { get; } = new() { new(0, "today"), new(1, "yesterday") };
+    /// <summary>The "Reconcile ... now" button names the file it will read.</summary>
+    public string AsPlayedNowLabel => (AsPlayedDayOffset?.Offset ?? 0) == 0 ? "Reconcile today's file now" : "Reconcile yesterday's file now";
+    public string AsPlayedNowTip => $"Does what the daily run does, now: the file dated {((AsPlayedDayOffset?.Offset ?? 0) == 0 ? "today" : "yesterday")}, through the same sanity check";
+    partial void OnAsPlayedDayOffsetChanged(DayChoice? value) { OnPropertyChanged(nameof(AsPlayedNowLabel)); OnPropertyChanged(nameof(AsPlayedNowTip)); }
     public bool AsPlayedIsCustom => AsPlayedSystem?.Key == "custom";
     private static AsPlayedProfile AsPlayedPreset(string? key) => AsPlayedProfile.Preset(key) ?? AsPlayedProfile.Futuri;
     public string AsPlayedFolderDefault => AsPlayedPreset(AsPlayedSystem?.Key).FolderTemplate;
@@ -334,7 +342,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
     /// <summary>What the as-played fields describe (for the sample path, and to save).</summary>
     private SettingsService.Update AsPlayedUpdate() => new()
     {
-        AsPlayedSystem = AsPlayedSystem?.Key ?? "futuri", AsPlayedFolder = AsPlayedFolder, AsPlayedFile = AsPlayedFile, AsPlayedAuto = AsPlayedAuto, AsPlayedTime = AsPlayedTime,
+        AsPlayedSystem = AsPlayedSystem?.Key ?? "futuri", AsPlayedFolder = AsPlayedFolder, AsPlayedFile = AsPlayedFile, AsPlayedAuto = AsPlayedAuto, AsPlayedTime = AsPlayedTime, AsPlayedDayOffset = AsPlayedDayOffset?.Offset ?? 0,
         AsPlayedFormat = new JsonObject
         {
             ["delimiter"] = AsPlayedDelimiter?.Value ?? ",", ["hasHeader"] = AsPlayedHasHeader,
@@ -359,7 +367,8 @@ public sealed partial class UtilsViewModel : ViewModelBase
             _exportOutputPath = s.ExportOutputPath ?? "";
             AsPlayedSystem = AsPlayedSystems.FirstOrDefault(x => x.Key == (s.AsPlayedSystem ?? "futuri")) ?? AsPlayedSystems[0];
             AsPlayedFolder = s.AsPlayedFolder ?? ""; AsPlayedFile = s.AsPlayedFile ?? ""; AsPlayedAuto = s.AsPlayedAuto;
-            AsPlayedTime = string.IsNullOrWhiteSpace(s.AsPlayedTime) ? "02:00" : s.AsPlayedTime;
+            AsPlayedTime = string.IsNullOrWhiteSpace(s.AsPlayedTime) ? "09:00" : s.AsPlayedTime;
+            AsPlayedDayOffset = DayChoices.FirstOrDefault(x => x.Offset == s.AsPlayedDayOffset) ?? DayChoices[0];
             AsPlayedSeveralStations = several;
             var fmt = s.AsPlayedFormat as JsonObject; var def = AsPlayedProfile.Futuri;
             string F(string k, string d) => fmt?[k] is JsonValue v && v.ToString() is { Length: > 0 } x ? x : d;
@@ -418,9 +427,85 @@ public sealed partial class UtilsViewModel : ViewModelBase
         catch (Exception e) { Error = e.Message; }
     }
 
+    private static readonly Avalonia.Platform.Storage.FilePickerFileType AsPlayedFiles = new("As-played logs") { Patterns = new[] { "*.csv", "*.txt", "*.log" } };
+
+    /// <summary>Choose an as-played file and fill the templates from it: the folder (with {export} and {station} where they fit), the file name (the date in it as
+    /// tokens) and, when its first line is a header, the layout. Everything stays editable; "Resolves to" shows at once whether the guess is right.</summary>
+    [RelayCommand]
+    private async Task BrowseAsPlayed()
+    {
+        var t = _main.State.Tenant;
+        var svc = _main.State.AsPlayed;
+        string code = "";
+        if (t is not null) { try { code = await Task.Run(() => svc.StationCode(t)); } catch { } }
+        // start in the folder the current templates point at, else the export folder, else Documents
+        string? start = null;
+        try
+        {
+            var r = AsPlayedService.ResolvePath(AsPlayedSettings(), code, DateOnly.FromDateTime(DateTime.Today), _main.State.Db.Path);
+            if (r.Path is not null && Path.GetDirectoryName(r.Path) is { } dir && Directory.Exists(dir)) start = dir;
+            else if (AsPlayedService.ExportFolder(_exportOutputPath) is { Length: > 0 } ef && Directory.Exists(ef)) start = ef;
+        }
+        catch { }
+        start ??= Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var file = await Dialogs.PickFileAsync("Choose an as-played file", new[] { AsPlayedFiles, Avalonia.Platform.Storage.FilePickerFileTypes.All }, start);
+        if (file is null) return;
+        var (folder, name, note, layout, fields) = await Task.Run(() =>
+        {
+            var info = new FileInfo(file);
+            var inferred = AsPlayedService.InferFileTemplate(info.Name, info.LastWriteTime, code);
+            var folderT = AsPlayedService.InferFolderTemplate(info.DirectoryName ?? "", _exportOutputPath, code);
+            DetectedLayout? lay = null; (char Delimiter, int Count)? guess = null;
+            try   // only the first few KB of the file are ever read
+            {
+                var first = AsPlayedService.ReadFirstLine(file, 4096);
+                lay = AsPlayedService.DetectLayout(first);
+                if (lay is null) guess = AsPlayedService.GuessFields(first);
+            }
+            catch { }
+            return (folderT, inferred.Template, inferred.Note, lay, guess);
+        });
+        var preset = AsPlayedPreset(AsPlayedSystem?.Key);
+        AsPlayedFolder = folder; AsPlayedFile = name;
+        var different = !string.Equals(folder, preset.FolderTemplate, StringComparison.OrdinalIgnoreCase) || !string.Equals(name, preset.FileTemplate, StringComparison.OrdinalIgnoreCase);
+        var def = AsPlayedProfile.Futuri;
+        var usable = layout is not null && layout.Problem is null ? layout : null;
+        if (usable is not null)
+        {
+            bool sameLayout = usable.Delimiter == ',' && usable.TimeColumn.Equals(def.TimeColumn, StringComparison.OrdinalIgnoreCase)
+                && usable.ArtistColumn.Equals(def.ArtistColumn, StringComparison.OrdinalIgnoreCase) && usable.TitleColumn.Equals(def.TitleColumn, StringComparison.OrdinalIgnoreCase);
+            if (!sameLayout) different = true;
+        }
+        else if (layout is null && fields is { Count: 3 } && AsPlayedSystem?.Key == "custom") different = true;
+        if (different && AsPlayedSystem?.Key != "custom") AsPlayedSystem = AsPlayedSystems.First(x => x.Key == "custom");
+        var layoutNote = "";
+        if (AsPlayedSystem?.Key == "custom")
+        {
+            // a custom system always takes the layout of the file just chosen
+            if (usable is not null)
+            {
+                AsPlayedDelimiter = Delimiters.FirstOrDefault(d => d.Value == usable.Delimiter.ToString()) ?? Delimiters[0];
+                AsPlayedHasHeader = true;
+                AsPlayedTimeColumn = usable.TimeColumn; AsPlayedArtistColumn = usable.ArtistColumn; AsPlayedTitleColumn = usable.TitleColumn;
+                layoutNote = " Header read: " + usable.TimeColumn + " / " + usable.ArtistColumn + " / " + usable.TitleColumn + ".";
+            }
+            else if (layout?.Problem is { } problem) layoutNote = " " + problem + " The layout fields were left as they were.";
+            else if (fields is { Count: 3 } f3)
+            {
+                AsPlayedDelimiter = Delimiters.FirstOrDefault(d => d.Value == f3.Delimiter.ToString()) ?? Delimiters[0];
+                AsPlayedHasHeader = false;
+                AsPlayedTimeColumn = "1"; AsPlayedArtistColumn = "2"; AsPlayedTitleColumn = "3";
+                layoutNote = " No header line: columns set to 1, 2, 3.";
+            }
+            else layoutNote = " The layout could not be read from the first line; the layout fields were left as they were.";
+        }
+        else if (layout?.Problem is { } p2) layoutNote = " " + p2;
+        AsPlayedInferNote = note + layoutNote;
+    }
+
     [RelayCommand] private Task ReconcileNow() => _main.ReconcileAsPlayedAsync();
 
-    /// <summary>The daily run's own path, now: yesterday's file through the sanity guard; the result or the reason is shown in the status line.</summary>
+    /// <summary>The daily run's own path, now: the configured day's file through the sanity guard; the result or the reason is shown in the status line.</summary>
     [RelayCommand]
     private async Task ReconcileYesterday()
     {
@@ -428,7 +513,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
         AsPlayedBusy = true;
         try
         {
-            var (ok, text) = await Task.Run(() => _main.AsPlayedAuto.RunYesterdayNow(t, DateTime.Now));
+            var (ok, text) = await Task.Run(() => _main.AsPlayedAuto.RunNow(t, DateTime.Now));
             AsPlayedAutoStatus = ok ? "Reconciled " + text : "Not done: " + text;
         }
         finally { AsPlayedBusy = false; }

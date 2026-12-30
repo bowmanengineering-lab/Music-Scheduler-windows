@@ -107,11 +107,13 @@ public class AsPlayedTests
     }
 
     [Fact]
-    public void Time_only_rows_take_the_files_date_and_roll_over_midnight()
+    public void Time_only_rows_end_on_the_files_date_and_a_rolling_file_reaches_back_a_day()
     {
         var r = AsPlayedService.Parse("Played Time,Artist,Title\n23:58:00,A,One\n00:02:30,B,Two\n", P, D);
-        Assert.Equal(At(23, 58), r.Rows[0].Time);
-        Assert.Equal(At(0, 2, 30).AddDays(1), r.Rows[1].Time);
+        Assert.Equal(At(23, 58).AddDays(-1), r.Rows[0].Time);   // the last row has the file's date; going back, 23:58 is later than 00:02: the day before
+        Assert.Equal(At(0, 2, 30), r.Rows[1].Time);
+        var sameDay = AsPlayedService.Parse("Played Time,Artist,Title\n00:10:00,A,One\n00:20:00,B,Two\n", P, D);
+        Assert.All(sameDay.Rows, x => Assert.Equal(D, DateOnly.FromDateTime(x.Time)));
     }
 
     [Fact]
@@ -632,18 +634,24 @@ public class AsPlayedTests
     [Fact]
     public void The_daily_decision()
     {
-        var set = new TimeOnly(2, 0);
-        var now = new DateTime(2026, 12, 31, 3, 0, 0);
-        var yesterday = new DateOnly(2026, 12, 30);
+        var set = new TimeOnly(9, 0);
+        var now = new DateTime(2026, 12, 31, 10, 0, 0);
+        var today = new DateOnly(2026, 12, 31);
         var old = now.AddHours(-2);
-        Assert.Equal(AutoDecision.Run, AsPlayedService.Decide(now, set, null, true, old));
-        Assert.Equal(AutoDecision.Run, AsPlayedService.Decide(now, set, yesterday.AddDays(-1), true, old));
-        Assert.Equal(AutoDecision.AlreadyDone, AsPlayedService.Decide(now, set, yesterday, true, old));
-        Assert.Equal(AutoDecision.NotYet, AsPlayedService.Decide(now.Date.AddHours(1), set, null, true, old));
-        Assert.Equal(AutoDecision.FileMissing, AsPlayedService.Decide(now, set, null, false, null));
-        Assert.Equal(AutoDecision.FileTooFresh, AsPlayedService.Decide(now, set, null, true, now.AddMinutes(-1)));
-        Assert.Equal(AutoDecision.Run, AsPlayedService.Decide(now, set, null, true, now.AddMinutes(-3)));
-        Assert.Equal(AutoDecision.Run, AsPlayedService.Decide(now.Date.AddHours(23), set, null, true, old));   // still the same day: keeps trying until midnight
+        // offset 0 (the default): the file dated today
+        Assert.Equal(today, AsPlayedService.TargetDate(now, 0));
+        Assert.Equal(today.AddDays(-1), AsPlayedService.TargetDate(now, 1));
+        Assert.Equal(AutoDecision.Run, AsPlayedService.Decide(now, set, 0, null, true, old));
+        Assert.Equal(AutoDecision.Run, AsPlayedService.Decide(now, set, 0, today.AddDays(-1), true, old));
+        Assert.Equal(AutoDecision.AlreadyDone, AsPlayedService.Decide(now, set, 0, today, true, old));
+        Assert.Equal(AutoDecision.NotYet, AsPlayedService.Decide(now.Date.AddHours(8), set, 0, null, true, old));
+        Assert.Equal(AutoDecision.FileMissing, AsPlayedService.Decide(now, set, 0, null, false, null));
+        Assert.Equal(AutoDecision.FileTooFresh, AsPlayedService.Decide(now, set, 0, null, true, now.AddMinutes(-1)));
+        Assert.Equal(AutoDecision.Run, AsPlayedService.Decide(now, set, 0, null, true, now.AddMinutes(-3)));
+        Assert.Equal(AutoDecision.Run, AsPlayedService.Decide(now.Date.AddHours(23), set, 0, null, true, old));   // still the same day: keeps trying until midnight
+        // offset 1: the file dated yesterday; the last run is that file's date
+        Assert.Equal(AutoDecision.AlreadyDone, AsPlayedService.Decide(now, set, 1, today.AddDays(-1), true, old));
+        Assert.Equal(AutoDecision.Run, AsPlayedService.Decide(now, set, 1, today, true, old));
     }
 
     private static readonly DateTime Present = new(2026, 12, 31, 3, 0, 0);   // "now" for the auto tests: yesterday is D
@@ -654,7 +662,7 @@ public class AsPlayedTests
         using var env = new TestEnv();
         var export = Path.Combine(env.Dir, "MYST"); Directory.CreateDirectory(Path.Combine(export, "Export"));
         var settings = new SettingsService(env.Db);
-        settings.Save(new SettingsService.Update { ExportFormat = "csv", ExportOutputPath = export, AsPlayedAuto = true, AsPlayedTime = "02:00" });
+        settings.Save(new SettingsService.Update { ExportFormat = "csv", ExportOutputPath = export, AsPlayedAuto = true, AsPlayedTime = "02:00", AsPlayedDayOffset = 1 });
         var cat = env.Cat("AAA");
         var s1 = env.Song(cat, env.Artist("Prince"), "Kiss"); var s2 = env.Song(cat, env.Artist("Queen"), "Bohemian");
         var log = NewLog(env, D);
@@ -698,7 +706,7 @@ public class AsPlayedTests
         using var env = new TestEnv();
         var export = Path.Combine(env.Dir, "MYST"); Directory.CreateDirectory(Path.Combine(export, "Export"));
         var settings = new SettingsService(env.Db);
-        settings.Save(new SettingsService.Update { ExportFormat = "csv", ExportOutputPath = export, AsPlayedAuto = true });
+        settings.Save(new SettingsService.Update { ExportFormat = "csv", ExportOutputPath = export, AsPlayedAuto = true, AsPlayedDayOffset = 1, AsPlayedTime = "02:00" });
         var cat = env.Cat("AAA"); var log = NewLog(env, D);
         var entries = Enumerable.Range(0, 6).Select(n => Add(env, log, cat, env.Song(cat, env.Artist("a" + n), "Title " + n), At(8, 5).AddMinutes(10 * n), n)).ToList();
         var file = Path.Combine(export, "Export", "20261230.csv");
@@ -716,7 +724,7 @@ public class AsPlayedTests
     {
         using var env = new TestEnv();
         var settings = new SettingsService(env.Db);
-        settings.Save(new SettingsService.Update { ExportFormat = "csv", ExportOutputPath = "", AsPlayedAuto = true });   // {export} with no export folder
+        settings.Save(new SettingsService.Update { ExportFormat = "csv", ExportOutputPath = "", AsPlayedAuto = true, AsPlayedTime = "02:00" });   // {export} with no export folder
         using var auto = new AsPlayedAutoService(() => new AsPlayedService(env.Db, settings), () => env.T, () => true);
         Assert.Equal("", auto.Cycle(env.T, Present));
         Assert.NotNull(auto.LastError);
@@ -777,27 +785,286 @@ public class AsPlayedTests
     }
 
     [Fact]
-    public void Reconcile_yesterday_now_uses_the_daily_path_and_the_guard()
+    public void Reconcile_now_uses_the_daily_path_and_the_guard()
     {
         using var env = new TestEnv();
         var export = Path.Combine(env.Dir, "MYST"); Directory.CreateDirectory(Path.Combine(export, "Export"));
         var settings = new SettingsService(env.Db);
         settings.Save(new SettingsService.Update { ExportFormat = "csv", ExportOutputPath = export });   // the daily run is OFF: this still works
+        settings.SaveAsPlayed(new SettingsService.Update { AsPlayedDayOffset = 1 });
         var cat = env.Cat("AAA"); var s1 = env.Song(cat, env.Artist("Prince"), "Kiss");
         var log = NewLog(env, D);
         var e1 = Add(env, log, cat, s1, At(8, 0), 0);
         using var auto = new AsPlayedAutoService(() => new AsPlayedService(env.Db, settings), () => env.T, () => true);
-        Assert.False(auto.RunYesterdayNow(env.T, Present).Ok);   // no file
+        Assert.False(auto.RunNow(env.T, Present).Ok);   // no file
         var file = Path.Combine(export, "Export", "20261230.csv");
         File.WriteAllText(file, "Played Time,Artist,Title\r\n2026-12-30 08:03:00,Prince,Kiss\r\n");
-        var (ok, text) = auto.RunYesterdayNow(env.T, Present);
+        var (ok, text) = auto.RunNow(env.T, Present);
         Assert.True(ok, text);
         Assert.Equal(At(8, 3), Reload(env, e1.Id).PlayedAt);
         Assert.Equal(D, SettingsService.AsPlayedLastRunFor(settings.Get().AsPlayedLastRun, env.T.StationId));
         Assert.Null(auto.LastError); Assert.Contains("aired", auto.LastSummary);
         // a file the guard distrusts is refused with the reason
         File.WriteAllText(file, "");
-        var refused = auto.RunYesterdayNow(env.T, Present);
+        var refused = auto.RunNow(env.T, Present);
         Assert.False(refused.Ok); Assert.Contains("not applied", refused.Text);
+    }
+
+    // ── A file of another station's songs; the rolling file dated today ───────
+
+    [Fact]
+    public void A_file_none_of_whose_lines_match_the_stations_songs_is_suspicious_and_not_listed_line_by_line()
+    {
+        var (env, _) = Songs(6);
+        using (env)
+        {
+            var rows = Enumerable.Range(0, 40).Select(n => R(At(8, 0).AddSeconds(90 * n), "Some Artist " + n, "Unrelated Song " + n)).ToList();
+            var plan = Svc(env).Plan(env.T, D, rows);
+            Assert.Equal(0, plan.MissedCount);
+            Assert.Equal(0, plan.PlayedCount);
+            Assert.Contains("None of the 40 lines", plan.Suspicious);
+            Assert.Contains("0 of 6 scheduled songs found", plan.Suspicious);
+            Assert.True(plan.NothingMatches);
+            Assert.Equal(40, plan.Unmatched.Count);
+        }
+    }
+
+    [Fact]
+    public void Mostly_unmatched_lines_with_hardly_any_songs_found_is_suspicious_too()
+    {
+        var (env, _) = Songs(12);
+        using (env)
+        {
+            var rows = Enumerable.Range(0, 120).Select(n => R(At(7, 30).AddSeconds(90 * n + 20), "Some Artist " + n, "Unrelated Song " + n)).ToList();
+            rows.Add(R(At(8, 5), "a0", "Title 0"));   // one of the twelve is there
+            var plan = Svc(env).Plan(env.T, D, rows);
+            Assert.Equal(1, plan.PlayedCount);
+            Assert.Contains("Only 1 of", plan.Suspicious);
+        }
+    }
+
+    [Fact]
+    public void The_rolling_file_dated_today_is_read_by_default_and_the_file_date_is_what_is_remembered()
+    {
+        using var env = new TestEnv();
+        var export = Path.Combine(env.Dir, "MYST"); Directory.CreateDirectory(Path.Combine(export, "Export"));
+        var settings = new SettingsService(env.Db);
+        settings.Save(new SettingsService.Update { ExportFormat = "csv", ExportOutputPath = export, AsPlayedAuto = true });
+        Assert.Equal(0, settings.Get().AsPlayedDayOffset); Assert.Equal("09:00", settings.Get().AsPlayedTime);   // the defaults
+        var cat = env.Cat("AAA");
+        var s1 = env.Song(cat, env.Artist("Prince"), "Kiss"); var s2 = env.Song(cat, env.Artist("Queen"), "Bohemian");
+        var log = NewLog(env, D);
+        var e1 = Add(env, log, cat, s1, At(8, 0), 0); var e2 = Add(env, log, cat, s2, At(20, 0), 1);
+        // the file made on 12-31 covers the previous 24 hours: 12-30 07:15 to 12-31 06:45
+        var lines = new List<string> { "Played Time,Artist,Title" };
+        for (var t = At(7, 15); t <= At(7, 15).AddHours(23.5); t = t.AddMinutes(30))
+        {
+            if (t == At(7, 45)) lines.Add($"{At(8, 3):yyyy-MM-dd HH:mm:ss},Prince,Kiss");
+            lines.Add($"{t:yyyy-MM-dd HH:mm:ss},x,HR");
+        }
+        var file = Path.Combine(export, "Export", "20261231.csv");   // named for the day it was made
+        File.WriteAllText(file, string.Join("\r\n", lines) + "\r\n");
+        var now = new DateTime(2026, 12, 31, 10, 0, 0);
+        File.SetLastWriteTime(file, now.AddHours(-3));
+        using var auto = new AsPlayedAutoService(() => new AsPlayedService(env.Db, settings), () => env.T, () => true);
+        Assert.NotEqual("", auto.Cycle(env.T, now));
+        Assert.Equal(At(8, 3), Reload(env, e1.Id).PlayedAt);
+        Assert.Equal("missed", Reload(env, e2.Id).AirStatus);   // inside the file's own span, not the calendar day
+        Assert.Equal(new DateOnly(2026, 12, 31), SettingsService.AsPlayedLastRunFor(settings.Get().AsPlayedLastRun, env.T.StationId));
+        Assert.Equal("", auto.Cycle(env.T, now));               // done for that file
+    }
+
+    // ── Working the templates out from a chosen file ──────────────────────────
+
+    private static readonly DateTime Written = new(2026, 12, 30, 9, 0, 0);
+
+    [Fact]
+    public void The_file_name_template_is_read_from_the_name()
+    {
+        var a = AsPlayedService.InferFileTemplate("20261230.csv", Written, "MYST");
+        Assert.Equal("{yyyy}{MM}{dd}.csv", a.Template); Assert.Equal(new DateOnly(2026, 12, 30), a.Date);
+        Assert.Equal("Read the date as 2026-12-30 from the name.", a.Note);
+        var b = AsPlayedService.InferFileTemplate("261230.pipl", Written, "MYST");
+        Assert.Equal("{yy}{MM}{dd}.pipl", b.Template); Assert.Equal(new DateOnly(2026, 12, 30), b.Date);
+        var c = AsPlayedService.InferFileTemplate("2026-12-30_log.txt", Written, "MYST");
+        Assert.Equal("{yyyy}-{MM}-{dd}_log.txt", c.Template);
+        var d = AsPlayedService.InferFileTemplate("MYST_20261230.csv", Written, "MYST");
+        Assert.Equal("{station}_{yyyy}{MM}{dd}.csv", d.Template);
+        var e = AsPlayedService.InferFileTemplate("aired.csv", Written, "MYST");
+        Assert.Equal("aired.csv", e.Template); Assert.Null(e.Date); Assert.Contains("No date", e.Note);
+    }
+
+    [Fact]
+    public void Date_forms_and_the_reading_closest_to_the_files_write_date()
+    {
+        Assert.Equal("{MM}-{dd}-{yyyy}.csv", AsPlayedService.InferFileTemplate("12-30-2026.csv", Written, null).Template);
+        Assert.Equal("{M}_{d}_{yyyy}.log", AsPlayedService.InferFileTemplate("1_5_2027.log", new DateTime(2027, 1, 5), null).Template);
+        Assert.Equal("{dd}-{MM}-{yyyy}.csv", AsPlayedService.InferFileTemplate("30-12-2026.csv", Written, null).Template);   // 30 cannot be a month
+        // 261230 is also not a date as ddMMyy (month 30), but 271230 vs a file written 2027-12-30: the closer reading is read as 2027
+        Assert.Equal(new DateOnly(2026, 12, 30), AsPlayedService.InferFileTemplate("a_20261230_b_20260101.csv", Written, null).Date);   // two dates in the name: the one near the write date
+        Assert.Equal(new DateOnly(2026, 1, 1), AsPlayedService.InferFileTemplate("a_20261230_b_20260101.csv", new DateTime(2026, 1, 1, 8, 0, 0), null).Date);
+        Assert.Null(AsPlayedService.InferFileTemplate("20261340.csv", Written, null).Date);   // not a real date
+    }
+
+    [Fact]
+    public void The_folder_template_uses_export_and_station()
+    {
+        Assert.Equal(@"{export}\Export", AsPlayedService.InferFolderTemplate(@"C:\logs\MYST\Export", @"C:\logs\MYST\", "MYST"));
+        Assert.Equal(@"{export}", AsPlayedService.InferFolderTemplate(@"C:\logs\MYST", @"C:\logs\MYST", "ZZZ"));
+        Assert.Equal(@"D:\as played\{station}\Export", AsPlayedService.InferFolderTemplate(@"D:\as played\myst\Export", @"C:\logs\MYST", "MYST"));
+        Assert.Equal(@"C:\logs\MYSTERY\Export", AsPlayedService.InferFolderTemplate(@"C:\logs\MYSTERY\Export", @"C:\logs\MYST", "MYST"));   // only whole folder names
+    }
+
+    [Fact]
+    public void The_layout_is_read_from_a_header_line_or_left_alone()
+    {
+        var a = AsPlayedService.DetectLayout("Played Time,Artist,Title");
+        Assert.Equal(new DetectedLayout(',', "Played Time", "Artist", "Title"), a);
+        var b = AsPlayedService.DetectLayout("\uFEFFDate;Performer;Song name");
+        Assert.Equal(new DetectedLayout(';', "Date", "Performer", "Song name"), b);
+        Assert.Null(AsPlayedService.DetectLayout("2026-12-30 08:00:00,Prince,Kiss"));
+        Assert.Null(AsPlayedService.DetectLayout(""));
+    }
+
+    // ── Settings sections save on their own ───────────────────────────────────
+
+    private static Dictionary<string, string?> SettingsRow(TestEnv env)
+    {
+        using var c = env.Db.Open();
+        using var cmd = Db.Cmd(c, "SELECT * FROM app_settings ORDER BY rowid LIMIT 1");
+        using var r = cmd.ExecuteReader(); r.Read();
+        var d = new Dictionary<string, string?>();
+        for (int n = 0; n < r.FieldCount; n++) d[r.GetName(n)] = r.IsDBNull(n) ? null : r.GetValue(n).ToString();
+        return d;
+    }
+
+    [Fact]
+    public void Each_settings_section_saves_only_its_own_columns()
+    {
+        using var env = new TestEnv();
+        var settings = new SettingsService(env.Db);
+        var other = Path.Combine(env.Dir, "out1") + Path.DirectorySeparatorChar;
+        var other2 = Path.Combine(env.Dir, "out2") + Path.DirectorySeparatorChar;
+        // an update with something different in EVERY field: a section must pick out only its own
+        SettingsService.Update U() => new()
+        {
+            MusicFolder = @"D:\Music", ScanErrorCsvPath = @"D:\scan.csv", AbyssmediaBpmPath = @"D:\bpm.exe", AnthropicApiKey = "sk-test-key",
+            ExportFormat = "faai", ExportOutputPath = other, ExportAudioId = "path", ExportCustomFields = new JsonArray(),
+            Export2Format = "csv", Export2OutputPath = other2,
+            PrintHeader = "Hdr", PrintPageNumbers = false, PrintEntriesPerPage = 7, PrintColumns = new JsonArray(),
+            MailgunApiKey = "key-abc", MailgunDomain = "mg.example.com", AppBaseUrl = "https://example.com",
+        };
+        var expected = new Dictionary<SettingsService.Section, string[]>
+        {
+            [SettingsService.Section.MusicFolder] = new[] { "music_folder" },
+            [SettingsService.Section.ScanErrors] = new[] { "scan_error_csv_path" },
+            [SettingsService.Section.Ai] = new[] { "abyssmedia_bpm_path", "anthropic_api_key" },
+            [SettingsService.Section.Email] = new[] { "mailgun_api_key", "mailgun_domain", "app_base_url" },
+            [SettingsService.Section.Export1] = new[] { "export_format", "export_output_path", "export_audio_id", "export_custom_fields" },
+            [SettingsService.Section.Export2] = new[] { "export2_format", "export2_output_path" },
+            [SettingsService.Section.Print] = new[] { "print_header", "print_columns", "print_page_numbers", "print_entries_per_page" },
+        };
+        foreach (var (section, columns) in expected)
+        {
+            var before = SettingsRow(env);
+            settings.SaveSection(section, U());
+            var after = SettingsRow(env);
+            var changed = before.Keys.Where(k => before[k] != after[k]).ToHashSet();
+            Assert.True(changed.Count > 0, section + " changed nothing");
+            Assert.Subset(columns.ToHashSet(), changed);   // nothing outside its own columns moved
+        }
+        var s = settings.Get();
+        Assert.Equal(@"D:\Music", s.MusicFolder); Assert.Equal("faai", s.ExportFormat); Assert.Equal("Hdr", s.PrintHeader); Assert.Equal("mg.example.com", s.MailgunDomain);
+        Assert.Equal("sk-test-key", settings.AnthropicApiKey()); Assert.Equal("key-abc", settings.MailgunApiKey());
+        // empty secrets keep what is stored; the old all-at-once Save still works
+        settings.SaveSection(SettingsService.Section.Ai, new SettingsService.Update { AbyssmediaBpmPath = @"D:\other.exe" });
+        Assert.Equal("sk-test-key", settings.AnthropicApiKey());
+        settings.Save(new SettingsService.Update { ExportFormat = "csv", MusicFolder = @"D:\Again" });
+        Assert.Equal(@"D:\Again", settings.Get().MusicFolder);
+    }
+
+    [Fact]
+    public void A_section_checks_its_own_paths_and_urls_only()
+    {
+        using var env = new TestEnv();
+        var settings = new SettingsService(env.Db);
+        // a bad export path stops the export section, not the others; a bad URL stops only the email section
+        var bad = new SettingsService.Update { ExportOutputPath = env.Db.Path, AppBaseUrl = "ftp://nope", MusicFolder = @"D:\Fine" };
+        Assert.Throws<DomainException>(() => settings.SaveSection(SettingsService.Section.Export1, bad));
+        Assert.Throws<DomainException>(() => settings.SaveSection(SettingsService.Section.Email, bad));
+        settings.SaveSection(SettingsService.Section.MusicFolder, bad);
+        Assert.Equal(@"D:\Fine", settings.Get().MusicFolder);
+        Assert.Equal("", settings.Get().ExportOutputPath);
+    }
+
+    // ── Round 5 ───────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void A_time_only_rolling_file_spanning_two_days_is_dated_from_its_end()
+    {
+        var text = "Played Time,Artist,Title\n08:10:00,A,One\n12:00:00,B,Two\n23:50:00,C,Three\n00:20:00,D,Four\n07:55:00,E,Five\n08:01:51,F,Six\n";
+        var r = AsPlayedService.Parse(text, P, D);   // made on D: runs from D-1 08:10 to D 08:01:51
+        Assert.Equal(new[] { At(8, 10).AddDays(-1), At(12, 0).AddDays(-1), At(23, 50).AddDays(-1), At(0, 20), At(7, 55), At(8, 1, 51) }, r.Rows.Select(x => x.Time).ToArray());
+    }
+
+    [Fact]
+    public void The_day_offset_is_set_to_yesterday_once_for_installs_that_already_ran_the_daily_reconcile()
+    {
+        using var env = new TestEnv();
+        using (var c = env.Db.Open())
+        {
+            Db.Execute(c, "UPDATE app_settings SET as_played_auto = 1");
+            Db.Execute(c, "ALTER TABLE app_settings DROP COLUMN as_played_day_offset");   // the database as 1.0.99 left it
+        }
+        Schema.Initialize(env.Db);
+        Assert.Equal(1, new SettingsService(env.Db).Get().AsPlayedDayOffset);
+        new SettingsService(env.Db).SaveAsPlayed(new SettingsService.Update { AsPlayedDayOffset = 0 });
+        Schema.Initialize(env.Db);   // not again on every start
+        Assert.Equal(0, new SettingsService(env.Db).Get().AsPlayedDayOffset);
+        using (var c = env.Db.Open())
+        {
+            Db.Execute(c, "UPDATE app_settings SET as_played_auto = 0");
+            Db.Execute(c, "ALTER TABLE app_settings DROP COLUMN as_played_day_offset");
+        }
+        Schema.Initialize(env.Db);
+        Assert.Equal(0, new SettingsService(env.Db).Get().AsPlayedDayOffset);   // auto was off: the new default
+    }
+
+    [Fact]
+    public void The_layout_picks_the_best_named_columns()
+    {
+        Assert.Equal(new DetectedLayout(',', "Played Time", "Artist", "Title"), AsPlayedService.DetectLayout("Played Time,Artist,Title"));
+        var split = AsPlayedService.DetectLayout("Date,Time,Artist,Title");   // separate date and time cells: not describable
+        Assert.NotNull(split!.Problem); Assert.Equal("", split.TimeColumn);
+        Assert.Null(AsPlayedService.DetectLayout("Track ID,Title,Artist"));   // no time column: not a layout, and Track ID is never the title
+        var l = AsPlayedService.DetectLayout("Track ID,Air Time,Performer,Track Title");
+        Assert.Equal(new DetectedLayout(',', "Air Time", "Performer", "Track Title"), l);
+        var g = AsPlayedService.GuessFields("2026-12-30 08:00:00;Prince;Kiss");
+        Assert.Equal((';', 3), g);
+    }
+
+    [Fact]
+    public void Only_the_start_of_a_file_is_read_for_its_first_line()
+    {
+        using var env = new TestEnv();
+        var file = Path.Combine(env.Dir, "big.csv");
+        File.WriteAllText(file, "Played Time,Artist,Title\r\n" + new string('x', 5_000_000));
+        Assert.Equal("Played Time,Artist,Title", AsPlayedService.ReadFirstLine(file));
+        File.WriteAllText(file, new string('y', 100_000));   // one endless line: cut at the bound
+        Assert.Equal(4096, AsPlayedService.ReadFirstLine(file, 4096)!.Length);
+    }
+
+    [Fact]
+    public void The_station_code_is_replaced_only_as_a_whole_word_and_a_guessed_day_month_order_is_said()
+    {
+        Assert.Equal("{station}_{yyyy}{MM}{dd}.csv", AsPlayedService.InferFileTemplate("MYST_20261230.csv", Written, "MYST").Template);
+        Assert.Equal("MYSTERY_{yyyy}{MM}{dd}.csv", AsPlayedService.InferFileTemplate("MYSTERY_20261230.csv", Written, "MYST").Template);
+        Assert.Equal("aMYSTb_{yyyy}{MM}{dd}-{station}.csv", AsPlayedService.InferFileTemplate("aMYSTb_20261230-MYST.csv", Written, "MYST").Template);
+        var amb = AsPlayedService.InferFileTemplate("03-04-2026.csv", new DateTime(2026, 4, 3, 12, 0, 0), null);   // 3 April or 4 March: the write date says 3 April
+        Assert.Equal(new DateOnly(2026, 4, 3), amb.Date); Assert.Equal("{dd}-{MM}-{yyyy}.csv", amb.Template);
+        Assert.Contains("(day/month order guessed)", amb.Note);
+        var amb2 = AsPlayedService.InferFileTemplate("03-04-2026.csv", new DateTime(2026, 3, 4, 12, 0, 0), null);
+        Assert.Equal(new DateOnly(2026, 3, 4), amb2.Date); Assert.Equal("{MM}-{dd}-{yyyy}.csv", amb2.Template);
+        Assert.DoesNotContain("guessed", AsPlayedService.InferFileTemplate("30-12-2026.csv", Written, null).Note);   // only one reading is possible
     }
 }

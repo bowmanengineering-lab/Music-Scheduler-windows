@@ -242,7 +242,8 @@ public static class Schema
         ("app_settings", "as_played_file", "VARCHAR DEFAULT ''"),
         ("app_settings", "as_played_format", "JSON DEFAULT NULL"),
         ("app_settings", "as_played_auto", "BOOLEAN DEFAULT 0"),
-        ("app_settings", "as_played_time", "VARCHAR DEFAULT '02:00'"),
+        ("app_settings", "as_played_time", "VARCHAR DEFAULT '09:00'"),
+        ("app_settings", "as_played_day_offset", "INTEGER DEFAULT 0"),
         ("app_settings", "as_played_last_run", "VARCHAR DEFAULT ''"),
     };
 
@@ -292,6 +293,9 @@ public static class Schema
                 {
                     var col = column == "key" ? "\"key\"" : column;
                     Db.Execute(c, $"ALTER TABLE {table} ADD COLUMN {col} {def}", tx: tx);
+                    // the daily as-played run used to read yesterday's file: an install that already had it switched on keeps doing so (once, when the column is made)
+                    if (table == "app_settings" && column == "as_played_day_offset")
+                        Db.Execute(c, "UPDATE app_settings SET as_played_day_offset = 1 WHERE as_played_auto = 1", tx: tx);
                 }
             }
             // Event ids were once unique across the install; make them unique per group

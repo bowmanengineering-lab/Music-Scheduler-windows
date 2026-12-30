@@ -73,9 +73,16 @@
             <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
           </ComboBox>
           <TextBlock Classes="label" Text="Folder" />
-          <TextBox Text="{Binding AsPlayedFolder}" Watermark="{Binding AsPlayedFolderDefault}" FontFamily="Consolas" MaxWidth="560" HorizontalAlignment="Stretch" />
+          <DockPanel MaxWidth="560" HorizontalAlignment="Left" MinWidth="560">
+            <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseAsPlayedCommand}" Margin="8,0,0,0" ToolTip.Tip="Choose an as-played file: the folder and file name boxes are filled in from it (and stay editable)" />
+            <TextBox Text="{Binding AsPlayedFolder}" Watermark="{Binding AsPlayedFolderDefault}" FontFamily="Consolas" />
+          </DockPanel>
           <TextBlock Classes="label" Text="File name" />
-          <TextBox Text="{Binding AsPlayedFile}" Watermark="{Binding AsPlayedFileDefault}" FontFamily="Consolas" MaxWidth="560" HorizontalAlignment="Stretch" />
+          <DockPanel MaxWidth="560" HorizontalAlignment="Left" MinWidth="560">
+            <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseAsPlayedCommand}" Margin="8,0,0,0" ToolTip.Tip="Choose an as-played file: the folder and file name boxes are filled in from it (and stay editable)" />
+            <TextBox Text="{Binding AsPlayedFile}" Watermark="{Binding AsPlayedFileDefault}" FontFamily="Consolas" />
+          </DockPanel>
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding AsPlayedInferNote}" IsVisible="{Binding AsPlayedInferNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <TextBlock Classes="muted" TextWrapping="Wrap" Text="Leave either empty to use the system's own. Tokens: {yyyy} {yy} {MM} {dd} {M} {d} for the date, {station} for the station's short code, {export} for the log export folder (Settings)." />
           <StackPanel Spacing="6" IsVisible="{Binding AsPlayedIsCustom}">
             <TextBlock Classes="label" Text="File layout" />
@@ -102,14 +109,18 @@
           <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding AsPlayedStationNote}" IsVisible="{Binding AsPlayedStationNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <StackPanel Orientation="Horizontal" Spacing="8">
             <CheckBox IsChecked="{Binding AsPlayedAuto}" Content="Reconcile automatically every day at" VerticalAlignment="Center" />
-            <TextBox Text="{Binding AsPlayedTime}" Width="80" Watermark="02:00" FontFamily="Consolas" ToolTip.Tip="HH:mm, for example 02:00" />
+            <TextBox Text="{Binding AsPlayedTime}" Width="80" Watermark="09:00" FontFamily="Consolas" ToolTip.Tip="HH:mm, for example 09:00" />
+            <TextBlock Text="reading the file dated" VerticalAlignment="Center" />
+            <ComboBox ItemsSource="{Binding DayChoices}" SelectedItem="{Binding AsPlayedDayOffset}" MinWidth="110">
+              <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
           </StackPanel>
-          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Reconciles the previous day's as-played file, once the automation has finished writing it. If the program was closed at that time, it does it when it next runs. A file that looks wrong (columns or format not matching) is never applied automatically." />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Reconciles the as-played file dated today (or yesterday, as chosen), once the automation has finished writing it; the automation's file covers the previous 24 hours. If the program was closed at that time, it does it when it next runs. A file that looks wrong (columns or format not matching) is never applied automatically." />
           <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding AsPlayedAutoStatus}" />
           <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
             <Button Classes="sm primary" Content="Save as-played settings" Command="{Binding SaveAsPlayedCommand}" />
             <Button Classes="sm" Content="Reconcile now…" Command="{Binding ReconcileNowCommand}" ToolTip.Tip="Choose a day and reconcile it with its as-played file (also in the Schedule menu)" />
-            <Button Classes="sm" Content="Reconcile yesterday now" Command="{Binding ReconcileYesterdayCommand}" IsEnabled="{Binding !AsPlayedBusy}" ToolTip.Tip="Does what the daily run does, now: yesterday's file, through the same sanity check" />
+            <Button Classes="sm" Content="{Binding AsPlayedNowLabel}" Command="{Binding ReconcileYesterdayCommand}" IsEnabled="{Binding !AsPlayedBusy}" ToolTip.Tip="{Binding AsPlayedNowTip}" />
           </StackPanel>
         </StackPanel>
       </Border>

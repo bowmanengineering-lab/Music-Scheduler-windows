@@ -10,6 +10,9 @@ namespace MusicDirector.App;
 /// <summary>The preview before a reconcile with the as-played file: what would change, and what would not. Nothing is written until Apply.</summary>
 public static class AsPlayedDialog
 {
+    /// <summary>How many lines of a long list (uncertain entries) are shown.</summary>
+    public const int MaxListed = 50;
+
     /// <summary>The counts and notes shown above the list (also what the tests and the dialog share).</summary>
     public static List<string> Summary(ReconcilePlan plan)
     {
@@ -79,11 +82,14 @@ public static class AsPlayedDialog
         }
 
         var uncertain = plan.Uncertain.OrderBy(i => i.Scheduled).ToList();
-        if (uncertain.Count > 0)
+        if (uncertain.Count > 0 && plan.NothingMatches)
+            body.Children.Add(new TextBlock { Text = $"{uncertain.Count} scheduled songs could not be checked", Foreground = muted, FontSize = 12, Margin = new Thickness(0, 10, 0, 0) });
+        else if (uncertain.Count > 0)
         {
             body.Children.Add(new TextBlock { Text = "UNCERTAIN (left as they are: the file cannot say whether they aired)", FontSize = 10, FontWeight = FontWeight.SemiBold, Foreground = muted, Margin = new Thickness(0, 10, 0, 0) });
-            foreach (var u in uncertain)
+            foreach (var u in uncertain.Take(MaxListed))
                 body.Children.Add(new TextBlock { Text = $"{u.Scheduled:HH:mm:ss}   {u.Title}" + (u.Artist.Length > 0 ? " - " + u.Artist : "") + "   (" + u.Note + ")", FontSize = 12, TextWrapping = TextWrapping.Wrap });
+            if (uncertain.Count > MaxListed) body.Children.Add(new TextBlock { Text = $"… and {uncertain.Count - MaxListed} more", Foreground = muted, FontSize = 12 });
         }
         var sure = new CheckBox { Content = "I have checked the file and its settings: apply anyway", IsVisible = suspicious is not null, Foreground = Converters.HexBrushConverter.Brush(Converters.Ink.Danger) };
         var ok = new Button { Content = changes.Count == 0 ? "Nothing to apply" : suspicious is null ? "Apply" : "Apply anyway", Classes = { "primary" }, MinWidth = 90, IsEnabled = changes.Count > 0 && suspicious is null };

@@ -15,6 +15,20 @@ public sealed partial class FieldChip : ObservableObject
     public FieldChip(string field, string label, string width = "") { Field = field; _label = label; Width = width; }
 }
 
+/// <summary>The short "Saved." / error line beside a section's Save button.</summary>
+public sealed partial class SectionStatus : ObservableObject
+{
+    [ObservableProperty] private string _message = "";
+    [ObservableProperty] private bool _isError;
+    public bool ShowOk => Message.Length > 0 && !IsError;
+    public bool ShowError => Message.Length > 0 && IsError;
+    partial void OnMessageChanged(string value) { OnPropertyChanged(nameof(ShowOk)); OnPropertyChanged(nameof(ShowError)); }
+    partial void OnIsErrorChanged(bool value) { OnPropertyChanged(nameof(ShowOk)); OnPropertyChanged(nameof(ShowError)); }
+    public void Clear() { IsError = false; Message = ""; }
+    public async void Ok(string text, int ms = 4000) { IsError = false; Message = text; await Task.Delay(ms); if (Message == text && !IsError) Message = ""; }
+    public void Fail(string text) { IsError = true; Message = text; }
+}
+
 public sealed record FormatChoice(string Key, string Label);
 public sealed record AvailableField(string Key, string Label);
 public sealed record DelimiterChoice(string Value, string Label);
@@ -219,39 +233,115 @@ public sealed partial class SettingsViewModel : ViewModelBase
         });
     }
 
+    // ── Each section saves on its own: only its values are written, and the other sections' unsaved edits stay as they are ──
+    public SectionStatus AudioStatus { get; } = new();
+    public SectionStatus ScanStatus { get; } = new();
+    public SectionStatus AiStatus { get; } = new();
+    public SectionStatus EmailStatus { get; } = new();
+    public SectionStatus Export1Status { get; } = new();
+    public SectionStatus Export2Status { get; } = new();
+    public SectionStatus PrintStatus { get; } = new();
+
+    private SettingsService.Update BuildUpdate() => new()
+    {
+        MusicFolder = MusicFolder, ScanErrorCsvPath = ScanErrorCsvPath, AbyssmediaBpmPath = AbyssmediaBpmPath,
+        ExportFormat = ExportFormat?.Key ?? "csv", ExportOutputPath = ExportOutputPath, ExportAudioId = ExportAudioByPath ? "path" : "cart",
+        // The web Settings page expects a plain list here (its API model is `list`), so write that shape
+        ExportCustomFields = new JsonArray(CustomFields.Select(f => (JsonNode)new JsonObject { ["field"] = f.Field, ["label"] = f.Label }).ToArray()),
+        Export2Format = Export2Format?.Key ?? "print_html", Export2OutputPath = Export2OutputPath,
+        PrintHeader = PrintHeader, PrintPageNumbers = PrintPageNumbers, PrintEntriesPerPage = PrintEntriesPerPage,
+        PrintColumns = new JsonArray(PrintColumns.Select(f => (JsonNode)new JsonObject { ["field"] = f.Field, ["label"] = f.Label, ["width"] = f.Width }).ToArray()),
+        AnthropicApiKey = ApiKeyChangeMode ? NewApiKey : "", MailgunApiKey = MailgunKeyChangeMode ? NewMailgunKey : "",
+        MailgunDomain = MailgunDomain, AppBaseUrl = AppBaseUrl,
+    };
+
+    private async Task<bool> SaveSectionAsync(SettingsService.Section section, SectionStatus status, string okText)
+    {
+        status.Clear();
+        try
+        {
+            var u = BuildUpdate();
+            await Task.Run(() => _main.State.Settings.SaveSection(section, u));
+            status.Ok(okText);
+            return true;
+        }
+        catch (Exception e) { status.Fail(e.Message); return false; }
+    }
+
+    /// <summary>The Anthropic key's state after the AI section saved (that section's key boxes only).</summary>
+    private void RefreshAiKey()
+    {
+        var key = _main.State.Settings.Secrets.Decrypt(_main.State.Settings.Get().AnthropicApiKey ?? "");
+        OnUi(() => { ApiKeySet = key.Length > 0; ApiKeyMasked = Core.Security.SecretStore.Mask(key); ApiKeyChangeMode = false; NewApiKey = ""; RevealedKey = ""; });
+    }
+
+    /// <summary>The Mailgun key, domain and URL after the Email section saved (that section's boxes only).</summary>
+    private void RefreshEmail()
+    {
+        var s = _main.State.Settings.Get();
+        var mg = _main.State.Settings.Secrets.Decrypt(s.MailgunApiKey ?? "");
+        OnUi(() =>
+        {
+            MailgunKeySet = mg.Length > 0; MailgunKeyMasked = mg.Length > 4 ? new string('•', 8) + mg[^4..] : new string('•', mg.Length);
+            MailgunKeyChangeMode = false; NewMailgunKey = ""; MailgunDomain = s.MailgunDomain; AppBaseUrl = s.AppBaseUrl;
+        });
+    }
+
+    /// <summary>Saving a key here encrypts it with this computer's key file; when the stored keys came from another key file, say so first.</summary>
+    private async Task<bool> ConfirmKeyFileAsync(bool changingKey)
+    {
+        if (!changingKey || !_main.State.Settings.Secrets.WarnedBadKey) return true;
+        return await Dialogs.ConfirmAsync("The keys already stored in this database were encrypted with a different .secret_key file (probably the web server's). Saving a new key here encrypts it with this computer's key file, and the web version will not be able to read it unless it gets a copy of this file.\n\nIf you share this database with the web version, click Cancel and use \"Use key file…\" to copy the server's .secret_key first.", "Key file mismatch", "Save anyway");
+    }
+
+    [RelayCommand] private Task SaveAudio() => SaveSectionAsync(SettingsService.Section.MusicFolder, AudioStatus, "Saved.");
+    [RelayCommand] private Task SaveScan() => SaveSectionAsync(SettingsService.Section.ScanErrors, ScanStatus, "Saved.");
+    [RelayCommand] private Task SaveExport1() => SaveSectionAsync(SettingsService.Section.Export1, Export1Status, "Saved.");
+    [RelayCommand] private Task SaveExport2() => SaveSectionAsync(SettingsService.Section.Export2, Export2Status, "Saved.");
+    [RelayCommand] private Task SavePrint() => SaveSectionAsync(SettingsService.Section.Print, PrintStatus, "Saved.");
+
+    /// <summary>The BPM program path and the Anthropic key; a new key is tested with Anthropic before it is stored.</summary>
     [RelayCommand]
-    private async Task Save()
+    private async Task SaveAi()
     {
         if (CheckingKey) return;
-        _keyVerified = false;
-        if (_main.State.Settings.Secrets.WarnedBadKey && ((ApiKeyChangeMode && NewApiKey.Length > 0) || (MailgunKeyChangeMode && NewMailgunKey.Length > 0)))
-        {
-            var ok = await Dialogs.ConfirmAsync("The keys already stored in this database were encrypted with a different .secret_key file (probably the web server's). Saving a new key here encrypts it with this computer's key file, and the web version will not be able to read it unless it gets a copy of this file.\n\nIf you share this database with the web version, click Cancel and use \"Use key file…\" to copy the server's .secret_key first.", "Key file mismatch", "Save anyway");
-            if (!ok) return;
-            _main.State.Settings.Secrets.ClearWarning();
-        }
-        // a new Anthropic key is tested before it is stored
+        AiStatus.Clear();
+        if (!await ConfirmKeyFileAsync(ApiKeyChangeMode && NewApiKey.Trim().Length > 0)) return;
+        bool verified = false;
         if (ApiKeyChangeMode && NewApiKey.Trim().Length > 0)
         {
             NewApiKey = NewApiKey.Trim();
-            Error = null; CheckingKey = true;
+            CheckingKey = true;
             (Core.Ai.ClaudeService.KeyCheck Result, string Message) check;
             try { check = await Core.Ai.ClaudeService.CheckKeyAsync(NewApiKey); }
             finally { CheckingKey = false; }
-            if (check.Result == Core.Ai.ClaudeService.KeyCheck.Rejected) { Error = check.Message + " Nothing was saved."; return; }
+            if (check.Result == Core.Ai.ClaudeService.KeyCheck.Rejected) { AiStatus.Fail(check.Message + " Nothing was saved."); return; }
             if (check.Result == Core.Ai.ClaudeService.KeyCheck.Unknown
                 && !await Dialogs.ConfirmAsync(check.Message + "\n\nSave the key anyway?", "Anthropic API key", "Save anyway")) return;
-            _keyVerified = check.Result == Core.Ai.ClaudeService.KeyCheck.Valid;
+            verified = check.Result == Core.Ai.ClaudeService.KeyCheck.Valid;
         }
-        try { await SaveCore(); }
-        finally { _keyVerified = false; }
+        var changing = ApiKeyChangeMode;
+        if (await SaveSectionAsync(SettingsService.Section.Ai, AiStatus, verified ? "Saved. The API key was checked with Anthropic and works." : "Saved."))
+            if (changing) { _main.State.Settings.Secrets.ClearWarning(); await Task.Run(RefreshAiKey); }   // the new key is stored with this computer's key file: the mismatch warning is over
+    }
+
+    [RelayCommand]
+    private async Task SaveEmail()
+    {
+        EmailStatus.Clear();
+        var changing = MailgunKeyChangeMode && NewMailgunKey.Trim().Length > 0;
+        if (!await ConfirmKeyFileAsync(changing)) return;
+        if (await SaveSectionAsync(SettingsService.Section.Email, EmailStatus, "Saved."))
+        {
+            if (changing) _main.State.Settings.Secrets.ClearWarning();
+            await Task.Run(RefreshEmail);
+        }
     }
 
     [ObservableProperty] private bool _checkingKey;
-    private bool _keyVerified;
     public bool CanSave => !Busy && !CheckingKey;
-    public string SaveLabel => CheckingKey ? "Checking the API key…" : "Save Settings";
-    partial void OnCheckingKeyChanged(bool value) { OnPropertyChanged(nameof(SaveLabel)); OnPropertyChanged(nameof(CanSave)); }
+    public string AiSaveLabel => CheckingKey ? "Checking the API key…" : "Save";
+    partial void OnCheckingKeyChanged(bool value) { OnPropertyChanged(nameof(AiSaveLabel)); OnPropertyChanged(nameof(CanSave)); }
 
     [RelayCommand]
     private async Task UseKeyFile()
@@ -266,26 +356,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
             OnUi(() => Flash("Key file replaced."));
         });
     }
-
-    private Task SaveCore() => RunAsync(() =>
-    {
-        var u = new SettingsService.Update
-        {
-            MusicFolder = MusicFolder, ScanErrorCsvPath = ScanErrorCsvPath, AbyssmediaBpmPath = AbyssmediaBpmPath,
-            ExportFormat = ExportFormat?.Key ?? "csv", ExportOutputPath = ExportOutputPath, ExportAudioId = ExportAudioByPath ? "path" : "cart",
-            // The web Settings page expects a plain list here (its API model is `list`), so write that shape
-            ExportCustomFields = new JsonArray(CustomFields.Select(f => (JsonNode)new JsonObject { ["field"] = f.Field, ["label"] = f.Label }).ToArray()),
-            Export2Format = Export2Format?.Key ?? "print_html", Export2OutputPath = Export2OutputPath,
-            PrintHeader = PrintHeader, PrintPageNumbers = PrintPageNumbers, PrintEntriesPerPage = PrintEntriesPerPage,
-            PrintColumns = new JsonArray(PrintColumns.Select(f => (JsonNode)new JsonObject { ["field"] = f.Field, ["label"] = f.Label, ["width"] = f.Width }).ToArray()),
-            AnthropicApiKey = ApiKeyChangeMode ? NewApiKey : "", MailgunApiKey = MailgunKeyChangeMode ? NewMailgunKey : "",
-            MailgunDomain = MailgunDomain, AppBaseUrl = AppBaseUrl,
-        };
-        _main.State.Settings.Save(u);
-        Load();
-        var verified = _keyVerified; _keyVerified = false;
-        OnUi(() => Flash(verified ? "Settings saved. The API key was checked with Anthropic and works." : "Settings saved successfully.", 4000));
-    });
 
     [RelayCommand] private void StartChange() { ApiKeyChangeMode = true; ShowNewKey = false; NewApiKey = ""; }
     [RelayCommand] private void CancelChange() { ApiKeyChangeMode = false; NewApiKey = ""; ShowNewKey = false; }

@@ -68,6 +68,78 @@ public sealed class SettingsService
         public JsonNode? AsPlayedFormat { get; set; }
         public bool? AsPlayedAuto { get; set; }
         public string? AsPlayedTime { get; set; }
+        public int? AsPlayedDayOffset { get; set; }
+    }
+
+    /// <summary>The parts of the settings that are saved on their own (each has its own Save button).</summary>
+    public enum Section { MusicFolder, ScanErrors, Ai, Email, Export1, Export2, Print }
+
+    private string? ExportPathChange(string label, string value, string? current)
+    {
+        if (value.Trim() == (current ?? "").Trim()) return null;
+        var problem = Export.ExportPaths.ExportPathProblem(value, _db.Path);
+        return problem is null ? null : $"{label}: {problem}";
+    }
+
+    private static string? Json(JsonNode? n) => n?.ToJsonString(Db.JsonOptions);
+
+    /// <summary>Save one section: only its own columns are validated and written, whatever else <paramref name="u"/> holds. Empty secrets keep what is stored.
+    /// (<see cref="Save"/> still writes everything at once.)</summary>
+    public AppSettings SaveSection(Section section, Update u)
+    {
+        var s = Get();
+        var cols = new Dictionary<string, object?>();
+        switch (section)
+        {
+            case Section.MusicFolder:
+                cols["music_folder"] = u.MusicFolder.Trim();
+                break;
+            case Section.ScanErrors:
+                cols["scan_error_csv_path"] = u.ScanErrorCsvPath.Trim();
+                break;
+            case Section.Ai:
+                cols["abyssmedia_bpm_path"] = u.AbyssmediaBpmPath.Trim();
+                if (u.AnthropicApiKey.Trim().Length > 0) cols["anthropic_api_key"] = Secrets.Encrypt(u.AnthropicApiKey.Trim());
+                break;
+            case Section.Email:
+            {
+                var base_ = u.AppBaseUrl.Trim();
+                if (base_.Length > 0 && !(Uri.TryCreate(base_, UriKind.Absolute, out var uri) && (uri.Scheme == "http" || uri.Scheme == "https")))
+                    throw new DomainException("App base URL must start with https:// or http://");
+                if (u.MailgunApiKey.Trim().Length > 0) cols["mailgun_api_key"] = Secrets.Encrypt(u.MailgunApiKey.Trim());
+                if (u.MailgunDomain.Trim().Length > 0) cols["mailgun_domain"] = u.MailgunDomain.Trim();
+                if (base_.Length > 0) cols["app_base_url"] = base_;
+                break;
+            }
+            case Section.Export1:
+                if (ExportPathChange("Export output path", u.ExportOutputPath, s.ExportOutputPath) is { } p1) throw new DomainException(p1);
+                cols["export_format"] = u.ExportFormat.Trim();
+                cols["export_output_path"] = u.ExportOutputPath.Trim();
+                cols["export_audio_id"] = u.ExportAudioId == "path" ? "path" : "cart";
+                cols["export_custom_fields"] = Json(u.ExportCustomFields ?? new JsonArray());
+                break;
+            case Section.Export2:
+                if (ExportPathChange("Second export output path", u.Export2OutputPath, s.Export2OutputPath) is { } p2) throw new DomainException(p2);
+                cols["export2_format"] = u.Export2Format.Trim();
+                cols["export2_output_path"] = u.Export2OutputPath.Trim();
+                break;
+            case Section.Print:
+                cols["print_header"] = u.PrintHeader.Trim();
+                cols["print_columns"] = Json(u.PrintColumns ?? new JsonArray());
+                cols["print_page_numbers"] = u.PrintPageNumbers ? "1" : "0";
+                cols["print_entries_per_page"] = u.PrintEntriesPerPage.ToString();
+                break;
+        }
+        if (cols.Count > 0)
+        {
+            using var c = _db.Open();
+            var names = cols.Keys.ToList();
+            using var cmd = Db.Cmd(c, $"UPDATE app_settings SET {string.Join(", ", names.Select((n, i) => n + " = @v" + i))} WHERE id = @id");
+            for (int i = 0; i < names.Count; i++) cmd.Parameters.AddWithValue("@v" + i, cols[names[i]] ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@id", s.Id);
+            cmd.ExecuteNonQuery();
+        }
+        return Get();
     }
 
     public AppSettings Save(Update u)
@@ -112,23 +184,26 @@ public sealed class SettingsService
 
     private static void ValidateAsPlayed(Update u)
     {
-    if (u.AsPlayedSystem is not null && u.AsPlayedSystem.Trim().ToLowerInvariant() is not ("futuri" or "playit" or "custom"))
-        throw new DomainException("As-played log: the automation system must be Futuri, PlayIt or Custom.");
-    if (u.AsPlayedTime is not null && !TimeOnly.TryParseExact(u.AsPlayedTime.Trim(), new[] { "HH:mm", "H:mm" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
-        throw new DomainException("As-played log: enter the daily time as HH:mm, for example 02:00.");
-    foreach (var (label, value) in new[] { ("folder", u.AsPlayedFolder), ("file name", u.AsPlayedFile) })
-        if (!string.IsNullOrWhiteSpace(value) && Services.AsPlayedService.Expand(value, DateOnly.FromDateTime(DateTime.Today), "STN", "X").Problem is { } tokenProblem)
-            throw new DomainException($"As-played log {label}: {tokenProblem}");
+        if (u.AsPlayedSystem is not null && u.AsPlayedSystem.Trim().ToLowerInvariant() is not ("futuri" or "playit" or "custom"))
+            throw new DomainException("As-played log: the automation system must be Futuri, PlayIt or Custom.");
+        if (u.AsPlayedTime is not null && !TimeOnly.TryParseExact(u.AsPlayedTime.Trim(), new[] { "HH:mm", "H:mm" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
+            throw new DomainException("As-played log: enter the daily time as HH:mm, for example 09:00.");
+        if (u.AsPlayedDayOffset is not null and not (0 or 1))
+            throw new DomainException("As-played log: the file is dated today or yesterday.");
+        foreach (var (label, value) in new[] { ("folder", u.AsPlayedFolder), ("file name", u.AsPlayedFile) })
+            if (!string.IsNullOrWhiteSpace(value) && Services.AsPlayedService.Expand(value, DateOnly.FromDateTime(DateTime.Today), "STN", "X").Problem is { } tokenProblem)
+                throw new DomainException($"As-played log {label}: {tokenProblem}");
     }
 
     private static void ApplyAsPlayed(AppSettings s, Update u)
     {
-    if (u.AsPlayedSystem is not null) s.AsPlayedSystem = u.AsPlayedSystem.Trim().ToLowerInvariant();
-    if (u.AsPlayedFolder is not null) s.AsPlayedFolder = u.AsPlayedFolder.Trim();
-    if (u.AsPlayedFile is not null) s.AsPlayedFile = u.AsPlayedFile.Trim();
-    if (u.AsPlayedFormat is not null) s.AsPlayedFormat = u.AsPlayedFormat;
-    if (u.AsPlayedAuto is not null) s.AsPlayedAuto = u.AsPlayedAuto.Value;
-    if (u.AsPlayedTime is not null) s.AsPlayedTime = TimeOnly.ParseExact(u.AsPlayedTime.Trim(), new[] { "HH:mm", "H:mm" }, System.Globalization.CultureInfo.InvariantCulture).ToString("HH:mm");
+        if (u.AsPlayedSystem is not null) s.AsPlayedSystem = u.AsPlayedSystem.Trim().ToLowerInvariant();
+        if (u.AsPlayedFolder is not null) s.AsPlayedFolder = u.AsPlayedFolder.Trim();
+        if (u.AsPlayedFile is not null) s.AsPlayedFile = u.AsPlayedFile.Trim();
+        if (u.AsPlayedFormat is not null) s.AsPlayedFormat = u.AsPlayedFormat;
+        if (u.AsPlayedAuto is not null) s.AsPlayedAuto = u.AsPlayedAuto.Value;
+        if (u.AsPlayedDayOffset is not null) s.AsPlayedDayOffset = u.AsPlayedDayOffset.Value;
+        if (u.AsPlayedTime is not null) s.AsPlayedTime = TimeOnly.ParseExact(u.AsPlayedTime.Trim(), new[] { "HH:mm", "H:mm" }, System.Globalization.CultureInfo.InvariantCulture).ToString("HH:mm");
     }
 
     /// <summary>Save only the as-played columns (the Utils screen); nothing else in the settings is read from <paramref name="u"/> or written.</summary>
@@ -138,8 +213,8 @@ public sealed class SettingsService
         var s = Get();
         ApplyAsPlayed(s, u);
         using var c = _db.Open();
-        Db.Execute(c, "UPDATE app_settings SET as_played_system = @a, as_played_folder = @b, as_played_file = @f, as_played_format = @m, as_played_auto = @u, as_played_time = @t WHERE id = @id",
-            new { a = s.AsPlayedSystem, b = s.AsPlayedFolder, f = s.AsPlayedFile, m = s.AsPlayedFormat?.ToJsonString(Db.JsonOptions), u = s.AsPlayedAuto, t = s.AsPlayedTime, id = s.Id });
+        Db.Execute(c, "UPDATE app_settings SET as_played_system = @a, as_played_folder = @b, as_played_file = @f, as_played_format = @m, as_played_auto = @u, as_played_time = @t, as_played_day_offset = @o WHERE id = @id",
+            new { a = s.AsPlayedSystem, b = s.AsPlayedFolder, f = s.AsPlayedFile, m = s.AsPlayedFormat?.ToJsonString(Db.JsonOptions), u = s.AsPlayedAuto, t = s.AsPlayedTime, o = s.AsPlayedDayOffset, id = s.Id });
         return s;
     }
 

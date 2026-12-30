@@ -77,6 +77,12 @@ public sealed record AsPlayedParse(List<AirRow> Rows, List<string> Problems);
 
 public sealed record ResolvedPath(string? Path, string? Problem);
 
+/// <summary>A file name turned into a template: the date found in it (if any) and a line saying what was read.</summary>
+public sealed record InferredTemplate(string Template, DateOnly? Date, string Note);
+
+/// <summary>The layout read from a file's first lines (a header with time, artist and title columns).</summary>
+public sealed record DetectedLayout(char Delimiter, string TimeColumn, string ArtistColumn, string TitleColumn, string? Problem = null);
+
 public enum PlanKind { Played, Missed, Unchanged, SkippedManual, Uncertain }
 
 /// <summary>One scheduled music entry and what the as-played log says happened to it. CurrentStatus / CurrentPlayedAt are what it holds now.
@@ -117,6 +123,8 @@ public sealed class ReconcilePlan
     public IEnumerable<PlanItem> SkippedManual => Items.Where(i => i.Kind == PlanKind.SkippedManual);
     /// <summary>Entries left unreconciled because the file cannot say (an unknown line near them, the end of the file, a gap in it).</summary>
     public IEnumerable<PlanItem> Uncertain => Items.Where(i => i.Kind == PlanKind.Uncertain);
+    /// <summary>The file matches nothing of what this station scheduled in its span: its uncertain entries are not worth listing one by one.</summary>
+    public bool NothingMatches => PlayedCount == 0 && Suspicious is not null;
     public int MovedCount => Items.Count(i => i.Moved);
     public int MissedCount => Items.Count(i => i.Kind == PlanKind.Missed);
     public int PlayedCount => Items.Count(i => i.Kind == PlanKind.Played);
@@ -138,6 +146,11 @@ public sealed class ReconcilePlan
             var inside = Items.Count(i => i.Kind is PlanKind.Played or PlanKind.Missed or PlanKind.Uncertain && i.Scheduled >= First && i.Scheduled <= Last);
             var missed = MissedCount;
             if (inside >= 5 && missed * 2 > inside) return $"{missed} of {inside} scheduled songs would be marked did not air: the file's columns or format may not match.";
+            var found = Items.Count(i => i.Kind == PlanKind.Played && i.Scheduled >= First && i.Scheduled <= Last);
+            if (inside >= 5 && found == 0)
+                return $"None of the {RowCount} lines of this file match the songs scheduled for this station (0 of {inside} scheduled songs found). It may be another station's log, or the wrong day.";
+            if (inside >= 5 && found * 10 < inside && Unmatched.Count * 10 > RowCount * 9)
+                return $"Only {found} of {inside} scheduled songs were found among the {RowCount} lines of this file, and {Unmatched.Count} of the lines match no song in the library. It may be another station's log, or the wrong day.";
             return null;
         }
     }
@@ -165,11 +178,15 @@ public sealed class AsPlayedService
     /// <summary>A file written to more recently than this may still be growing.</summary>
     public static readonly TimeSpan SettleTime = TimeSpan.FromMinutes(2);
 
-    /// <summary>The daily run: yesterday's file, once the set time has come, once, and only when the file has stopped changing.</summary>
-    public static AutoDecision Decide(DateTime now, TimeOnly setTime, DateOnly? lastRun, bool fileExists, DateTime? fileLastWrite)
+    /// <summary>The date of the file the daily run reads: today's (offset 0, the default: the export is named for the day it is made and covers the previous
+    /// 24 hours) or yesterday's (offset 1).</summary>
+    public static DateOnly TargetDate(DateTime now, int dayOffset) => DateOnly.FromDateTime(now).AddDays(-Math.Clamp(dayOffset, 0, 1));
+
+    /// <summary>The daily run: the file with the target date, once the set time has come, once (lastRun is the file date last done), and only when the file has
+    /// stopped changing.</summary>
+    public static AutoDecision Decide(DateTime now, TimeOnly setTime, int dayOffset, DateOnly? lastRun, bool fileExists, DateTime? fileLastWrite)
     {
-        var yesterday = DateOnly.FromDateTime(now).AddDays(-1);
-        if (lastRun == yesterday) return AutoDecision.AlreadyDone;
+        if (lastRun == TargetDate(now, dayOffset)) return AutoDecision.AlreadyDone;
         if (TimeOnly.FromDateTime(now) < setTime) return AutoDecision.NotYet;
         if (!fileExists) return AutoDecision.FileMissing;
         if (fileLastWrite is { } w && now - w < SettleTime) return AutoDecision.FileTooFresh;
@@ -222,7 +239,7 @@ public sealed class AsPlayedService
     }
 
     /// <summary>The export output folder: the setting itself, or the folder a file path in it sits in.</summary>
-    private static string ExportFolder(string? output)
+    public static string ExportFolder(string? output)
     {
         var p = (output ?? "").Trim();
         if (p.Length == 0) return "";
@@ -266,7 +283,136 @@ public sealed class AsPlayedService
 
     public ResolvedPath ResolvePath(Tenant t, DateOnly date) => ResolvePath(_settings.Get(), StationCode(t), date, _db.Path);
 
+    // ── Working a template out from a chosen file ─────────────────────────────
+
+    private sealed record DateHit(int Start, int Length, string Template, DateOnly Date, int Rank, bool Ambiguous = false);
+
+    private static bool ValidDate(int y, int m, int d, out DateOnly date)
+    {
+        date = default;
+        if (y < 1990 || y > 2100 || m < 1 || m > 12 || d < 1 || d > DateTime.DaysInMonth(y, m)) return false;
+        date = new DateOnly(y, m, d); return true;
+    }
+
+    /// <summary>Turn a file name into a file-name template: find the date in it (yyyyMMdd, yyMMdd, yyyy-MM-dd with any of - _ . as separator, MM-dd-yyyy or dd-MM-yyyy,
+    /// M-d-yyyy) and replace it with date tokens; the rest of the name stays literal, the station's short code (as a whole word) becoming {station}. When the name could be
+    /// read more than one way the reading closest to the file's last-write date wins (the same day or one day off), then the more specific pattern; when both the
+    /// month-first and the day-first reading of a date are possible, the note says the order was guessed. No date: the literal name.</summary>
+    public static InferredTemplate InferFileTemplate(string fileName, DateTime lastWrite, string? stationCode = null)
+    {
+        var hits = new List<DateHit>();
+        foreach (Match m in Regex.Matches(fileName, @"(?<!\d)(\d{4})([-_.])(\d{2})\2(\d{2})(?!\d)"))
+            if (ValidDate(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[3].Value), int.Parse(m.Groups[4].Value), out var d))
+            { var sep = m.Groups[2].Value; hits.Add(new(m.Index, m.Length, "{yyyy}" + sep + "{MM}" + sep + "{dd}", d, 0)); }
+        foreach (Match m in Regex.Matches(fileName, @"(?<!\d)(\d{1,2})([-_.])(\d{1,2})\2(\d{4})(?!\d)"))
+        {
+            int a = int.Parse(m.Groups[1].Value), b = int.Parse(m.Groups[3].Value), y = int.Parse(m.Groups[4].Value);
+            var sep = m.Groups[2].Value;
+            bool two1 = m.Groups[1].Value.Length == 2, two2 = m.Groups[3].Value.Length == 2;
+            var monthFirst = ValidDate(y, a, b, out var d1); var dayFirst = ValidDate(y, b, a, out var d2);
+            bool ambiguous = monthFirst && dayFirst && d1 != d2;
+            if (monthFirst) hits.Add(new(m.Index, m.Length, (two1 ? "{MM}" : "{M}") + sep + (two2 ? "{dd}" : "{d}") + sep + "{yyyy}", d1, 1, ambiguous));
+            if (dayFirst) hits.Add(new(m.Index, m.Length, (two1 ? "{dd}" : "{d}") + sep + (two2 ? "{MM}" : "{M}") + sep + "{yyyy}", d2, 2, ambiguous));
+        }
+        foreach (Match m in Regex.Matches(fileName, @"(?<!\d)\d{8}(?!\d)"))
+            if (ValidDate(int.Parse(m.Value[..4]), int.Parse(m.Value[4..6]), int.Parse(m.Value[6..]), out var d)) hits.Add(new(m.Index, m.Length, "{yyyy}{MM}{dd}", d, 3));
+        foreach (Match m in Regex.Matches(fileName, @"(?<!\d)\d{6}(?!\d)"))
+            if (ValidDate(2000 + int.Parse(m.Value[..2]), int.Parse(m.Value[2..4]), int.Parse(m.Value[4..]), out var d)) hits.Add(new(m.Index, m.Length, "{yy}{MM}{dd}", d, 4));
+
+        string Literal(string text)
+        {
+            if (string.IsNullOrWhiteSpace(stationCode) || stationCode.Trim().Length < 2) return text;
+            return Regex.Replace(text, @"(?<![\p{L}\p{N}])" + Regex.Escape(stationCode.Trim()) + @"(?![\p{L}\p{N}])", "{station}", RegexOptions.IgnoreCase);
+        }
+        if (hits.Count == 0) return new(Literal(fileName), null, "No date found in the name: it is used as it is.");
+        var write = DateOnly.FromDateTime(lastWrite);
+        var best = hits.OrderBy(h => Math.Abs(h.Date.DayNumber - write.DayNumber) <= 1 ? 0 : 1).ThenBy(h => h.Rank).ThenBy(h => h.Start).First();
+        var template = Literal(fileName[..best.Start]) + best.Template + Literal(fileName[(best.Start + best.Length)..]);
+        return new(template, best.Date, $"Read the date as {best.Date:yyyy-MM-dd} from the name." + (best.Ambiguous ? " (day/month order guessed)" : ""));
+    }
+
+    /// <summary>Turn a folder into a folder template: a leading match of the export output folder becomes {export}, and a folder named for the station's short code
+    /// becomes {station}.</summary>
+    public static string InferFolderTemplate(string folder, string? exportFolder, string? stationCode)
+    {
+        var f = (folder ?? "").Trim();
+        var root = Path.GetPathRoot(f) ?? "";
+        if (f.Length > root.Length) f = Path.TrimEndingDirectorySeparator(f);
+        var export = ExportFolder(exportFolder);
+        string rest = f; string lead = "";
+        if (export.Length > 0)
+        {
+            var e = export;
+            if (string.Equals(f, e, StringComparison.OrdinalIgnoreCase)) { lead = "{export}"; rest = ""; }
+            else if (f.StartsWith(e + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || f.StartsWith(e + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            { lead = "{export}"; rest = f[e.Length..]; }
+        }
+        if (!string.IsNullOrWhiteSpace(stationCode))
+        {
+            var parts = rest.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            for (int i = 0; i < parts.Length; i++)
+                if (string.Equals(parts[i], stationCode.Trim(), StringComparison.OrdinalIgnoreCase)) parts[i] = "{station}";
+            rest = string.Join(Path.DirectorySeparatorChar, parts);
+        }
+        return lead + rest;
+    }
+
+    /// <summary>Read the layout cheaply from a file's first line: a header (comma, semicolon, tab or pipe separated) with a time column, an artist column and a title
+    /// column, each chosen by the best name first ("Played Time" before "Time" before anything that merely contains one of the words; "Track ID" is never a title).
+    /// Separate Date and Time columns cannot be described by the layout: that is returned as a Problem and no column is picked. Null when the line is not such a header.</summary>
+    public static DetectedLayout? DetectLayout(string? firstLine)
+    {
+        if (string.IsNullOrWhiteSpace(firstLine)) return null;
+        var line = firstLine.TrimStart('\uFEFF');
+        string? Pick(List<string> cells, string[] exact, Func<string, bool>? loose)
+        {
+            foreach (var e in exact) if (cells.FirstOrDefault(c => c.Equals(e, StringComparison.OrdinalIgnoreCase)) is { } hit) return hit;
+            return loose is null ? null : cells.FirstOrDefault(loose);
+        }
+        foreach (var delim in new[] { ',', ';', '\t', '|' })
+        {
+            var cells = Records(line, delim).FirstOrDefault().Fields?.Select(c => c.Trim()).Where(c => c.Length > 0).ToList();
+            if (cells is null || cells.Count < 2) continue;
+            bool Word(string c, params string[] words) => Regex.Split(c.ToLowerInvariant(), @"[^\p{L}\p{N}]+").Any(w => words.Contains(w));
+            var time = Pick(cells, new[] { "played time", "time played", "air time", "start time", "played at", "time" }, c => Word(c, "time", "played", "airtime"));
+            var hasDate = cells.Any(c => c.Equals("date", StringComparison.OrdinalIgnoreCase));
+            var title = Pick(cells, new[] { "title", "song", "track title", "name" }, c => Word(c, "title", "song") && !Word(c, "id"));
+            var artist = Pick(cells, new[] { "artist", "performer" }, c => Word(c, "artist", "performer"));
+            if (time is not null && hasDate && !time.Equals("date", StringComparison.OrdinalIgnoreCase) && title is not null)
+                return new(delim, "", artist ?? "", title, "The header has separate Date and Time columns, which the layout cannot describe; the time column needs the date in it.");
+            time ??= Pick(cells, new[] { "date", "datetime", "timestamp" }, null);
+            if (time is not null && title is not null) return new(delim, time, artist ?? "", title);
+        }
+        return null;
+    }
+
+    /// <summary>For a first line that is not a header: the delimiter that splits it into this many fields (so a headerless three-column file can be described by
+    /// column numbers).</summary>
+    public static (char Delimiter, int Count)? GuessFields(string? firstLine)
+    {
+        if (string.IsNullOrWhiteSpace(firstLine)) return null;
+        var line = firstLine.TrimStart('\uFEFF');
+        foreach (var delim in new[] { ',', ';', '\t', '|' })
+        {
+            var n = Records(line, delim).FirstOrDefault().Fields?.Count ?? 0;
+            if (n >= 3) return (delim, n);
+        }
+        return null;
+    }
+
     // ── Reading the file ──────────────────────────────────────────────────────
+
+    /// <summary>The first line of a file, reading no more than <paramref name="maxBytes"/> of it (a large file is never read whole just to look at its layout).</summary>
+    public static string? ReadFirstLine(string path, int maxBytes = 4096)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var buf = new byte[maxBytes];
+        int n = 0, got;
+        while (n < maxBytes && (got = fs.Read(buf, n, maxBytes - n)) > 0) n += got;
+        var text = new UTF8Encoding(false).GetString(buf, 0, n).TrimStart('\uFEFF');
+        var end = text.IndexOfAny(new[] { '\r', '\n' });
+        return end < 0 ? text : text[..end];
+    }
 
     /// <summary>Read an as-played file while the automation may still be writing to it.</summary>
     public static AsPlayedParse ParseFile(string path, AsPlayedProfile profile, DateOnly fileDate)
@@ -367,7 +513,7 @@ public sealed class AsPlayedService
             time = Idx(p.TimeColumn, 0); artist = Idx(p.ArtistColumn, 1); title = Idx(p.TitleColumn, 2);
         }
 
-        DateTime? prev = null;
+        var datelessAt = new List<int>();   // rows whose time has no date: dated below, from the end
         for (int i = first; i < recs.Count; i++)
         {
             var (f, raw) = recs[i];
@@ -376,13 +522,17 @@ public sealed class AsPlayedService
             var ok = TryTime(f[time].Trim(), p, out var when, out var dateless);
             var t = f[title].Trim();
             if (!ok || t.Length == 0) { problems.Add(Short()); continue; }
-            if (dateless)
-            {
-                when = fileDate.ToDateTime(TimeOnly.FromDateTime(when));
-                if (prev is not null && when < prev.Value.AddHours(-12)) when = when.AddDays(1);   // the file runs past midnight
-            }
-            prev = when;
+            if (dateless) { when = new DateTime(1, 1, 1) + when.TimeOfDay; datelessAt.Add(rows.Count); }
             rows.Add(new AirRow(when, artist >= 0 && artist < f.Count ? f[artist].Trim() : "", t));
+        }
+        // A file of times only covers a stretch that ends on its own date (an export made today holds the 24 hours before it): the last row gets the file's date,
+        // and going backwards every time the time of day gets later the day before begins.
+        var day = fileDate;
+        for (int k = datelessAt.Count - 1; k >= 0; k--)
+        {
+            var r = rows[datelessAt[k]];
+            if (k < datelessAt.Count - 1 && r.Time.TimeOfDay > rows[datelessAt[k + 1]].Time.TimeOfDay) day = day.AddDays(-1);
+            rows[datelessAt[k]] = r with { Time = day.ToDateTime(TimeOnly.FromTimeSpan(r.Time.TimeOfDay)) };
         }
         return new(rows, problems);
     }

@@ -40,7 +40,7 @@ public static class AsPlayedFlow
         catch (Exception e) { await Dialogs.AlertAsync("The as-played reconcile failed: " + e.Message); return null; }
     }
 
-    /// <summary>Ask which day (yesterday to begin with), showing where that day's file is and whether it is there. Null when cancelled.</summary>
+    /// <summary>Ask which day (the file the daily run reads to begin with), showing where that day's file is and whether it is there. Null when cancelled.</summary>
     public static async Task<DateOnly?> PickDateAsync(AppState state, Tenant t, DateOnly initial)
     {
         var owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
