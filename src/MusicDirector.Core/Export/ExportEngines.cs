@@ -506,7 +506,22 @@ public static class ExportEngines
         dateStr = Esc(dateStr);
         var pageBreakCss = "";
         List<IReadOnlyList<ExportEntry>> pages;
-        if (entriesPerPage > 0)
+        if (fullLog && entries.Any(x => x.Hour is not null))
+        {
+            // one hour per page (same as the printer layout); a long hour is still cut every entriesPerPage lines
+            pageBreakCss = "\n  .page-break { page-break-after: always; break-after: page; }";
+            pages = new List<IReadOnlyList<ExportEntry>>();
+            var cur = new List<ExportEntry>();
+            foreach (var e in entries)
+            {
+                if (cur.Count > 0 && ((e.Hour is not null && cur[^1].Hour is not null && e.Hour != cur[^1].Hour) || (entriesPerPage > 0 && cur.Count >= entriesPerPage)))
+                { pages.Add(cur); cur = new List<ExportEntry>(); }
+                cur.Add(e);
+            }
+            if (cur.Count > 0) pages.Add(cur);
+            entriesPerPage = 1;   // only says "pages are cut": every page but the last ends with a page break
+        }
+        else if (entriesPerPage > 0)
         {
             pageBreakCss = "\n  .page-break { page-break-after: always; break-after: page; }";
             pages = entries.Chunk(entriesPerPage).Select(ch => (IReadOnlyList<ExportEntry>)ch.ToList()).ToList();

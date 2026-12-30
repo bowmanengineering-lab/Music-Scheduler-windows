@@ -169,6 +169,19 @@ public class PrintLogTests
     }
 
     [Fact]
+    public void Each_hour_starts_a_new_page_in_the_printer_layout_and_in_the_html()
+    {
+        var entries = new List<ExportEntry> { Song(1, hour: 6), Song(2, hour: 6), Song(3, hour: 7), Song(4, hour: 8), Song(5, hour: 8) };
+        var job = new PrintJob("", ExportEngines.DefaultPrintColumns, true, 0, new[] { new PrintLog(D, "KFOX", entries) });
+        var r = PrintLayout.Layout(job, Page, new FixedMeasurer());
+        Assert.Equal(new[] { 2, 1, 2 }, r.Pages.Select(p => p.Rows.Count(x => x.Kind == PrintRowKind.Data)));
+        Assert.All(r.Pages, p => Assert.Equal(PrintRowKind.Hour, p.Rows[0].Kind));
+        var html = ExportEngines.EnginePrintHtml(entries, D, "KFOX", fullLog: true);
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(html, "<table").Count);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(html, "<table class=\"page-break\"").Count);
+    }
+
+    [Fact]
     public void Empty_log_still_prints_a_page_with_its_header()
     {
         var r = PrintLayout.Layout(Job(new[] { 0 }), Page, new FixedMeasurer());

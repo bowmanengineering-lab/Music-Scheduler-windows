@@ -114,7 +114,7 @@ public static class PrintLayout
                 var row = DataRow(e, cols, widths, cellPad, pad, m);
                 var need = row.Height + (sep?.Height ?? 0);
                 bool full = job.EntriesPerPage > 0 && onPage >= job.EntriesPerPage;
-                if (cur.Rows.Count > 0 && (full || y + need > bottom))   // an hour heading never ends a page on its own
+                if (cur.Rows.Count > 0 && (sep is not null || full || y + need > bottom))   // one hour per page (a new hour starts a new page); an hour heading never ends a page on its own
                 {
                     cur = NewPage();
                     if (sep is null && e.Hour is { } ch) sep = Heading(ch, true);   // the hour carries on over the page: say which one at the top
