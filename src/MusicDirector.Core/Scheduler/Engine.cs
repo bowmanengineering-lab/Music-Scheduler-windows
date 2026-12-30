@@ -233,6 +233,15 @@ public static class Engine
     public static Dictionary<int, HashSet<(string, int)>> SameHourHistory(SqliteConnection c, string stationId, DateOnly scheduleDate)
     {
         var result = new Dictionary<int, HashSet<(string, int)>>();
+        // plays that aired without being scheduled count in the hour they aired
+        foreach (var r in Db.Rows(c, "SELECT song_id, played_at FROM air_extras WHERE station_id = @s AND played_at >= @from AND played_at < @to",
+                     new { s = stationId, from = scheduleDate.AddDays(-30).ToDateTime(TimeOnly.MinValue), to = scheduleDate.ToDateTime(TimeOnly.MinValue) }))
+        {
+            var t = Db.ParseDateTime(r[1]); if (t is null) continue;
+            var days = scheduleDate.DayNumber - DateOnly.FromDateTime(t.Value).DayNumber;
+            if (!result.TryGetValue(days, out var set)) result[days] = set = new HashSet<(string, int)>();
+            set.Add((r[0]!.ToString()!, t.Value.Hour));
+        }
         var logs = Db.Rows(c, "SELECT id, schedule_date FROM schedule_logs WHERE station_id = @s AND schedule_date >= @from AND schedule_date < @to",
             new { s = stationId, from = Db.FormatDate(scheduleDate.AddDays(-30)), to = Db.FormatDate(scheduleDate) });
         if (logs.Count == 0) return result;
@@ -281,7 +290,20 @@ public static class Engine
             var t = Db.ParseDateTime(row[1]);
             if (t is not null) d[row[0]!.ToString()!] = t.Value;
         }
+        MergeExtras(d, Db.Rows(c, "SELECT song_id, MAX(played_at) FROM air_extras WHERE station_id = @s GROUP BY song_id", new { s = stationId }));
         return d;
+    }
+
+    /// <summary>Plays that aired without being scheduled count as plays: the later of the two wins.</summary>
+    private static void MergeExtras(Dictionary<string, DateTime> d, List<object?[]> rows)
+    {
+        foreach (var row in rows)
+        {
+            var t = Db.ParseDateTime(row[1]);
+            if (t is null) continue;
+            var id = row[0]!.ToString()!;
+            if (!d.TryGetValue(id, out var cur) || t.Value > cur) d[id] = t.Value;
+        }
     }
 
     /// <summary>Rotation "as of one slot": each song's last play strictly before <paramref name="before"/>, never the entry's own play
@@ -295,6 +317,7 @@ public static class Engine
             var t = Db.ParseDateTime(row[1]);
             if (t is not null) d[row[0]!.ToString()!] = t.Value;
         }
+        MergeExtras(d, Db.Rows(c, "SELECT song_id, MAX(played_at) FROM air_extras WHERE station_id = @s AND played_at < @b GROUP BY song_id", new { s = stationId, b = before }));
         return d;
     }
 
@@ -319,6 +342,11 @@ public static class Engine
         /// <summary>Artist cards' "protected with" links, two-way (see History.ArtistLinkMap).</summary>
         public Dictionary<string, HashSet<string>> ArtistLinks { get; } = new();
         public List<ScheduleEntry> LogEntries { get; } = new();
+        /// <summary>Plays that aired without being scheduled, from the day before to the day after the one being built: they count in the history, as no slot.</summary>
+        public List<(DateTime Time, Song Song)> Extras { get; } = new();
+        /// <summary>Songs fetched one by one while this context was built (inactive ones, ones the day before used): each is read once.</summary>
+        public Dictionary<string, Song?> LoadedSongs { get; } = new();
+        public void AddExtrasTo(History h) { foreach (var (t, s) in Extras) h.AddExtra(t, s); }
         public Dictionary<string, ClockPosition> CpById { get; } = new();
         public string? DefaultClockId { get; }
         /// <summary>The clock of each neighbouring day's log: that day's songs follow its clock's rules.</summary>
@@ -404,6 +432,16 @@ public static class Engine
                 var song = SongById.GetValueOrDefault(e.SongId!) ?? extra.GetValueOrDefault(e.SongId!);
                 if (song is not null) NmHist.Add(e.ScheduledTime!.Value, e.Position, song, e.CategoryId);
             }
+
+            foreach (var r in Db.Rows(c, "SELECT song_id, played_at FROM air_extras WHERE station_id = @s AND played_at >= @a AND played_at < @b",
+                         new { s = station.StationId, a = scheduleDate.AddDays(-1).ToDateTime(TimeOnly.MinValue), b = scheduleDate.AddDays(2).ToDateTime(TimeOnly.MinValue) }))
+            {
+                var sid = r[0]!.ToString()!; var at = Db.ParseDateTime(r[1]);
+                var xs = SongById.GetValueOrDefault(sid) ?? extra.GetValueOrDefault(sid) ?? LoadSong(c, sid, this);
+                if (xs is null || at is null) continue;
+                Extras.Add((at.Value, xs));
+            }
+            AddExtrasTo(Hist);
 
             var cpIds = LogEntries.Concat(adjEntries).Where(e => e.ClockPositionId is not null).Select(e => e.ClockPositionId!).Distinct().ToList();
             if (cpIds.Count > 0)
@@ -555,6 +593,17 @@ public static class Engine
                 using var r = cmd.ExecuteReader();
                 while (r.Read()) stats[r.GetString(0)] = (r.GetInt64(1), r.IsDBNull(2) ? null : Db.ParseDateTime(r.GetValue(2)));
             }
+            using (var cmd = Db.Cmd(c, "", null, tx))   // plays that aired without being scheduled count too
+            {
+                cmd.CommandText = $"SELECT song_id, COUNT(id), MAX(played_at) FROM air_extras WHERE song_id IN ({Db.InList(cmd, chunk)}) GROUP BY song_id";
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    var (n0, l0) = stats.GetValueOrDefault(r.GetString(0), (0, null));
+                    var l1 = r.IsDBNull(2) ? null : Db.ParseDateTime(r.GetValue(2));
+                    stats[r.GetString(0)] = (n0 + r.GetInt64(1), l0 is null ? l1 : l1 is null ? l0 : (l1 > l0 ? l1 : l0));
+                }
+            }
             foreach (var song in Db.QueryIn<Song>(c, "SELECT * FROM songs WHERE id IN ({IN})", chunk, tx: tx))
             {
                 var (cnt, last) = stats.GetValueOrDefault(song.Id, (0, null));
@@ -664,6 +713,7 @@ public static class Engine
         if (seqOfExisting.Count > 0 && existingOrder.Any(e => seqOfExisting[e.Id] != e.Position))
         {
             ctx.Hist = new History(ctx.StationLast, ctx.ArtistLinks);
+            ctx.AddExtrasTo(ctx.Hist);
             foreach (var e in existingOrder)
             {
                 if (e.ScheduledTime is not null && IsMusicEntry(e, ctx.Cats)) ctx.Hist.RegisterSlot(e.ScheduledTime.Value, seqOfExisting[e.Id]);
@@ -835,9 +885,10 @@ public static class Engine
 
     private static Song? LoadSong(SqliteConnection c, string songId, Context ctx)
     {
-        var s = Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE id = @id", new { id = songId });
+        if (ctx.LoadedSongs.TryGetValue(songId, out var cached)) return cached;
+        var s = Db.QueryOne<Song>(c, "SELECT * FROM songs WHERE id = @id AND group_id = @g", new { id = songId, g = ctx.Station.GroupId });
         if (s is not null) s.Category = ctx.Cats.GetValueOrDefault(s.CategoryId);
-        return s;
+        return ctx.LoadedSongs[songId] = s;
     }
 
     private static void ReloadAdjacent(Context ctx)

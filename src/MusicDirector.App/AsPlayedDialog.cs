@@ -20,7 +20,9 @@ public static class AsPlayedDialog
         {
             $"{plan.MovedCount} moved to the time they aired",
             $"{plan.MissedCount} scheduled but did not air (they stop counting as plays)",
-            $"{plan.AiredNotScheduled.Count} aired but not scheduled",
+            $"{plan.NewExtraCount} aired but not scheduled: will be recorded as plays",
+            plan.NotRecordedCount > 0 ? $"{plan.NotRecordedCount} aired but not scheduled: will NOT be recorded (ambiguous, loose match or too old)" : "",
+            plan.ExtrasToRemove > 0 ? $"{plan.ExtrasToRemove} earlier unscheduled plays will be taken back (now scheduled, or no longer in the file)" : "",
             $"{plan.Unmatched.Count} not music or unknown (liners, \"HR\" and the like; left alone)",
         };
         var manual = plan.SkippedManual.Count();
@@ -39,7 +41,7 @@ public static class AsPlayedDialog
         var warn = Converters.HexBrushConverter.Brush(Converters.Ink.Warn);
         var body = new StackPanel { Spacing = 6 };
         body.Children.Add(new TextBlock { Text = $"{plan.Tenant.StationName}, {plan.Date:yyyy-MM-dd}: {plan.RowCount} lines in {Path.GetFileName(path)}", FontSize = 15, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
-        foreach (var line in Summary(plan)) body.Children.Add(new TextBlock { Text = line, FontSize = 13 });
+        foreach (var line in Summary(plan).Where(l => l.Length > 0)) body.Children.Add(new TextBlock { Text = line, FontSize = 13 });
         var suspicious = plan.Suspicious;
         if (suspicious is not null)
             body.Children.Add(new TextBlock { Text = "Check before applying: " + suspicious, Foreground = Converters.HexBrushConverter.Brush(Converters.Ink.Danger), FontSize = 13, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
@@ -73,13 +75,20 @@ public static class AsPlayedDialog
             }
             body.Children.Add(grid);
         }
-        if (plan.AiredNotScheduled.Count > 0)
+        void Section(string heading, List<AiredNotScheduled> list, bool warn)
         {
-            body.Children.Add(new TextBlock { Text = "AIRED BUT NOT SCHEDULED (nothing to change; listed for your information)", FontSize = 10, FontWeight = FontWeight.SemiBold, Foreground = muted, Margin = new Thickness(0, 10, 0, 0) });
-            foreach (var a in plan.AiredNotScheduled.Take(50))
-                body.Children.Add(new TextBlock { Text = $"{a.Row.Time:HH:mm:ss}   {a.Title}" + (a.Artist.Length > 0 ? " - " + a.Artist : ""), FontSize = 12 });
-            if (plan.AiredNotScheduled.Count > 50) body.Children.Add(new TextBlock { Text = $"and {plan.AiredNotScheduled.Count - 50} more", Foreground = muted, FontSize = 12 });
+            if (list.Count == 0) return;
+            body.Children.Add(new TextBlock { Text = heading, FontSize = 10, FontWeight = FontWeight.SemiBold, Foreground = muted, Margin = new Thickness(0, 10, 0, 0) });
+            foreach (var a in list.Take(MaxListed))
+                body.Children.Add(new TextBlock
+                {
+                    Text = $"{a.Row.Time:HH:mm:ss}   {a.Title}" + (a.Artist.Length > 0 ? " - " + a.Artist : "") + (a.Reason is not null ? $"   ({a.Reason})" : a.AlreadyRecorded ? "   (already recorded)" : ""),
+                    FontSize = 12, Foreground = warn ? Converters.HexBrushConverter.Brush(Converters.Ink.Warn) : null,
+                });
+            if (list.Count > MaxListed) body.Children.Add(new TextBlock { Text = $"… and {list.Count - MaxListed} more", Foreground = muted, FontSize = 12 });
         }
+        Section("AIRED BUT NOT SCHEDULED — WILL BE RECORDED AS PLAYS", plan.AiredNotScheduled.Where(a => a.Recordable).ToList(), false);
+        Section("AIRED BUT NOT SCHEDULED — WILL NOT BE RECORDED (ambiguous / loose match / too old)", plan.AiredNotScheduled.Where(a => !a.Recordable).ToList(), true);
 
         var uncertain = plan.Uncertain.OrderBy(i => i.Scheduled).ToList();
         if (uncertain.Count > 0 && plan.NothingMatches)
@@ -92,8 +101,8 @@ public static class AsPlayedDialog
             if (uncertain.Count > MaxListed) body.Children.Add(new TextBlock { Text = $"… and {uncertain.Count - MaxListed} more", Foreground = muted, FontSize = 12 });
         }
         var sure = new CheckBox { Content = "I have checked the file and its settings: apply anyway", IsVisible = suspicious is not null, Foreground = Converters.HexBrushConverter.Brush(Converters.Ink.Danger) };
-        var ok = new Button { Content = changes.Count == 0 ? "Nothing to apply" : suspicious is null ? "Apply" : "Apply anyway", Classes = { "primary" }, MinWidth = 90, IsEnabled = changes.Count > 0 && suspicious is null };
-        sure.IsCheckedChanged += (_, _) => ok.IsEnabled = changes.Count > 0 && sure.IsChecked == true;
+        var ok = new Button { Content = plan.ChangeCount == 0 ? "Nothing to apply" : suspicious is null ? "Apply" : "Apply anyway", Classes = { "primary" }, MinWidth = 90, IsEnabled = plan.ChangeCount > 0 && suspicious is null };
+        sure.IsCheckedChanged += (_, _) => ok.IsEnabled = plan.ChangeCount > 0 && sure.IsChecked == true;
         var cancel = new Button { Content = "Cancel", MinWidth = 90, IsCancel = true };
         ok.Click += (_, _) => { apply = true; dlg.Close(); };
         cancel.Click += (_, _) => dlg.Close();

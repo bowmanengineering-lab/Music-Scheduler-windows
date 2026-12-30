@@ -77,6 +77,7 @@
             <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseAsPlayedCommand}" Margin="8,0,0,0" ToolTip.Tip="Choose an as-played file: the folder and file name boxes are filled in from it (and stay editable)" />
             <TextBox Text="{Binding AsPlayedFolder}" Watermark="{Binding AsPlayedFolderDefault}" FontFamily="Consolas" />
           </DockPanel>
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding AsPlayedFolderTip}" IsVisible="{Binding AsPlayedFolderTip, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <TextBlock Classes="label" Text="File name" />
           <DockPanel MaxWidth="560" HorizontalAlignment="Left" MinWidth="560">
             <Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseAsPlayedCommand}" Margin="8,0,0,0" ToolTip.Tip="Choose an as-played file: the folder and file name boxes are filled in from it (and stay editable)" />
@@ -122,6 +123,22 @@
             <Button Classes="sm" Content="Reconcile now…" Command="{Binding ReconcileNowCommand}" ToolTip.Tip="Choose a day and reconcile it with its as-played file (also in the Schedule menu)" />
             <Button Classes="sm" Content="{Binding AsPlayedNowLabel}" Command="{Binding ReconcileYesterdayCommand}" IsEnabled="{Binding !AsPlayedBusy}" ToolTip.Tip="{Binding AsPlayedNowTip}" />
           </StackPanel>
+          <TextBlock Classes="label" Text="Unscheduled plays recorded (last 30 days)" Margin="0,10,0,0" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Songs the automation played that no log had scheduled. Each counts against the song like a scheduled play. Remove one that is wrong." />
+          <TextBlock Classes="muted" Text="None recorded." IsVisible="{Binding !HasExtras}" />
+          <ItemsControl ItemsSource="{Binding Extras}" IsVisible="{Binding HasExtras}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ExtraRow">
+                <Grid ColumnDefinitions="150,*,*,*,Auto" Margin="0,2">
+                  <TextBlock Grid.Column="0" Text="{Binding When}" FontFamily="Consolas" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding Artist}" Classes="muted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="3" Text="{Binding Source}" Classes="muted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Source}" />
+                  <Button Grid.Column="4" Classes="xs" Content="Remove" Command="{Binding $parent[UserControl].DataContext.RemoveExtraCommand}" CommandParameter="{Binding}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
         </StackPanel>
       </Border>
 

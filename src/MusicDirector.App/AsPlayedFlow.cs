@@ -35,7 +35,8 @@ public static class AsPlayedFlow
                 return null;
             }
             if (!await AsPlayedDialog.ShowAsync(plan, file)) return null;
-            return await Task.Run(() => svc.Apply(plan));
+            var confirmed = plan.Suspicious is not null;   // the dialog only returns Apply for a suspicious plan after the extra confirmation
+            return await Task.Run(() => svc.Apply(plan, force: confirmed));
         }
         catch (Exception e) { await Dialogs.AlertAsync("The as-played reconcile failed: " + e.Message); return null; }
     }

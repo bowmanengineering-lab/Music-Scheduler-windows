@@ -707,6 +707,8 @@ public sealed class ScheduleService
         using var c = _db.Open();
         var rows = Db.Rows(c, "SELECT COALESCE(e.played_at, e.scheduled_time), l.schedule_date, l.station_name FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id WHERE l.station_id = @s AND e.song_id = @song AND e.scheduled_time IS NOT NULL AND COALESCE(e.air_status, '') <> 'missed' ORDER BY COALESCE(e.played_at, e.scheduled_time) DESC LIMIT 40",
             new { s = t.StationId, song = songId });
+        rows.AddRange(Db.Rows(c, "SELECT played_at, played_at, 'unscheduled play' FROM air_extras WHERE station_id = @s AND song_id = @song ORDER BY played_at DESC LIMIT 40", new { s = t.StationId, song = songId }));
+        rows = rows.OrderByDescending(r => Db.ParseDateTime(r[0])).ToList();
         var now = DateTime.Now;
         var past = new List<GridPlay>(); var future = new List<GridPlay>();
         foreach (var r in rows)
@@ -727,6 +729,9 @@ public sealed class ScheduleService
         using var c = _db.Open();
         var rows = Db.Rows(c, "SELECT COALESCE(e.played_at, e.scheduled_time), l.schedule_date, l.station_name FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id JOIN songs s ON s.id = e.song_id WHERE l.station_id = @st AND s.artist_id = @a AND e.song_id != @x AND e.scheduled_time IS NOT NULL AND COALESCE(e.air_status, '') <> 'missed' ORDER BY COALESCE(e.played_at, e.scheduled_time) DESC LIMIT 80",
             new { st = t.StationId, a = artistId, x = excludeSongId ?? "" });
+        rows.AddRange(Db.Rows(c, "SELECT x.played_at, x.played_at, 'unscheduled play' FROM air_extras x JOIN songs s ON s.id = x.song_id WHERE x.station_id = @st AND s.artist_id = @a AND x.song_id != @x ORDER BY x.played_at DESC LIMIT 80",
+            new { st = t.StationId, a = artistId, x = excludeSongId ?? "" }));
+        rows = rows.OrderByDescending(r => Db.ParseDateTime(r[0])).ToList();
         var now = DateTime.Now;
         var past = new List<GridPlay>(); var future = new List<GridPlay>();
         foreach (var r in rows)

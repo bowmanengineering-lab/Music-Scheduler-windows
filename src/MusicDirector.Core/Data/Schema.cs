@@ -55,6 +55,11 @@ public static class Schema
             PRIMARY KEY (id), UNIQUE (name), UNIQUE (short_code))
         """,
         """
+        CREATE TABLE IF NOT EXISTS air_extras (
+            id VARCHAR NOT NULL, station_id VARCHAR NOT NULL, song_id VARCHAR NOT NULL, played_at DATETIME NOT NULL, source VARCHAR, created_at DATETIME,
+            PRIMARY KEY (id), UNIQUE (station_id, song_id, played_at))
+        """,
+        """
         CREATE TABLE IF NOT EXISTS watch_events (
             id VARCHAR NOT NULL, group_id VARCHAR, category_id VARCHAR, at DATETIME, kind VARCHAR, path VARCHAR, message VARCHAR,
             PRIMARY KEY (id))
@@ -269,6 +274,8 @@ public static class Schema
         ("ix_categories_group_id", "categories", "group_id", false),
         ("ix_events_group_id", "events", "group_id", false),
         ("ix_clocks_station_id", "clocks", "station_id", false),
+        ("ix_air_extras_station_played", "air_extras", "station_id, played_at", false),
+        ("ix_air_extras_song_id", "air_extras", "song_id", false),
         ("ix_week_grids_station_id", "week_grids", "station_id", false),
         ("ix_station_rules_station_id", "station_rules", "station_id", false),
         ("ix_schedule_logs_station_id", "schedule_logs", "station_id", false),

@@ -88,7 +88,7 @@ public sealed class AsPlayedAutoService : IDisposable
             if (plan.Suspicious is { } why) return (false, $"{day:yyyy-MM-dd}: not applied. {why}");
             var r = svc.Apply(plan);
             svc.Settings.SetAsPlayedLastRun(t.StationId, day);
-            return (true, $"{day:yyyy-MM-dd}: {r.Played} aired ({r.Moved} moved), {r.Missed} did not air, {plan.Uncertain.Count()} left uncertain");
+            return (true, $"{day:yyyy-MM-dd}: {r.Played} aired ({r.Moved} moved), {r.Missed} did not air, {r.ExtrasAdded} unscheduled plays recorded, {plan.Uncertain.Count()} left uncertain");
         }
     }
 

@@ -325,7 +325,10 @@ public sealed class LibraryService
     {
         using var c = _db.Open();
         _ = Db.QueryOne<Song>(c, "SELECT id FROM songs WHERE id = @id AND group_id = @g", new { id = songId, g = t.GroupId }) ?? throw new NotFoundException("Song not found");
-        Db.Execute(c, "DELETE FROM songs WHERE id = @id", new { id = songId });
+        using var tx = c.BeginTransaction();
+        Db.Execute(c, "DELETE FROM air_extras WHERE song_id = @id", new { id = songId }, tx);
+        Db.Execute(c, "DELETE FROM songs WHERE id = @id", new { id = songId }, tx);
+        tx.Commit();
     }
 
     public int BulkAssignCategory(Tenant t, IEnumerable<string> songIds, string categoryId, bool? isActive = null)
@@ -463,14 +466,18 @@ public sealed class LibraryService
         return updated;
     }
 
-    public sealed record PlayRow(DateOnly Date, DateTime? Time);
+    /// <summary>One play of a song. Unscheduled: it aired without being scheduled (from the as-played log, or put in by hand).</summary>
+    public sealed record PlayRow(DateOnly Date, DateTime? Time, bool Unscheduled = false);
 
     public List<PlayRow> SongPlays(Tenant t, string songId)
     {
         using var c = _db.Open();
-        return Db.Rows(c, "SELECT l.schedule_date, COALESCE(e.played_at, e.scheduled_time) FROM schedule_entries e JOIN schedule_logs l ON e.log_id = l.id WHERE e.song_id = @s AND l.station_id = @st AND COALESCE(e.air_status, '') <> 'missed' ORDER BY l.schedule_date, e.position",
+        var plays = Db.Rows(c, "SELECT l.schedule_date, COALESCE(e.played_at, e.scheduled_time) FROM schedule_entries e JOIN schedule_logs l ON e.log_id = l.id WHERE e.song_id = @s AND l.station_id = @st AND COALESCE(e.air_status, '') <> 'missed' ORDER BY l.schedule_date, e.position",
                 new { s = songId, st = t.StationId })
             .Select(r => new PlayRow(Db.ParseDate(r[0]) ?? default, Db.ParseDateTime(r[1]))).ToList();
+        foreach (var r in Db.Rows(c, "SELECT played_at FROM air_extras WHERE song_id = @s AND station_id = @st ORDER BY played_at", new { s = songId, st = t.StationId }))
+            if (Db.ParseDateTime(r[0]) is { } at) plays.Add(new PlayRow(DateOnly.FromDateTime(at), at, true));
+        return plays.OrderBy(p => p.Date).ThenBy(p => p.Time).ToList();
     }
 
     public sealed record FindPathsResult(int Scanned, int Found, int Updated, int Ambiguous, int Conflicts);

@@ -122,6 +122,14 @@ public sealed class History
     private static readonly Comparison<(DateTime T, string SongId)> ArtistCmp = (a, b) => { var c = a.T.CompareTo(b.T); return c != 0 ? c : string.CompareOrdinal(a.SongId, b.SongId); };
     private static readonly Comparison<(DateTime T, string SongId)> ArtistTimeCmp = (a, b) => a.T.CompareTo(b.T);
 
+    /// <summary>A play that aired without a slot of its own (an unscheduled play): it counts for the song's, artist's and keyword's separation and for the
+    /// day's count, but it is no slot and no placement, so it is never a neighbour of anything and the adjacency walk does not see it.</summary>
+    public void AddExtra(DateTime t, Song song) { _extras.Add((t, song)); Index(t, song); }
+
+    private readonly List<(DateTime T, Song Song)> _extras = new();
+    /// <summary>The unscheduled plays added with <see cref="AddExtra"/>, so a copy of the history (the audit's) can count them the same way.</summary>
+    public IReadOnlyList<(DateTime T, Song Song)> Extras => _extras;
+
     public void Add(DateTime t, int seq, Song song, string? categoryId, List<Rule>? adjRules = null)
     {
         var key = (t, seq);
@@ -129,6 +137,11 @@ public sealed class History
         int i = BisectRight(_keys, key, CompareKey);
         _keys.Insert(i, key);
         _items.Insert(i, new Placed(t, seq, song, categoryId, adjRules));
+        Index(t, song);
+    }
+
+    private void Index(DateTime t, Song song)
+    {
         if (!_songTimes.TryGetValue(song.Id, out var st)) _songTimes[song.Id] = st = new List<DateTime>();
         st.Insert(BisectRight(st, t, DtCmp), t);
         foreach (var aid in song.AllArtistIds())   // the main artist and every secondary artist: the play counts for each of them

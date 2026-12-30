@@ -44,6 +44,13 @@ public sealed class PlayMapService
             var key = (d.Value, Convert.ToInt32(r[1]));
             counts[key] = counts.GetValueOrDefault(key) + 1;
         }
+        foreach (var r in Db.Rows(c, "SELECT song_id, played_at FROM air_extras WHERE station_id = @s AND played_at >= @a AND played_at < @b",
+                     new { s = t.StationId, a = from.ToDateTime(TimeOnly.MinValue), b = to.AddDays(1).ToDateTime(TimeOnly.MinValue) }))
+        {
+            if (!idSet.Contains(r[0]?.ToString() ?? "") || Db.ParseDateTime(r[1]) is not { } at) continue;   // plays that aired without being scheduled
+            var key = (DateOnly.FromDateTime(at), at.Hour);
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+        }
         var haveLog = Db.Rows(c, "SELECT schedule_date FROM schedule_logs WHERE station_id = @s AND schedule_date >= @a AND schedule_date <= @b",
             new { s = t.StationId, a = Db.FormatDate(from), b = Db.FormatDate(to) }).Select(r => Db.ParseDate(r[0])).Where(d => d is not null).Select(d => d!.Value).ToHashSet();
 

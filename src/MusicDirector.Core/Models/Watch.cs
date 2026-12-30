@@ -33,6 +33,18 @@ public sealed class WatchOptions
     public string ToJson() => JsonSerializer.Serialize(this, Json);
 }
 
+/// <summary>A play that aired without being scheduled (the as-played file shows a library song no log entry accounts for, or a person added it). It counts
+/// against the song like a scheduled play. Source is the as-played file it came from, or "manual".</summary>
+[Table("air_extras")]
+public sealed class AirExtra : Entity
+{
+    [Col("station_id")] public string StationId { get; set; } = "";
+    [Col("song_id")] public string SongId { get; set; } = "";
+    [Col("played_at")] public DateTime PlayedAt { get; set; }
+    [Col("source")] public string Source { get; set; } = "";
+    [Col("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
 /// <summary>One line of the watched-folder activity log: something was imported, skipped, analysed, or went wrong.</summary>
 [Table("watch_events")]
 public sealed class WatchEvent : Entity

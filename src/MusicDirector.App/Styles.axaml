@@ -280,4 +280,11 @@
     <Setter Property="MinHeight" Value="28" />
     <Setter Property="Padding" Value="12,4" />
   </Style>
+  <!-- scroll bars stay visible (no auto-hide) everywhere, including grids and lists -->
+  <Style Selector="ScrollViewer">
+    <Setter Property="AllowAutoHide" Value="False" />
+  </Style>
+  <Style Selector="ScrollBar">
+    <Setter Property="AllowAutoHide" Value="False" />
+  </Style>
 </Styles>

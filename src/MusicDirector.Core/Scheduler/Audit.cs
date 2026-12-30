@@ -150,6 +150,7 @@ public static class Audit
     {
         var h = new History(ctx.StationLast, ctx.ArtistLinks);
         h.CopySlotsFrom(ctx.Hist);          // every slot stays known, so a skipped placement is a gap, as in the engine
+        foreach (var (t, song) in ctx.Hist.Extras) h.AddExtra(t, song);   // plays that aired without being scheduled count, as they did when the day was generated
         foreach (var p in ctx.Hist.Items)
         {
             if (skip is not null && skip.Contains((p.Time, p.Seq, p.Song.Id))) continue;

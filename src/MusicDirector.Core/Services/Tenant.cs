@@ -189,16 +189,18 @@ public sealed class StationService
         ["clocks"] = Db.ScalarLong(c, "SELECT COUNT(*) FROM clocks WHERE station_id = @s", new { s = stationId }),
         ["week grids"] = Db.ScalarLong(c, "SELECT COUNT(*) FROM week_grids WHERE station_id = @s", new { s = stationId }),
         ["schedule logs"] = Db.ScalarLong(c, "SELECT COUNT(*) FROM schedule_logs WHERE station_id = @s", new { s = stationId }),
+        ["unscheduled plays"] = Db.ScalarLong(c, "SELECT COUNT(*) FROM air_extras WHERE station_id = @s", new { s = stationId }),
     };
 
     public void DeleteStation(string stationId)
     {
         using var c = _db.Open();
         var counts = StationDataCounts(c, stationId);
-        var used = counts.Where(kv => kv.Value > 0).ToList();
+        var used = counts.Where(kv => kv.Value > 0 && kv.Key != "unscheduled plays").ToList();   // recorded unscheduled plays are the station's own and go with it
         if (used.Count > 0)
             throw new DomainException("Cannot delete this station: still used by " + string.Join(", ", used.Select(kv => $"{kv.Value} {kv.Key}")) + ". Move or delete those first.");
         using var tx = c.BeginTransaction();
+        Db.Execute(c, "DELETE FROM air_extras WHERE station_id = @s", new { s = stationId }, tx);
         Db.Execute(c, "DELETE FROM station_rules WHERE station_id = @s", new { s = stationId }, tx);
         Db.Execute(c, "DELETE FROM stations WHERE id = @s", new { s = stationId }, tx);
         tx.Commit();

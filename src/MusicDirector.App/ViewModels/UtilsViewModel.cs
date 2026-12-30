@@ -17,6 +17,9 @@ public sealed class BackupRow
     public string Label => Info.Label ?? "";
 }
 
+/// <summary>One recorded unscheduled play.</summary>
+public sealed record ExtraRow(string Id, string When, string Title, string Artist, string Source);
+
 /// <summary>One line of the watched-folder activity list.</summary>
 public sealed class WatchEventRow
 {
@@ -313,8 +316,33 @@ public sealed partial class UtilsViewModel : ViewModelBase
     [ObservableProperty] private string _asPlayedAutoStatus = "";
     [ObservableProperty] private bool _asPlayedBusy;
     [ObservableProperty] private string _asPlayedInferNote = "";
+    public ObservableCollection<ExtraRow> Extras { get; } = new();
+    public bool HasExtras => Extras.Count > 0;
+
+    /// <summary>The unscheduled plays recorded in the last 30 days (with Remove for a wrong one).</summary>
+    private void LoadExtras()
+    {
+        if (_main.State.Tenant is not { } t) return;
+        var list = _main.State.AsPlayed.ListExtraViews(t, DateTime.Now.AddDays(-30), DateTime.Now.AddDays(1));
+        OnUi(() =>
+        {
+            Extras.Clear();
+            foreach (var x in list) Extras.Add(new ExtraRow(x.Id, x.PlayedAt.ToString("yyyy-MM-dd HH:mm:ss"), x.Title, x.Artist, x.Source));
+            OnPropertyChanged(nameof(HasExtras));
+        });
+    }
+
+    [RelayCommand]
+    private async Task RemoveExtra(ExtraRow row)
+    {
+        if (_main.State.Tenant is not { } t) return;
+        try { await Task.Run(() => _main.State.AsPlayed.RemoveExtraPlay(t, row.Id)); await Task.Run(LoadExtras); }
+        catch (Exception e) { Error = e.Message; }
+    }
     private string _exportOutputPath = "";   // the saved export folder ({export} in the templates)
     private bool _loadingAsPlayed;
+    private DateOnly? _sampleDate;   // the date in the name of the file just picked: "Resolves to" shows that file, until a different file is picked
+    [ObservableProperty] private string _asPlayedFolderTip = "";
     private int _asPlayedVersion;
     public sealed record DayChoice(int Offset, string Label);
     public List<DayChoice> DayChoices { get; } = new() { new(0, "today"), new(1, "yesterday") };
@@ -364,6 +392,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
         OnUi(() =>
         {
             _loadingAsPlayed = true;
+            _sampleDate = null; AsPlayedFolderTip = "";
             _exportOutputPath = s.ExportOutputPath ?? "";
             AsPlayedSystem = AsPlayedSystems.FirstOrDefault(x => x.Key == (s.AsPlayedSystem ?? "futuri")) ?? AsPlayedSystems[0];
             AsPlayedFolder = s.AsPlayedFolder ?? ""; AsPlayedFile = s.AsPlayedFile ?? ""; AsPlayedAuto = s.AsPlayedAuto;
@@ -380,6 +409,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
             AsPlayedAutoStatus = AsPlayedStatusText();
             RefreshAsPlayedResolves();
         });
+        LoadExtras();
     }
 
     /// <summary>"Resolves to: ..." for today, with a note when the file is there. The existence check can be slow on a network share, so it runs off the UI thread.</summary>
@@ -392,13 +422,16 @@ public sealed partial class UtilsViewModel : ViewModelBase
         var s = AsPlayedSettings();
         var svc = _main.State.AsPlayed;
         var dbPath = _main.State.Db.Path;
+        var sample = _sampleDate;
         _ = Task.Run(() =>
         {
             string text;
             try
             {
-                var r = AsPlayedService.ResolvePath(s, svc.StationCode(t), DateOnly.FromDateTime(DateTime.Today), dbPath);
-                text = r.Path is null ? "Problem: " + r.Problem : r.Path + (File.Exists(r.Path) ? "   (today's file is there)" : "   (no file for today yet)");
+                var day = sample ?? DateOnly.FromDateTime(DateTime.Today);
+                var r = AsPlayedService.ResolvePath(s, svc.StationCode(t), day, dbPath);
+                var which = sample is null ? "today's file" : $"the file for {day:yyyy-MM-dd}";
+                text = r.Path is null ? "Problem: " + r.Problem : r.Path + (File.Exists(r.Path) ? $"   ({which} is there)" : $"   (no {which} yet)");
             }
             catch (Exception e) { text = "Problem: " + e.Message; }
             OnUi(() => { if (version == _asPlayedVersion) AsPlayedResolves = text; });
@@ -450,11 +483,11 @@ public sealed partial class UtilsViewModel : ViewModelBase
         start ??= Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         var file = await Dialogs.PickFileAsync("Choose an as-played file", new[] { AsPlayedFiles, Avalonia.Platform.Storage.FilePickerFileTypes.All }, start);
         if (file is null) return;
-        var (folder, name, note, layout, fields) = await Task.Run(() =>
+        var (folder, name, note, layout, fields, tokenized, fileDate) = await Task.Run(() =>
         {
             var info = new FileInfo(file);
             var inferred = AsPlayedService.InferFileTemplate(info.Name, info.LastWriteTime, code);
-            var folderT = AsPlayedService.InferFolderTemplate(info.DirectoryName ?? "", _exportOutputPath, code);
+            var folderT = info.DirectoryName ?? "";   // the folder as it is: the real path goes in the box
             DetectedLayout? lay = null; (char Delimiter, int Count)? guess = null;
             try   // only the first few KB of the file are ever read
             {
@@ -463,11 +496,13 @@ public sealed partial class UtilsViewModel : ViewModelBase
                 if (lay is null) guess = AsPlayedService.GuessFields(first);
             }
             catch { }
-            return (folderT, inferred.Template, inferred.Note, lay, guess);
+            return (folderT, inferred.Template, inferred.Note, lay, guess, AsPlayedService.InferFolderTemplate(folderT, _exportOutputPath, code), inferred.Date);
         });
         var preset = AsPlayedPreset(AsPlayedSystem?.Key);
-        AsPlayedFolder = folder; AsPlayedFile = name;
-        var different = !string.Equals(folder, preset.FolderTemplate, StringComparison.OrdinalIgnoreCase) || !string.Equals(name, preset.FileTemplate, StringComparison.OrdinalIgnoreCase);
+        _sampleDate = fileDate;
+        AsPlayedFolder = folder; AsPlayedFile = name;   // always the actual folder; {export} / {station} are only suggested below
+        AsPlayedFolderTip = !string.Equals(tokenized, folder, StringComparison.OrdinalIgnoreCase) ? $"Tip: {tokenized} is the same folder (it keeps working if the export folder or station changes)." : "";
+        var different = !string.Equals(tokenized, preset.FolderTemplate, StringComparison.OrdinalIgnoreCase) || !string.Equals(name, preset.FileTemplate, StringComparison.OrdinalIgnoreCase);
         var def = AsPlayedProfile.Futuri;
         var usable = layout is not null && layout.Problem is null ? layout : null;
         if (usable is not null)
@@ -503,7 +538,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
         AsPlayedInferNote = note + layoutNote;
     }
 
-    [RelayCommand] private Task ReconcileNow() => _main.ReconcileAsPlayedAsync();
+    [RelayCommand] private async Task ReconcileNow() { await _main.ReconcileAsPlayedAsync(); await Task.Run(LoadExtras); }
 
     /// <summary>The daily run's own path, now: the configured day's file through the sanity guard; the result or the reason is shown in the status line.</summary>
     [RelayCommand]
@@ -525,7 +560,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
         Cloud.Changed += OnCloudChanged;
         _main.FolderWatch.Changed += () => OnUi(RefreshWatch);
         _main.AutoSchedule.Changed += () => OnUi(() => { OnPropertyChanged(nameof(AutoStatus)); OnPropertyChanged(nameof(AutoBusy)); });
-        _main.AsPlayedAuto.Changed += () => OnUi(() => AsPlayedAutoStatus = AsPlayedStatusText());
+        _main.AsPlayedAuto.Changed += () => { OnUi(() => AsPlayedAutoStatus = AsPlayedStatusText()); _ = Task.Run(LoadExtras); };
         Backups.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasBackups));
     }
 

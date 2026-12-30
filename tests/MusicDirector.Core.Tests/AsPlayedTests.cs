@@ -13,7 +13,7 @@ public class AsPlayedTests
     private static DateTime At(int h, int m, int s = 0) => D.ToDateTime(new TimeOnly(h, m, s));
     private static AsPlayedProfile P => AsPlayedProfile.Futuri;
 
-    private static AsPlayedService Svc(TestEnv env) => new(env.Db, new SettingsService(env.Db));
+    private static AsPlayedService Svc(TestEnv env) => new(env.Db, new SettingsService(env.Db)) { Clock = () => new DateTime(2026, 12, 31, 12, 0, 0) };
 
     private static ScheduleLog NewLog(TestEnv env, DateOnly d)
     {
@@ -1066,5 +1066,281 @@ public class AsPlayedTests
         var amb2 = AsPlayedService.InferFileTemplate("03-04-2026.csv", new DateTime(2026, 3, 4, 12, 0, 0), null);
         Assert.Equal(new DateOnly(2026, 3, 4), amb2.Date); Assert.Equal("{MM}-{dd}-{yyyy}.csv", amb2.Template);
         Assert.DoesNotContain("guessed", AsPlayedService.InferFileTemplate("30-12-2026.csv", Written, null).Note);   // only one reading is possible
+    }
+
+    // ── Plays that aired without being scheduled ──────────────────────────────
+
+    private static List<AirExtra> Extras(TestEnv env) { using var c = env.Db.Open(); return Db.Query<AirExtra>(c, "SELECT * FROM air_extras ORDER BY played_at"); }
+
+    [Fact]
+    public void An_unscheduled_play_is_recorded_once_and_counts_against_the_song()
+    {
+        using var env = new TestEnv();
+        var cat = env.Cat("AAA"); var s1 = env.Song(cat, env.Artist("Prince"), "Kiss");
+        var svc = Svc(env);
+        var rows = new[] { R(At(8, 0), "Prince", "Kiss"), R(At(8, 20), "x", "HR") };
+        var plan = svc.Plan(env.T, D, rows, "file-1");
+        Assert.Equal(1, plan.NewExtraCount);
+        Assert.Equal(1, plan.ChangeCount);
+        Assert.Equal(0, svc.Apply(plan).ExtrasAdded);   // no line of the file pairs with a scheduled song: not verified as this station's
+        Assert.Empty(Extras(env));
+        var r1 = svc.Apply(plan, force: true);
+        Assert.Equal(1, r1.ExtrasAdded);
+        var x = Assert.Single(Extras(env));
+        Assert.Equal(s1.Id, x.SongId); Assert.Equal(At(8, 0), x.PlayedAt); Assert.Equal(AsPlayedService.NormalizeSource("file-1"), x.Source); Assert.Equal(env.T.StationId, x.StationId);
+        Assert.Equal(1, env.GetSong(s1.Id).PlayCountTotal); Assert.Equal(At(8, 0), env.GetSong(s1.Id).LastScheduledAt);
+        // the same file again: nothing new, and the plan says it is already recorded
+        var again = svc.Plan(env.T, D, rows, "file-1");
+        Assert.Equal(0, again.NewExtraCount); Assert.True(again.AiredNotScheduled.Single().AlreadyRecorded); Assert.Equal(0, again.ChangeCount);
+        Assert.Equal(0, svc.Apply(again).ExtrasAdded);
+        Assert.Single(Extras(env)); Assert.Equal(1, env.GetSong(s1.Id).PlayCountTotal);
+        // readers
+        using (var c = env.Db.Open()) Assert.Equal(At(8, 0), Engine.StationLastPlays(c, env.T.StationId)[s1.Id]);
+        var play = Assert.Single(new LibraryService(env.Db).SongPlays(env.T, s1.Id));
+        Assert.True(play.Unscheduled); Assert.Equal(At(8, 0), play.Time);
+        var sched = new ScheduleService(env.Db, new SettingsService(env.Db));
+        Assert.Equal(At(8, 0), Assert.Single(sched.SongScheduleGrid(env.T, s1.Id).Past).ScheduledTime);
+        using (var c = env.Db.Open()) Assert.Contains((s1.Id, 8), Engine.SameHourHistory(c, env.T.StationId, D.AddDays(1))[1]);
+    }
+
+    [Fact]
+    public void An_unscheduled_play_twenty_minutes_earlier_keeps_the_scheduler_from_placing_the_song()
+    {
+        var d0 = TestEnv.Day.ToDateTime(new TimeOnly(8, 0));
+        foreach (var withExtra in new[] { false, true })
+        {
+            using var env = new TestEnv();
+            var a = env.Cat("AAA", 0, 180);
+            var only = env.Song(a, env.Artist("solo"));
+            var clk = env.Clock(new[] { ("music", (Category?)a, 0) });
+            if (withExtra) Svc(env).AddExtraPlay(env.T, only.Id, d0.AddMinutes(-20));
+            var (log, _) = env.Gen(clk, start: d0, end: d0.AddHours(1));
+            var placed = env.MusicEntries(log!.Id).Single().SongId;
+            if (withExtra) Assert.Null(placed); else Assert.Equal(only.Id, placed);
+        }
+    }
+
+    [Fact]
+    public void An_extra_on_the_day_before_counts_for_the_rules_but_is_no_slot_or_neighbour()
+    {
+        var h = new History(new Dictionary<string, DateTime>());
+        using var env = new TestEnv();
+        var cat = env.Cat("AAA"); var s1 = env.Song(cat, env.Artist("a"), "One"); var s2 = env.Song(cat, env.Artist("b"), "Two");
+        var t0 = new DateTime(2026, 12, 14, 8, 0, 0);
+        h.Add(t0, 0, s2, null);
+        h.AddExtra(t0.AddMinutes(1), s1);
+        Assert.Equal(1, h.Items.Count);                                  // no placement
+        Assert.False(h.HasSlot(t0.AddMinutes(1), 0));                    // no slot
+        Assert.Empty(h.After(t0, 0));                                    // never a neighbour
+        Assert.Equal(1.0, h.NearestSong(s1.Id, t0.AddMinutes(2), 30));   // but it separates the song
+    }
+
+    [Fact]
+    public void A_corrected_file_takes_back_only_its_own_stale_extras_and_a_later_pairing_removes_the_extra()
+    {
+        using var env = new TestEnv();
+        var cat = env.Cat("AAA");
+        var kiss = env.Song(cat, env.Artist("Prince"), "Kiss"); var bo = env.Song(cat, env.Artist("Queen"), "Bohemian"); var other = env.Song(cat, env.Artist("ABBA"), "Waterloo");
+        var svc = Svc(env);
+        svc.AddExtraPlay(env.T, other.Id, At(8, 5));                      // by hand: never touched
+        using (var c = env.Db.Open()) Db.Insert(c, new AirExtra { StationId = env.T.StationId, SongId = other.Id, PlayedAt = At(8, 7), Source = "another-file" });
+        var both = new[] { R(At(8, 0), "Prince", "Kiss"), R(At(8, 10), "Queen", "Bohemian"), R(At(8, 20), "x", "HR") };
+        Assert.Equal(2, svc.Apply(svc.Plan(env.T, D, both, "f1"), force: true).ExtrasAdded);
+        Assert.Equal(4, Extras(env).Count);
+        // the corrected file no longer has Bohemian
+        var fixedFile = new[] { R(At(8, 0), "Prince", "Kiss"), R(At(8, 20), "x", "HR") };
+        var plan = svc.Plan(env.T, D, fixedFile, "f1");
+        Assert.Equal(1, plan.ExtrasToRemove);
+        var r = svc.Apply(plan);
+        Assert.Equal(1, r.ExtrasRemoved);
+        Assert.Equal(new[] { kiss.Id, other.Id, other.Id }, Extras(env).Select(x => x.SongId).ToArray());   // Kiss (f1), the manual one and the other file's
+        Assert.Equal(0, env.GetSong(bo.Id).PlayCountTotal);
+        // Kiss is scheduled afterwards: the plan pairs the line with the entry and the extra goes
+        var log = NewLog(env, D);
+        var e = Add(env, log, cat, kiss, At(8, 1), 0);
+        var paired = svc.Plan(env.T, D, fixedFile, "f1");
+        Assert.Equal(PlanKind.Played, paired.Items.Single().Kind); Assert.Empty(paired.AiredNotScheduled);
+        var r2 = svc.Apply(paired);
+        Assert.Equal(1, r2.ExtrasRemoved);
+        Assert.DoesNotContain(Extras(env), x => x.SongId == kiss.Id);
+        Assert.Equal(1, env.GetSong(kiss.Id).PlayCountTotal); Assert.Equal(At(8, 0), env.GetSong(kiss.Id).LastScheduledAt);   // the scheduled play, at the time it aired
+    }
+
+    [Fact]
+    public void Old_lines_are_not_recorded_loose_matches_are_flagged_and_manual_plays_are_tenant_safe()
+    {
+        using var env = new TestEnv();
+        var cat = env.Cat("AAA");
+        var africa = env.Song(cat, env.Artist("Toto"), "Africa (Live)"); var kiss = env.Song(cat, env.Artist("Prince"), "Kiss");
+        var svc = Svc(env);
+        var old = new DateTime(2026, 11, 1, 8, 0, 0);   // more than 30 days before the clock
+        var plan = svc.Plan(env.T, D, new[] { R(old, "Prince", "Kiss"), R(At(8, 0), "Toto", "Africa"), R(At(8, 30), "x", "HR") }, "f");
+        Assert.False(plan.AiredNotScheduled.Single(a => a.SongId == kiss.Id).Recordable);
+        Assert.Equal("older than 30 days", plan.AiredNotScheduled.Single(a => a.SongId == kiss.Id).Reason);
+        Assert.True(plan.AiredNotScheduled.Single(a => a.SongId == africa.Id).Loose);
+        Assert.Equal(0, svc.Apply(plan, force: true).ExtrasAdded);   // a loose match and an old line are never written, even when forced
+        Assert.Empty(Extras(env));
+        Assert.Equal("loose match", plan.AiredNotScheduled.Single(a => a.SongId == africa.Id).Reason);
+        // by hand
+        var other = env.OtherStation("Other", "OTH");
+        var x = svc.AddExtraPlay(env.T, kiss.Id, At(9, 0));
+        Assert.Throws<DomainException>(() => svc.AddExtraPlay(env.T, kiss.Id, At(9, 0)));
+        Assert.Throws<NotFoundException>(() => svc.RemoveExtraPlay(other, x.Id));
+        Assert.Equal(1, env.GetSong(kiss.Id).PlayCountTotal);
+        svc.RemoveExtraPlay(env.T, x.Id);
+        Assert.Equal(0, env.GetSong(kiss.Id).PlayCountTotal);
+    }
+
+    [Fact]
+    public void Unscheduling_keeps_extras_deleting_the_song_removes_them_and_an_old_database_gets_the_table()
+    {
+        using var env = new TestEnv();
+        var cat = env.Cat("AAA"); var s1 = env.Song(cat, env.Artist("Prince"), "Kiss");
+        var svc = Svc(env);
+        svc.AddExtraPlay(env.T, s1.Id, At(8, 0));
+        var log = NewLog(env, D); Add(env, log, cat, s1, At(9, 0), 0);
+        new ScheduleService(env.Db, new SettingsService(env.Db)).DeleteLog(env.T, log.Id);
+        Assert.Single(Extras(env));
+        new LibraryService(env.Db).DeleteSong(env.T, s1.Id);
+        Assert.Empty(Extras(env));
+        using (var c = env.Db.Open()) Db.Execute(c, "DROP TABLE air_extras");
+        Schema.Initialize(env.Db);
+        Assert.Empty(Extras(env));   // the table is back
+    }
+
+    // ── Round 7: only sure matches, a trusted file, no double counting ────────
+
+    [Fact]
+    public void Only_an_exact_unambiguous_match_is_recorded()
+    {
+        using var env = new TestEnv();
+        var cat = env.Cat("AAA");
+        var k1 = env.Song(cat, env.Artist("Prince"), "Kiss"); var k2 = env.Song(cat, env.Artist("Art of Noise"), "Kiss");
+        var only = env.Song(cat, env.Artist("Queen"), "Bohemian");
+        var svc = Svc(env);
+        var plan = svc.Plan(env.T, D, new[] { R(At(8, 0), "Unknown Artist", "Kiss"), R(At(8, 10), "Prince", "Kiss"), R(At(8, 20), "Unknown Artist", "Bohemian"), R(At(8, 30), "x", "HR") }, "f");
+        var unknown = plan.AiredNotScheduled.Single(a => a.Row.Time == At(8, 0));
+        Assert.False(unknown.Recordable); Assert.Contains("ambiguous", unknown.Reason);                        // two songs called Kiss, no artist to tell them apart
+        Assert.True(plan.AiredNotScheduled.Single(a => a.Row.Time == At(8, 10)).Recordable);                    // the artist settles it
+        Assert.True(plan.AiredNotScheduled.Single(a => a.Row.Time == At(8, 20)).Recordable);                    // one song of that title in the whole library
+        Assert.Equal(2, plan.NewExtraCount); Assert.Equal(1, plan.NotRecordedCount);
+        svc.Apply(plan, force: true);
+        Assert.Equal(new[] { k1.Id, only.Id }, Extras(env).Select(x => x.SongId).ToArray());
+    }
+
+    [Fact]
+    public void Unscheduled_plays_need_a_file_shown_to_be_this_stations()
+    {
+        using var env = new TestEnv();
+        var cat = env.Cat("AAA");
+        var songs = Enumerable.Range(0, 14).Select(n => env.Song(cat, env.Artist("a" + n), "Title " + n)).ToList();
+        var svc = Svc(env);
+        var rows = songs.Take(2).Select((x, n) => R(At(8, 0).AddMinutes(10 * n), "a" + n, "Title " + n)).ToList();
+        var plan = svc.Plan(env.T, D, rows, "f");
+        Assert.Contains("Cannot verify this file belongs to this station", plan.Suspicious);
+        Assert.Equal(0, svc.Apply(plan).ExtrasAdded);
+        // one line pairs with a scheduled song: verified
+        var log = NewLog(env, D); Add(env, log, cat, songs[0], At(8, 1), 0);
+        var ok = svc.Plan(env.T, D, rows, "f");
+        Assert.Null(ok.Suspicious);
+        Assert.Equal(1, svc.Apply(ok).ExtrasAdded);
+        // far more unscheduled lines than paired ones is not trusted either
+        var many = songs.Select((x, n) => R(At(10, 0).AddMinutes(10 * n), "a" + n, "Title " + n)).ToList();
+        many.Add(R(At(8, 0), "a0", "Title 0"));
+        var big = svc.Plan(env.T, D, many, "g");
+        Assert.True(big.NewExtraCount > 10);
+        Assert.Contains("only 1 of its lines pair", big.Suspicious);
+    }
+
+    [Fact]
+    public void One_airing_is_one_play_however_the_lines_or_sources_are_written()
+    {
+        using var env = new TestEnv();
+        var cat = env.Cat("AAA");
+        var kiss = env.Song(cat, env.Artist("Prince"), "Kiss"); var bo = env.Song(cat, env.Artist("Queen"), "Bohemian"); var wl = env.Song(cat, env.Artist("ABBA"), "Waterloo");
+        var svc = Svc(env);
+        svc.AddExtraPlay(env.T, wl.Id, At(8, 40, 30));   // by hand, half a minute off the file's line
+        var log = NewLog(env, D); Add(env, log, cat, bo, At(8, 20), 0);   // scheduled, aired 8:21; the file also shows it again 90 seconds later
+        var file = Path.Combine(env.Dir, "Played.csv");
+        var rows = new[]
+        {
+            R(At(8, 0), "Prince", "Kiss"), R(At(8, 1), "Prince", "Kiss"),                        // two lines of one airing
+            R(At(8, 21), "Queen", "Bohemian"), R(At(8, 22, 20), "Queen", "Bohemian"),             // the second is the same airing as the scheduled play
+            R(At(8, 40), "ABBA", "Waterloo"), R(At(9, 0), "x", "HR"),                              // the manual play is the same airing
+        };
+        var plan = svc.Plan(env.T, D, rows, file);
+        Assert.Equal(2, plan.AiredNotScheduled.Count);
+        Assert.Equal(1, plan.NewExtraCount);
+        Assert.Equal(1, svc.Apply(plan).ExtrasAdded);
+        Assert.Equal(1, Extras(env).Count(x => x.SongId == kiss.Id));
+        // the same file under another spelling of its path, with its times shifted: the old set is replaced, wherever it fell in the file
+        var shifted = rows.Select(r => r.Title == "Kiss" ? r with { Time = r.Time.AddMinutes(30) } : r).ToArray();
+        var plan2 = svc.Plan(env.T, D, shifted, file.ToUpperInvariant());
+        Assert.Equal(1, plan2.ExtrasToRemove);
+        var r2 = svc.Apply(plan2);
+        Assert.Equal(1, r2.ExtrasRemoved);
+        Assert.Equal(At(8, 30), Extras(env).Single(x => x.SongId == kiss.Id).PlayedAt);
+        Assert.Equal(1, Extras(env).Count(x => x.SongId == wl.Id && x.Source == "manual"));
+        // a stored source is the full path
+        Assert.Equal(AsPlayedService.NormalizeSource(file.ToUpperInvariant()), Extras(env).Single(x => x.SongId == kiss.Id).Source);
+        Assert.Equal(Path.GetFullPath("rel.csv"), AsPlayedService.NormalizeSource("rel.csv"));
+        Assert.Equal("manual", AsPlayedService.NormalizeSource("manual"));
+    }
+
+    [Fact]
+    public void The_audit_counts_unscheduled_plays_as_the_scheduler_does()
+    {
+        ScheduleLog MakeLog(TestEnv env, Category cat, Song song)
+        {
+            var log = NewLog(env, TestEnv.Day);
+            Add(env, log, cat, song, TestEnv.Day.ToDateTime(new TimeOnly(8, 10)), 0);
+            return log;
+        }
+        int Violations(TestEnv env, ScheduleLog log)
+        {
+            using var c = env.Db.Open();
+            return Audit.Build(c, env.T, env.GetLog(log.Id), null, true).Slots.Sum(sl => sl.Violations.Count);
+        }
+        using var plain = new TestEnv();
+        var c1 = plain.Cat("AAA", 0, 180); var s1 = plain.Song(c1, plain.Artist("solo"));
+        var baseline = Violations(plain, MakeLog(plain, c1, s1));
+        using var withExtra = new TestEnv();
+        var c2 = withExtra.Cat("AAA", 0, 180); var s2 = withExtra.Song(c2, withExtra.Artist("solo"));
+        Svc(withExtra).AddExtraPlay(withExtra.T, s2.Id, TestEnv.Day.ToDateTime(new TimeOnly(8, 0)));   // ten minutes before the logged play
+        var l2 = MakeLog(withExtra, c2, s2);
+        Assert.True(Violations(withExtra, l2) > baseline);
+        // and the engine agrees: that song is not a clean candidate for that slot
+        var sched = new ScheduleService(withExtra.Db, new SettingsService(withExtra.Db));
+        var entry = withExtra.Entries(l2.Id).Single();
+        Assert.True(sched.Candidates(withExtra.T, l2.Id, entry.Id).Single(x => x.Song.Id == s2.Id).Violations.Any(v => v.IsHard));
+    }
+
+    [Fact]
+    public void Deleting_a_station_takes_its_unscheduled_plays_and_moving_it_counts_them()
+    {
+        using var env = new TestEnv();
+        var cat = env.Cat("AAA"); var s1 = env.Song(cat, env.Artist("Prince"), "Kiss");
+        var other = env.OtherStation("Other", "OTH");
+        Svc(env).AddExtraPlay(other, s1.Id, At(8, 0));
+        using (var c = env.Db.Open()) Assert.Equal(1, StationService.StationDataCounts(c, other.StationId)["unscheduled plays"]);
+        new StationService(env.Db).DeleteStation(other.StationId);
+        Assert.Empty(Extras(env));
+    }
+
+    [Fact]
+    public void A_picked_files_literal_folder_is_saved_and_resolves_to_that_file_while_the_token_form_is_only_a_suggestion()
+    {
+        using var env = new TestEnv();
+        var export = Path.Combine(env.Dir, "MYST"); var folder = Path.Combine(export, "Export");
+        Directory.CreateDirectory(folder);
+        var picked = Path.Combine(folder, "20261230.csv"); File.WriteAllText(picked, "x");
+        var inferred = AsPlayedService.InferFileTemplate("20261230.csv", File.GetLastWriteTime(picked), "MYST");
+        Assert.Equal(@"{export}\Export", AsPlayedService.InferFolderTemplate(folder, export, "MYST"));   // the tip shown beside the box
+        var settings = new SettingsService(env.Db);
+        settings.Save(new SettingsService.Update { ExportFormat = "csv", ExportOutputPath = export });
+        settings.SaveAsPlayed(new SettingsService.Update { AsPlayedFolder = folder, AsPlayedFile = inferred.Template });   // what Browse puts in the boxes
+        Assert.Equal(folder, settings.Get().AsPlayedFolder);   // stored literally, not as a token
+        var r = AsPlayedService.ResolvePath(settings.Get(), "MYST", inferred.Date!.Value, env.Db.Path);
+        Assert.Equal(Path.GetFullPath(picked), r.Path);
     }
 }

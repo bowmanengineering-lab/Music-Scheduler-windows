@@ -101,7 +101,12 @@ public sealed record PlanItem(string EntryId, string SongId, string Title, strin
     public bool Moved => Kind == PlanKind.Played && Aired != Scheduled;
 }
 
-public sealed record AiredNotScheduled(AirRow Row, string SongId, string Title, string Artist);
+/// <summary>An air line for a library song that no log entry accounts for. It is recorded as a play (an air extra) unless it is older than 30 days. Loose: the song
+  /// was found only by the loose title/artist match. AlreadyRecorded: an earlier run (or the same file) put it there already.</summary>
+public sealed record AiredNotScheduled(AirRow Row, string SongId, string Title, string Artist, bool Loose = false, bool Recordable = true, bool AlreadyRecorded = false, string? Reason = null);
+
+/// <summary>A recorded unscheduled play with its song, for lists.</summary>
+public sealed record ExtraView(string Id, DateTime PlayedAt, string Title, string Artist, string Source);
 
 /// <summary>What reconciling a log would do. Read-only until <see cref="AsPlayedService.Apply"/>.</summary>
 public sealed class ReconcilePlan
@@ -129,7 +134,29 @@ public sealed class ReconcilePlan
     public int MissedCount => Items.Count(i => i.Kind == PlanKind.Missed);
     public int PlayedCount => Items.Count(i => i.Kind == PlanKind.Played);
     /// <summary>Entries Apply would actually change.</summary>
-    public int ChangeCount => Items.Count(i => i.Differs);
+    public int ChangeCount => Items.Count(i => i.Differs) + NewExtraCount + ExtrasToRemove;
+    /// <summary>Where the lines came from (the as-played file's path): extras recorded from it are tied to it.</summary>
+    public string Source { get; set; } = "";
+    /// <summary>Unscheduled plays this plan would newly record, and stale or now-scheduled ones it would take back.</summary>
+    public int NewExtraCount => AiredNotScheduled.Count(a => a.Recordable && !a.AlreadyRecorded);
+    public int ExtrasToRemove { get; set; }
+    /// <summary>Every unpaired line that resolved to a library song (whether or not it is recorded): what an extra from this file must still match to stay.</summary>
+    public List<(string SongId, DateTime Time)> AirKeys { get; } = new();
+    public int NotRecordedCount => AiredNotScheduled.Count(a => !a.Recordable);
+    /// <summary>Unscheduled plays are only recorded from a file shown to be this station's: some of its lines pair with scheduled songs, and the unscheduled ones are not
+    /// out of all proportion. Null when that holds (or nothing would be recorded).</summary>
+    public string? ExtrasTrustProblem
+    {
+        get
+        {
+            var n = AiredNotScheduled.Count(a => a.Recordable && !a.AlreadyRecorded);
+            if (n == 0) return null;
+            var paired = PlayedCount;
+            if (paired == 0) return $"Cannot verify this file belongs to this station: none of its lines pair with a scheduled song; it would record {n} unscheduled plays.";
+            if (n > 10 && n > 3 * paired) return $"Cannot verify this file belongs to this station: it would record {n} unscheduled plays but only {paired} of its lines pair with a scheduled song.";
+            return null;
+        }
+    }
     /// <summary>The file does not run through the day: entries outside what it covers are left alone.</summary>
     public bool IsPartial => First is not null && Last is not null && Last.Value - First.Value < TimeSpan.FromHours(20);
     public string CoverageNote => First is null || Last is null ? "" : IsPartial ? $"Only entries between {First:HH:mm} and {Last:HH:mm} are reconciled." : "";
@@ -151,12 +178,12 @@ public sealed class ReconcilePlan
                 return $"None of the {RowCount} lines of this file match the songs scheduled for this station (0 of {inside} scheduled songs found). It may be another station's log, or the wrong day.";
             if (inside >= 5 && found * 10 < inside && Unmatched.Count * 10 > RowCount * 9)
                 return $"Only {found} of {inside} scheduled songs were found among the {RowCount} lines of this file, and {Unmatched.Count} of the lines match no song in the library. It may be another station's log, or the wrong day.";
-            return null;
+            return ExtrasTrustProblem;
         }
     }
 }
 
-public sealed record ApplyResult(int Played, int Moved, int Missed, int Changed, int Skipped);
+public sealed record ApplyResult(int Played, int Moved, int Missed, int Changed, int Skipped, int ExtrasAdded = 0, int ExtrasRemoved = 0);
 
 /// <summary>What the daily automatic run should do now (a pure decision, so it can be tested).</summary>
 public enum AutoDecision { Run, NotYet, AlreadyDone, FileMissing, FileTooFresh }
@@ -200,6 +227,21 @@ public sealed class AsPlayedService
     public object Gate { get; } = new();
 
     public AsPlayedService(Db db, SettingsService settings) { _db = db; _settings = settings; }
+
+    /// <summary>The same airing: a line and a play of the same song this close are one.</summary>
+    public static readonly TimeSpan SameAiring = TimeSpan.FromSeconds(120);
+
+    /// <summary>A file path as stored in an extra's source: the full path (compared without regard to case); "manual" and empty stay as they are.</summary>
+    public static string NormalizeSource(string? source)
+    {
+        var s = (source ?? "").Trim();
+        if (s.Length == 0 || s == "manual") return s;
+        try { return Path.GetFullPath(s); } catch { return s; }
+    }
+
+    /// <summary>The time "now" for the 30-day limit on unscheduled plays (tests set it).</summary>
+    public Func<DateTime> Clock { get; set; } = () => DateTime.Now;
+    public static readonly TimeSpan ExtraMaxAge = TimeSpan.FromDays(30);
 
     public SettingsService Settings => _settings;
 
@@ -609,10 +651,11 @@ public sealed class AsPlayedService
     }
 
     /// <summary>What a set of air rows means for the log, without changing anything.</summary>
-    public ReconcilePlan Plan(Tenant t, DateOnly date, IReadOnlyList<AirRow> rows)
+    public ReconcilePlan Plan(Tenant t, DateOnly date, IReadOnlyList<AirRow> rows, string source = "")
     {
         var plan = new ReconcilePlan
         {
+            Source = NormalizeSource(source),
             Tenant = t, Date = date, RowCount = rows.Count,
             First = rows.Count == 0 ? null : rows.Min(r => r.Time), Last = rows.Count == 0 ? null : rows.Max(r => r.Time),
         };
@@ -706,14 +749,33 @@ public sealed class AsPlayedService
             if (near is not null) { plan.Items.Add(Item(PlanKind.Uncertain, null, $"a line the library does not match at {near.Time:HH:mm:ss}: {near.Title}" + (near.Artist.Length > 0 ? " - " + near.Artist : ""))); continue; }
             plan.Items.Add(Item(PlanKind.Missed, null));
         }
+        // Lines for a library song that no entry accounts for. Only an exact, unambiguous match is ever recorded as a play; anything else is listed and not written.
+        var existing = Db.Rows(c, "SELECT song_id, played_at FROM air_extras WHERE station_id = @s AND played_at >= @a AND played_at <= @b",
+                new { s = t.StationId, a = plan.First!.Value - SameAiring - SameAiring, b = plan.Last!.Value + SameAiring + SameAiring })
+            .Select(r => (Song: r[0]!.ToString()!, At: Db.ParseDateTime(r[1]))).Where(x => x.At is not null).ToList();
+        var playedAt = plan.Items.Where(x => x.Kind is PlanKind.Played or PlanKind.SkippedManual && x.Aired is not null).Select(x => (x.SongId, Time: x.Aired!.Value)).ToList();
+        bool Near(DateTime a, DateTime b) => Math.Abs((a - b).TotalSeconds) <= SameAiring.TotalSeconds;
+        var added = new List<(string SongId, DateTime Time)>();
         for (int i = 0; i < rows.Count; i++)
         {
             if (rowDone[i]) continue;
             var ids = exactIds[i] ?? looseIds[i];
             if (ids is null) { plan.Unmatched.Add(rows[i]); continue; }
+            foreach (var id in ids) plan.AirKeys.Add((id, rows[i].Time));
             var song = songList.First(k => ids.Contains(k.Song.Id));
-            plan.AiredNotScheduled.Add(new AiredNotScheduled(rows[i], song.Song.Id, song.Song.Title, song.Artist));
+            bool exact = exactIds[i] is not null;
+            string? why = null;
+            if (!exact) why = "loose match";
+            else if (ids.Count != 1) why = "ambiguous: several songs match";
+            else if (IsUnknownArtist(rows[i].Artist) && (byExact.GetValueOrDefault(NormalizeExact(rows[i].Title))?.Count ?? 0) != 1) why = "ambiguous: the artist is unknown and several songs have this title";
+            else if (rows[i].Time < Clock() - ExtraMaxAge) why = "older than 30 days";
+            if (why is null && playedAt.Any(x => x.SongId == song.Song.Id && Near(x.Time, rows[i].Time))) continue;      // the same airing as a scheduled play
+            if (why is null && added.Any(x => x.SongId == song.Song.Id && Near(x.Time, rows[i].Time))) continue;         // two lines of one airing: one play
+            if (why is null) added.Add((song.Song.Id, rows[i].Time));
+            bool have = why is null && existing.Any(x => x.Song == song.Song.Id && Near(x.At!.Value, rows[i].Time));
+            plan.AiredNotScheduled.Add(new AiredNotScheduled(rows[i], song.Song.Id, song.Song.Title, song.Artist, Loose: !exact, Recordable: why is null, AlreadyRecorded: have, Reason: why));
         }
+        plan.ExtrasToRemove = RemovableExtras(c, null, plan).Count;
         return plan;
     }
 
@@ -722,7 +784,7 @@ public sealed class AsPlayedService
     {
         var profile = AsPlayedProfile.From(_settings.Get());
         var parsed = ParseFile(path, profile, date);
-        var plan = Plan(t, date, parsed.Rows);
+        var plan = Plan(t, date, parsed.Rows, path);
         plan.Problems.AddRange(parsed.Problems);
         return plan;
     }
@@ -732,7 +794,29 @@ public sealed class AsPlayedService
     /// <summary>Write the plan: entries paired with an air row become "played" at its time, scheduled music inside the file's span that did not
     /// air becomes "missed". One transaction; the songs' totals and last plays are recounted. An entry a person set by hand is never changed, and
     /// running the same plan again changes nothing. Uncertain entries are left as they are.</summary>
-    public ApplyResult Apply(ReconcilePlan plan)
+    /// <summary>The unscheduled plays a run takes back: ones the file now pairs with a scheduled play of the song (within a couple of minutes; any source but a person's), and ones
+    /// recorded from this same file that none of its unscheduled lines matches any more, wherever they fall in it (the file was replaced by a corrected one, or the times
+    /// shifted). Plays a person added, and plays from another file, are never touched; lines older than 30 days that are still in the file keep theirs.</summary>
+    private static List<(string Id, string SongId)> RemovableExtras(Microsoft.Data.Sqlite.SqliteConnection c, Microsoft.Data.Sqlite.SqliteTransaction? tx, ReconcilePlan plan)
+    {
+        var result = new List<(string, string)>();
+        var paired = plan.Played.Where(i => i.Aired is not null).ToLookup(i => i.SongId, i => i.Aired!.Value);
+        var keys = plan.AirKeys.ToLookup(k => k.SongId, k => k.Time);
+        foreach (var r in Db.Rows(c, "SELECT id, song_id, played_at, source FROM air_extras WHERE station_id = @s AND source <> 'manual'", new { s = plan.Tenant.StationId }, tx))
+        {
+            if (Db.ParseDateTime(r[2]) is not { } at) continue;
+            var song = r[1]!.ToString()!;
+            bool near(DateTime x) => Math.Abs((x - at).TotalSeconds) <= SameAiring.TotalSeconds;
+            bool isPaired = paired[song].Any(near);
+            bool stale = plan.Source.Length > 0 && string.Equals(r[3]?.ToString() ?? "", plan.Source, StringComparison.OrdinalIgnoreCase) && !keys[song].Any(near);
+            if (isPaired || stale) result.Add((r[0]!.ToString()!, song));
+        }
+        return result;
+    }
+
+    /// <summary>Write the plan. Unscheduled plays are only recorded when the file is trusted (see <see cref="ReconcilePlan.ExtrasTrustProblem"/>) or <paramref name="force"/> is
+    /// set (the person confirmed the warning).</summary>
+    public ApplyResult Apply(ReconcilePlan plan, bool force = false)
     {
         lock (Gate)
         {
@@ -752,9 +836,28 @@ public sealed class AsPlayedService
                 Db.Execute(c, "UPDATE schedule_entries SET played_at = @p, air_status = @st, air_manual = 0 WHERE id = @id", new { p = at, st = status, id = e.Id }, tx);
                 songs.Add(e.SongId!); changed++;
             }
+            // plays that aired without being scheduled: take back the stale ones, record the new ones (the unique key keeps a re-run from duplicating)
+            int xAdded = 0, xRemoved = 0;
+            foreach (var (id, songId) in RemovableExtras(c, tx, plan))
+            {
+                xRemoved += Db.Execute(c, "DELETE FROM air_extras WHERE id = @id", new { id }, tx);
+                songs.Add(songId);
+            }
+            var source = plan.Source.Length > 0 ? plan.Source : "as-played";
+            var playedItems = plan.Played.Where(i => i.Aired is not null).ToList();
+            foreach (var a in plan.AiredNotScheduled.Where(a => a.Recordable && (force || plan.ExtrasTrustProblem is null)))
+            {
+                if (Db.Scalar(c, "SELECT 1 FROM songs WHERE id = @id AND group_id = @g", new { id = a.SongId, g = plan.Tenant.GroupId }, tx) is null) continue;
+                if (playedItems.Any(i => i.SongId == a.SongId && Math.Abs((i.Aired!.Value - a.Row.Time).TotalSeconds) <= SameAiring.TotalSeconds)) continue;   // the same airing as a scheduled play
+                if (Db.Scalar(c, "SELECT 1 FROM air_extras WHERE station_id = @s AND song_id = @song AND played_at >= @lo AND played_at <= @hi",
+                        new { s = plan.Tenant.StationId, song = a.SongId, lo = a.Row.Time - SameAiring, hi = a.Row.Time + SameAiring }, tx) is not null) continue;      // already there
+                var n = Db.Execute(c, "INSERT OR IGNORE INTO air_extras (id, station_id, song_id, played_at, source, created_at) VALUES (@id, @s, @song, @at, @src, @now)",
+                    new { id = Guid.NewGuid().ToString(), s = plan.Tenant.StationId, song = a.SongId, at = a.Row.Time, src = source, now = DateTime.UtcNow }, tx);
+                if (n > 0) { xAdded += n; songs.Add(a.SongId); }
+            }
             Engine.RecomputeSongHistory(c, songs, tx: tx);
             tx.Commit();
-            return new ApplyResult(played, moved, missed, changed, skipped);
+            return new ApplyResult(played, moved, missed, changed, skipped, xAdded, xRemoved);
         }
     }
 
@@ -782,6 +885,52 @@ public sealed class AsPlayedService
             Engine.RecomputeSongHistory(c, new[] { e.SongId }, tx: tx);
             tx.Commit();
         }
+    }
+
+    /// <summary>A play that aired without being scheduled, put in by hand: it counts against the song like a scheduled play and the as-played reconcile never touches it.</summary>
+    public AirExtra AddExtraPlay(Tenant t, string songId, DateTime playedAt)
+    {
+        lock (Gate)
+        {
+            using var c = _db.Open();
+            using var tx = c.BeginTransaction();
+            if (Db.Scalar(c, "SELECT 1 FROM songs WHERE id = @id AND group_id = @g", new { id = songId, g = t.GroupId }, tx) is null) throw new NotFoundException("Song not found");
+            var x = new AirExtra { StationId = t.StationId, SongId = songId, PlayedAt = playedAt, Source = "manual" };
+            if (Db.Scalar(c, "SELECT 1 FROM air_extras WHERE station_id = @s AND song_id = @song AND played_at = @at", new { s = t.StationId, song = songId, at = playedAt }, tx) is not null)
+                throw new DomainException("That play is already recorded.");
+            Db.Insert(c, x, tx);
+            Engine.RecomputeSongHistory(c, new[] { songId }, tx: tx);
+            tx.Commit();
+            return x;
+        }
+    }
+
+    public void RemoveExtraPlay(Tenant t, string id)
+    {
+        lock (Gate)
+        {
+            using var c = _db.Open();
+            using var tx = c.BeginTransaction();
+            var x = Db.QueryOne<AirExtra>(c, "SELECT * FROM air_extras WHERE id = @id AND station_id = @s", new { id, s = t.StationId }, tx) ?? throw new NotFoundException("Play not found");
+            Db.Execute(c, "DELETE FROM air_extras WHERE id = @id", new { id }, tx);
+            Engine.RecomputeSongHistory(c, new[] { x.SongId }, tx: tx);
+            tx.Commit();
+        }
+    }
+
+    /// <summary>The recorded unscheduled plays of a station in a period, with their songs.</summary>
+    public List<ExtraView> ListExtraViews(Tenant t, DateTime from, DateTime to)
+    {
+        using var c = _db.Open();
+        return Db.Rows(c, "SELECT x.id, x.played_at, s.title, COALESCE(a.name, ''), x.source FROM air_extras x JOIN songs s ON s.id = x.song_id LEFT JOIN artists a ON a.id = s.artist_id WHERE x.station_id = @s AND x.played_at >= @a AND x.played_at < @b ORDER BY x.played_at DESC",
+                new { s = t.StationId, a = from, b = to })
+            .Select(r => new ExtraView(r[0]!.ToString()!, Db.ParseDateTime(r[1]) ?? default, r[2]?.ToString() ?? "", r[3]?.ToString() ?? "", r[4]?.ToString() ?? "")).ToList();
+    }
+
+    public List<AirExtra> ListExtras(Tenant t, DateTime from, DateTime to)
+    {
+        using var c = _db.Open();
+        return Db.Query<AirExtra>(c, "SELECT * FROM air_extras WHERE station_id = @s AND played_at >= @a AND played_at < @b ORDER BY played_at", new { s = t.StationId, a = from, b = to });
     }
 
     /// <summary>Back to as scheduled: nothing known about whether it aired.</summary>
