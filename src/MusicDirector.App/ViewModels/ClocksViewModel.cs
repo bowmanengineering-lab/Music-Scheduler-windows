@@ -250,6 +250,25 @@ public sealed partial class ClocksViewModel : ViewModelBase
         _openRequest = open; _back = open?.BackToLog; BackLabel = open?.BackLabel ?? "";
         RuleEditor = new RuleListViewModel(showColor: false, offerAutomationCategory: false);
         RuleEditor.EstimateProvider = RuleEstimateFor;
+        // the library's values for the per-value rules' pickers: read in the background the first time one is asked for, and the pickers refresh when they arrive
+        List<MusicDirector.Core.Models.Song>? valueSongs = null; bool valueLoading = false;
+        var valueChoices = new Dictionary<string, IReadOnlyList<string>>();
+        RuleEditor.ValueProvider = attr =>
+        {
+            if (valueSongs is not null) return valueChoices.TryGetValue(attr, out var l) ? l : valueChoices[attr] = RuleValueChoices.For(valueSongs, attr);
+            if (!valueLoading)
+            {
+                valueLoading = true;
+                var tenant = _main.State.Tenant;
+                _ = Task.Run(() =>
+                {
+                    List<MusicDirector.Core.Models.Song> songs;
+                    try { songs = tenant is null ? new() : _main.State.Library.ListSongs(tenant); } catch { songs = new(); }
+                    OnUi(() => { valueSongs = songs; valueChoices.Clear(); RuleEditor.RefreshValueChoices(); });
+                });
+            }
+            return Array.Empty<string>();
+        };
         RuleEditor.Changed += () => { if (RuleCategory is not null) { _pendingRules[RuleCategory.Category.Id] = RuleEditor.ToRules(); RulesDirty = true; RuleCategory.HasRules = RuleEditor.Rules.Count > 0; } };
     }
 

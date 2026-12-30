@@ -52,6 +52,10 @@ public sealed partial class RulesViewModel : ViewModelBase
             var tight = estimates.OrderBy(e => title ? e.Estimate.SongRepeatMinutes : e.Estimate.ArtistRepeatMinutes).First();
             return RuleEstimate.For(card, $"Tightest category ({tight.Category.ShortCode}, over a normal week)", title ? tight.Estimate.Songs : tight.Estimate.Artists, tight.Estimate.PlaysPerDay / 24.0);
         };
+        List<Song> songs;
+        try { songs = _main.State.Library.ListSongs(t); } catch { songs = new(); }
+        var choices = new Dictionary<string, IReadOnlyList<string>>();
+        Editor.ValueProvider = attr => choices.TryGetValue(attr, out var l) ? l : choices[attr] = RuleValueChoices.For(songs, attr);
         OnUi(() =>
         {
             Editor.Load(rules); Dirty = false;

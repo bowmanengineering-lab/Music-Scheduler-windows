@@ -172,11 +172,12 @@ public static class Audit
     // Rules that look only BACKWARD in time (at the songs before the slot). The engine checks them when a slot is filled, but a later
     // pass or a gap fill can put a song in front of an already placed one, so they are also checked against everything in the final
     // log: a break in the log must always be reported.
-    private static readonly string[] BackwardTypes = { "min_run", "mood_avg", "key_mix", "bpm_change", "run_limit" };
-    internal static bool IsBackwardViolation(Violation v) => v.RuleName.EndsWith("_run", StringComparison.Ordinal) || v.RuleName is "mood_avg" or "key_mix" or "bpm_change";
+    private static readonly string[] BackwardTypes = { "min_run", "mood_avg", "key_mix", "bpm_change", "run_limit", "value_run", "no_segue", "value_sep" };
+    private static bool IsValueKind(Violation v) => v.RuleName.StartsWith("value_run:", StringComparison.Ordinal) || v.RuleName.StartsWith("no_segue:", StringComparison.Ordinal) || v.RuleName.StartsWith("value_sep:", StringComparison.Ordinal);
+    internal static bool IsBackwardViolation(Violation v) => v.RuleName.EndsWith("_run", StringComparison.Ordinal) || v.RuleName is "mood_avg" or "key_mix" or "bpm_change" || IsValueKind(v);
     // BPM change and run limit look at both neighbours and are judged where each song was placed: here only a HARD break of theirs in the finished log is
     // added (a soft one next to a later song is that song's own relaxation, counted on that song).
-    private static bool IsTwoSided(Violation v) => v.RuleName == "bpm_change" || (v.RuleName.EndsWith("_run", StringComparison.Ordinal) && !v.RuleName.EndsWith("_min_run", StringComparison.Ordinal));
+    private static bool IsTwoSided(Violation v) => v.RuleName is "bpm_change" || IsValueKind(v) || (v.RuleName.EndsWith("_run", StringComparison.Ordinal) && !v.RuleName.EndsWith("_min_run", StringComparison.Ordinal));
 
     private static List<Violation> BackwardViolations(Engine.Context ctx, History full, Song song, DateTime t, int seq, List<Rule> rules)
     {
@@ -204,9 +205,33 @@ public static class Audit
 
     /// <summary>Independent brute-force check of title/artist separation, daily limit and daypart. Artist separation follows the
     /// desktop's rules: a play by any artist on the song (main or secondary), or by one protected with them, counts against it.</summary>
-    private static Dictionary<string, Raw> RawChecks(Engine.Context ctx, IReadOnlyList<Placed> others, Song song, DateTime t, List<Rule> rules)
+    private static Dictionary<string, Raw> RawChecks(Engine.Context ctx, IReadOnlyList<Placed> others, Song song, DateTime t, List<Rule> rules, IReadOnlyList<(DateTime T, Song Song)>? extras = null)
     {
         var o = new Dictionary<string, Raw>();
+        // the time-based per-value rules, by plain arithmetic on every play of the day and its neighbours (plays that aired unscheduled included)
+        List<(DateTime T, Song Song)>? plays = null;
+        foreach (var r in rules.Where(r => r.Enabled && r.Type is "value_per_hour" or "yesterday_window" or "artist_yesterday"))
+        {
+            plays ??= others.Select(p => (T: p.Time, p.Song)).Concat(extras ?? Array.Empty<(DateTime, Song)>()).ToList();
+            if (r.Type == "value_per_hour" && r.Max > 0 && song.HasAttributeValue(r.Attr, r.Value))
+            {
+                var n = plays.Count(p => p.T.Date == t.Date && p.T.Hour == t.Hour && p.Song.HasAttributeValue(r.Attr, r.Value));
+                if (n >= r.Max) o[RuleChecks.Name(r)] = new Raw(null, null, null, null, r.Max, n + 1);
+            }
+            else if (r.Type == "yesterday_window" && r.Minutes > 0)
+            {
+                // |gap - 24h| < minutes, for a play of this very song
+                var hit = plays.FirstOrDefault(p => p.Song.Id == song.Id && Math.Abs(Math.Abs((t - p.T).TotalMinutes) - 1440) < r.Minutes);
+                if (hit.Song is not null) o[RuleChecks.Name(r)] = new Raw(r.Minutes, Math.Round(Math.Abs(Math.Abs((t - hit.T).TotalMinutes) - 1440), 1), hit.T.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), hit.Song.Title, null, null);
+            }
+            else if (r.Type == "artist_yesterday" && r.Minutes > 0 && song.AllArtistIds().Any())
+            {
+                var protectedIds = new HashSet<string>(song.AllArtistIds());
+                foreach (var a in song.AllArtistIds()) if (ctx.ArtistLinks.TryGetValue(a, out var linked)) protectedIds.UnionWith(linked);
+                var hit = plays.FirstOrDefault(p => p.Song.AllArtistIds().Any(protectedIds.Contains) && Math.Abs(Math.Abs((t - p.T).TotalMinutes) - 1440) < r.Minutes);
+                if (hit.Song is not null) o[RuleChecks.Name(r)] = new Raw(r.Minutes, Math.Round(Math.Abs(Math.Abs((t - hit.T).TotalMinutes) - 1440), 1), hit.T.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), hit.Song.Title, null, null);
+            }
+        }
         var tr = Active(rules, "title_sep");
         if (tr is not null)
         {
@@ -265,7 +290,9 @@ public static class Audit
         if (r.MaxPct > 0) bits.Add($"max_pct={r.MaxPct}");
         if (r.Minutes > 0 || r.Type is "title_sep" or "artist_sep") bits.Add($"minutes={r.Minutes}" + (r.Minutes == 0 && r.Type is "title_sep" or "artist_sep" ? " (0 = category default)" : ""));
         if (r.Window > 0) bits.Add($"window={r.Window}");
-        if (r.Type is "run_limit" or "min_run" && r.Attr.Length > 0) bits.Add($"attr={r.Attr}");
+        if (r.Type is "run_limit" or "min_run" or "value_run" or "value_sep" or "value_per_hour" or "no_segue" && r.Attr.Length > 0) bits.Add($"attr={r.Attr}");
+        if (r.Value.Length > 0) bits.Add($"value={r.Value}");
+        if (r.To.Length > 0) bits.Add($"to={r.To}");
         if (r.Type == "mood_avg") bits.Add($"mood={r.Mood}");
         if (r.Type == "key_mix") bits.Add($"mode={r.Mode}");
         var kind = r.IsHard ? "HARD" : $"soft p{r.Priority}";
@@ -277,7 +304,7 @@ public static class Audit
     private static string ViolationText(Violation v, Dictionary<string, Raw>? raw)
     {
         var ev = new List<string>();
-        foreach (var k in new[] { "minutes_ago", "pct", "limit", "value", "prev", "avg", "mood", "keywords", "run_len", "min" })
+        foreach (var k in new[] { "minutes_ago", "pct", "limit", "value", "to", "next", "prev", "avg", "mood", "keywords", "run_len", "min" })
         {
             if (!v.Extra.TryGetValue(k, out var val) || val is null) continue;
             ev.Add($"{k}={(val is IEnumerable<string> l ? string.Join("|", l) : Convert.ToString(val, CultureInfo.InvariantCulture))}");
@@ -382,7 +409,7 @@ public static class Audit
             rs.Slots++;
 
             var viols = EvaluateAt(ctx, hist, song, t, e.Position, rules);
-            var raw = RawChecks(ctx, hist.Items, song, t, rules);
+            var raw = RawChecks(ctx, hist.Items, song, t, rules, hist.Extras);
             hist.Add(t, e.Position, song, e.CategoryId);     // the slots after this one see it
             bool inFull = full.Remove(t, e.Position, song);
             try
@@ -396,8 +423,9 @@ public static class Audit
             foreach (var (name, ev) in raw)
                 if (!engNames.Contains(name))
                     rep.Disagreements.Add(new AuditDisagreement { Time = slot.Time, Song = song.Title, Rule = name, Says = "independent check finds a violation the engine does not", Evidence = ViolationText(new Violation { RuleName = name, Label = name, Severity = "hard" }, raw) });
-            foreach (var name in new[] { "title_separation", "artist_separation", "max_plays_per_day", "daypart" })
-                if (engNames.Contains(name) && !raw.ContainsKey(name))
+            foreach (var name in engNames.Where(n => n is "title_separation" or "artist_separation" or "max_plays_per_day" or "daypart"
+                         || n.StartsWith("value_per_hour:", StringComparison.Ordinal) || n.StartsWith("yesterday_window:", StringComparison.Ordinal) || n.StartsWith("artist_yesterday:", StringComparison.Ordinal)))
+                if (!raw.ContainsKey(name))
                     rep.Disagreements.Add(new AuditDisagreement { Time = slot.Time, Song = song.Title, Rule = name, Says = "engine reports a violation the independent check does not" });
 
             var hard = viols.Where(v => v.IsHard).ToList();
@@ -580,6 +608,7 @@ public static class Audit
         }
         L.Add(""); L.Add("## Notes");
         L.Add("- Rules about the song next to a slot (Key Mixing, BPM change, runs, mood) compare neighbouring slots: an empty slot is a gap, not a neighbour. When a later pass fills a slot, the songs next to it are re-checked with their own hard rules (the one after it with all of them, the one before it with the BPM and run rules), and this report checks the finished log again as a safety net.");
+        L.Add("- Per-value rules (a value's max in a row, no segue from one value to another, separation in songs, max per hour, prior-day separation) are checked like the others; the per-hour and prior-day ones are also checked by the separate calculation.");
         L.Add("- Logs generated before this change are judged by the current rules, so an older log can read red.");
         L.Add("- Removing a middle day on the web can break a hard same-hour rule on the next day; the desktop app always unschedules from a day forward.");
         L.Add(""); L.Add("## Pool capacity (upper bound per category)");

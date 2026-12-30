@@ -102,6 +102,8 @@ public sealed class NatMusImporter
         public readonly List<(string SongId, DateTime At)> History = new();
         public readonly NatMusPreview Report = new();
         public int SongsWithCutId;
+        /// <summary>The Natural Music "Other" letter of a song: it becomes a keyword only when an imported rule is about that letter.</summary>
+        public readonly Dictionary<Song, string> OtherOf = new();
     }
 
     private static readonly string[] Palette =
@@ -297,7 +299,7 @@ public sealed class NatMusImporter
     private static readonly Dictionary<string, string> Tempos = new() { ["1"] = "slow", ["2"] = "medium_slow", ["3"] = "medium", ["4"] = "medium_fast", ["5"] = "fast" };
     private static readonly Dictionary<string, string> Moods = new() { ["1"] = "melancholy", ["2"] = "melancholy", ["3"] = "neutral", ["4"] = "upbeat", ["5"] = "upbeat" };
     private static readonly Dictionary<string, int> Energies = new() { ["1"] = 2, ["2"] = 3, ["3"] = 5, ["4"] = 7, ["5"] = 9 };
-    private static readonly Dictionary<string, string> Genders = new() { ["M"] = "male", ["F"] = "female", ["G"] = "group", ["D"] = "group", ["I"] = "instrumental" };
+    private static readonly Dictionary<string, string> Genders = new() { ["M"] = "male", ["F"] = "female", ["G"] = "group", ["D"] = "duet", ["I"] = "instrumental" };
 
     private static void MapSongs(INatMusSource source, Plan plan, Dictionary<string, Category> catMap, Dictionary<string, Artist> artistMap, Dictionary<string, NatMusRow> natArtists,
         out Dictionary<string, Song> songMap)
@@ -305,9 +307,9 @@ public sealed class NatMusImporter
         var rep = plan.Report;
         songMap = new Dictionary<string, Song>(StringComparer.Ordinal);
         var styleNames = source.Table("RuleNames").Where(r => r.S("RuleType").Equals("Style", StringComparison.OrdinalIgnoreCase) && r.S("RuleID").Length > 0)
-            .ToDictionary(r => r.S("RuleID"), r => r.S("RuleName"), StringComparer.Ordinal);
+            .GroupBy(r => r.S("RuleID")).ToDictionary(g => g.Key, g => g.First().S("RuleName"), StringComparer.Ordinal);   // a name listed twice is not an error
         var otherNames = source.Table("RuleNames").Where(r => r.S("RuleType").Equals("Other", StringComparison.OrdinalIgnoreCase) && r.S("RuleID").Length > 0)
-            .ToDictionary(r => r.S("RuleID"), r => r.S("RuleName"), StringComparer.Ordinal);
+            .GroupBy(r => r.S("RuleID")).ToDictionary(g => g.Key, g => g.First().S("RuleName"), StringComparer.Ordinal);
         var dayParts = DayPartRestrictions(source);
         var apGroups = source.Table("AlsoProtect").Where(r => r.S("AlsoProtectID").Length > 0).ToDictionary(r => r.S("AlsoProtectID"), r => r.S("AlsoProtectName"), StringComparer.Ordinal);
         var extraArtists = source.Table("SongArtists").GroupBy(r => r.S("SongID")).ToDictionary(g => g.Key, g => g.Select(r => r.S("ArtistID")).Where(x => x.Length > 0).ToList(), StringComparer.Ordinal);
@@ -402,6 +404,7 @@ public sealed class NatMusImporter
             var keywords = new List<string>();
             if (r.S("Theme").Length > 0) keywords.Add(r.S("Theme").ToLowerInvariant());
             song.Keywords = keywords;
+            if (r.S("Other").Length > 0) plan.OtherOf[song] = r.S("Other");
             var dp = r.S("DayPart");
             if (dp.Length > 0)
             {
@@ -544,45 +547,128 @@ public sealed class NatMusImporter
             foreach (var h in Hours) { var v = r.S(h); if (v.Length > 0) use[v] = use.GetValueOrDefault(v) + 1; }
         var chosen = use.Where(kv => sets.Contains(kv.Key)).OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault() ?? sets[0];
         rep.RuleReport.Add($"Rule set {chosen} is used (the one the Normal rules grid uses most: {use.GetValueOrDefault(chosen)} of 168 hours); the other sets ({string.Join(", ", sets.Where(s => s != chosen))}) are not imported.");
-        var names = source.Table("RuleNames").ToDictionary(r => (r.S("RuleType"), r.S("RuleID")), r => r.S("RuleName"));
-        bool artistDone = false, songDone = false, priorDone = false;
+        string[] knownTypes = { "Artist", "Song Version", "Prior Day", "Gender", "Tempo", "Mood", "Intensity", "Style", "Other", "Circulation" };
+        string[] knownRestr = { "Minimum Separation", "Max-in-a-Row", "No-Segue-To", "Max-per-Hour", "Prior-Day Separation", "DayPart", "Hour" };
+        string Canon(string x, string[] known) => known.FirstOrDefault(k => k.Equals(x, StringComparison.OrdinalIgnoreCase)) ?? x;   // the backup's spelling and case vary
+        var names = new Dictionary<(string, string), string>();
+        foreach (var r in source.Table("RuleNames")) names.TryAdd((Canon(r.S("RuleType"), knownTypes), r.S("RuleID")), r.S("RuleName"));
+        var styleNames = source.Table("RuleNames").Where(r => Canon(r.S("RuleType"), knownTypes) == "Style" && r.S("RuleID").Length > 0).GroupBy(r => r.S("RuleID")).ToDictionary(g => g.Key, g => g.First().S("RuleName").Trim(), StringComparer.Ordinal);
+        var otherNames = source.Table("RuleNames").Where(r => Canon(r.S("RuleType"), knownTypes) == "Other" && r.S("RuleID").Length > 0).GroupBy(r => r.S("RuleID")).ToDictionary(g => g.Key, g => g.First().S("RuleName").Trim(), StringComparer.Ordinal);
+        var otherUsed = new HashSet<string>(StringComparer.Ordinal);
+
+        // the library's attribute behind a Natural Music rule's RuleType + RuleID (what MapSongs stored)
+        (string Attr, string Value)? ValueOf(string type, string id) => type switch
+        {
+            "Gender" when Genders.TryGetValue(id.ToUpperInvariant(), out var g) => ("gender", g),
+            "Tempo" when Tempos.TryGetValue(id, out var t) => ("tempo", t),
+            "Intensity" when Energies.TryGetValue(id, out var e) => ("energy", e.ToString(Inv)),
+            "Style" when styleNames.TryGetValue(id, out var st) => ("genre", st),
+            "Other" when otherNames.TryGetValue(id, out var ot) && ot.Length > 0 => ("keyword", ot.ToLowerInvariant()),
+            _ => null,
+        };
+        int? Count(string x) => x.Length > 0 && int.TryParse(x, NumberStyles.Integer, Inv, out var n) && n > 0 ? n : null;
+        int Prio(string points) => Math.Clamp((Count(points) ?? 500) / 10, 1, 99);
+
+        var hardRules = new List<JsonObject>(); var softRules = new List<(int Prio, JsonObject Rule)>();
+        var made = new HashSet<string>();   // one rule per distinct kind, subject, limit and hardness: a row repeated in the backup makes no second rule
+        int duplicates = 0;
+        string Key(Rule r) => $"{r.Type}|{r.Attr}|{r.Value}|{r.To}|{r.Max}|{r.Min}|{r.Minutes}|{r.IsHard}";
+        bool Hard(Rule r) { r.IsHard = true; r.Enabled = true; r.Priority = 1000; if (!made.Add(Key(r))) { duplicates++; return false; } hardRules.Add(r.ToJson()); return true; }
+        bool Soft(Rule r, string points) { r.IsHard = false; r.Enabled = true; r.Priority = Prio(points); if (!made.Add(Key(r))) { duplicates++; return false; } softRules.Add((r.Priority.Value, r.ToJson())); return true; }
+        int serial = 0;
+        string Id(string kind) => $"nm_{kind}_{++serial}";
+
+        bool artistDone = false, songDone = false;
         foreach (var r in rules.Where(x => x.S("RuleSet") == chosen))
         {
-            var type = r.S("RuleType"); var rid = r.S("RuleID"); var restr = r.S("RestrictionType");
-            var nv = r.S("NeverViolate"); var pf = r.S("Preferred");
-            var what = $"{type}{(rid.Length > 0 ? " " + (names.GetValueOrDefault((type, rid)) is { Length: > 0 } nm ? $"{rid} ({nm})" : rid) : "")} {restr}: never {(nv.Length > 0 ? nv : "-")}, preferred {(pf.Length > 0 ? pf : "-")}, points {r.S("Points")}";
+            var type = Canon(r.S("RuleType"), knownTypes); var rid = r.S("RuleID"); var restr = Canon(r.S("RestrictionType"), knownRestr);
+            int dupBefore = duplicates;
+            var nv = r.S("NeverViolate"); var pf = r.S("Preferred"); var pts = r.S("Points");
+            var vname = names.GetValueOrDefault((type, rid), "");
+            var what = $"{type}{(rid.Length > 0 ? " " + (vname.Length > 0 ? $"{rid} ({vname})" : rid) : "")} {restr}: never {(nv.Length > 0 ? nv : "-")}, preferred {(pf.Length > 0 ? pf : "-")}, points {pts}";
+            string? mapped = null, why = null;
             if (type == "Artist" && restr == "Minimum Separation" && !artistDone && (HoursMinutes(nv) ?? HoursMinutes(pf)) is { } am)
             {
-                arr.Add(new Rule { Id = "artist_sep", Type = "artist_sep", Label = "Artist Separation", Enabled = true, IsHard = true, Priority = 1001, Minutes = am }.ToJson());
-                artistDone = true; rep.RulesMapped++;
-                rep.RuleReport.Add($"MAPPED  {what}  ->  Artist Separation {am} minutes (hard)" + (HoursMinutes(nv) is null ? " (the preferred time; no never-violate time)" : ""));
+                Hard(new Rule { Id = "artist_sep", Type = "artist_sep", Label = "Artist Separation", Minutes = am });
+                artistDone = true; mapped = $"Artist Separation {am} minutes (hard)" + (HoursMinutes(nv) is null ? " (the preferred time; no never-violate time)" : "") + (HoursMinutes(nv) is not null && pf.Length > 0 ? "; the preferred time is not used" : "");
             }
             else if (type == "Song Version" && restr == "Minimum Separation" && !songDone && (HoursMinutes(nv) ?? HoursMinutes(pf)) is { } sm)
             {
-                arr.Add(new Rule { Id = "title_sep", Type = "title_sep", Label = "Title Separation", Enabled = true, IsHard = true, Priority = 1000, Minutes = sm }.ToJson());
-                songDone = true; rep.RulesMapped++;
-                rep.RuleReport.Add($"MAPPED  {what}  ->  Title Separation {sm} minutes (hard)");
+                Hard(new Rule { Id = "title_sep", Type = "title_sep", Label = "Title Separation", Minutes = sm });
+                songDone = true; mapped = $"Title Separation {sm} minutes (hard)";
             }
-            else if (type == "Prior Day" && restr == "Minimum Separation" && !priorDone)
+            else if ((type == "Prior Day" && restr == "Minimum Separation") || (type == "Artist" && restr == "Prior-Day Separation"))
             {
-                arr.Add(new Rule { Id = "yesterday_hour", Type = "yesterday_hour", Label = "Yesterday's Song", Enabled = true, IsHard = false, Priority = 10 }.ToJson());
-                priorDone = true; rep.RulesMapped++;
-                rep.RuleReport.Add($"MAPPED (approximately)  {what}  ->  Yesterday's Song (soft: the same song is not played in the same hour as yesterday)");
+                // the same song (or artist) is not within that many minutes of the same clock time on the day before; never-violate = hard, preferred = soft
+                var kind = type == "Prior Day" ? "yesterday_window" : "artist_yesterday";
+                var label = type == "Prior Day" ? "Prior Day Separation" : "Artist Prior Day";
+                var parts = new List<string>();
+                if (HoursMinutes(nv) is { } hm && hm > 0 && Hard(new Rule { Id = Id(kind), Type = kind, Label = label, Minutes = hm })) parts.Add($"{label} {hm} min (hard)");
+                if (HoursMinutes(pf) is { } sm2 && sm2 > 0 && Soft(new Rule { Id = Id(kind), Type = kind, Label = label + " (preferred)", Minutes = sm2 }, pts)) parts.Add($"{label} {sm2} min (soft)");
+                if (parts.Count > 0) mapped = string.Join(" + ", parts);
+                else if (duplicates > dupBefore) mapped = "the same as an earlier row: no second rule made";
+                else why = "no time given";
             }
-            else
+            else if (type is "Gender" or "Tempo" or "Mood" or "Intensity" or "Style" or "Other" && restr is "Max-in-a-Row" or "Minimum Separation" or "Max-per-Hour" or "No-Segue-To")
             {
-                rep.RulesUnmapped++;
-                var why = type switch
+                var av = ValueOf(type, rid);
+                if (av is null) why = type == "Mood"
+                    ? "the app's mood has five unordered kinds (upbeat, neutral, melancholy, intense, romantic), not a five-step scale: Natural Music's steps 1 and 2 (and 4 and 5) would merge, so no exact rule exists"
+                    : $"the library has no attribute for {type} {rid}";
+                else
                 {
-                    "Gender" or "Tempo" or "Style" or "Other" when restr is "Max-in-a-Row" or "No-Segue-To" or "Max-per-Hour" or "Minimum Separation" => "the app's run limits apply to every value of an attribute, not to one value",
-                    "Circulation" => "circulation by daypart or hour has no equivalent",
-                    "Artist" => "artist prior-day separation has no equivalent",
-                    _ => "no equivalent rule type",
-                };
-                rep.RuleReport.Add($"NOT MAPPED  {what}  ({why})");
+                    var (attr, value) = av.Value;
+                    var shown = vname.Length > 0 ? vname.Trim() : value;
+                    var parts = new List<string>();
+                    if (restr == "No-Segue-To")
+                    {
+                        // the value that must not follow is named in the Preferred (or Never) column; the threshold columns are not used by this restriction
+                        var toId = pf.Length > 0 ? pf : nv;
+                        var to = toId.Length > 0 ? ValueOf(type, toId) : null;
+                        if (to is null) why = "cannot tell which value must not follow (" + (toId.Length > 0 ? toId : "none given") + ")";
+                        else
+                        {
+                            var rule = new Rule { Id = Id("no_segue"), Type = "no_segue", Label = $"{type} {shown} not before {names.GetValueOrDefault((type, toId), to.Value.Value).Trim()}", Attr = attr, Value = value, To = to.Value.Value };
+                            if (Soft(rule, pts)) parts.Add($"{shown} is not followed by {to.Value.Value} (soft)");   // the real data has no never-violate value for it: the weight (points) is all there is, so it is soft
+                        }
+                    }
+                    else
+                    {
+                        string kind = restr switch { "Max-in-a-Row" => "value_run", "Max-per-Hour" => "value_per_hour", _ => "value_sep" };
+                        string unit = restr switch { "Max-in-a-Row" => "in a row", "Max-per-Hour" => "per hour", _ => "songs apart" };
+                        Rule Make(int n, string sfx) => new()
+                        {
+                            Id = Id(kind), Type = kind, Attr = attr, Value = value, Max = kind == "value_sep" ? 0 : n, Min = kind == "value_sep" ? n : 0,
+                            Label = $"{type} {shown} {(kind == "value_sep" ? "min" : "max")} {n} {unit}{sfx}",
+                        };
+                        if (Count(nv) is { } never && Hard(Make(never, ""))) parts.Add($"{(kind == "value_sep" ? "min" : "max")} {never} {unit} (hard)");
+                        if (Count(pf) is { } pref && pref != Count(nv) && Soft(Make(pref, " (preferred)"), pts)) parts.Add($"{(kind == "value_sep" ? "min" : "max")} {pref} {unit} (soft)");
+                        if (parts.Count == 0 && duplicates > dupBefore) parts.Add("same as an earlier row: no second rule made");
+                        else if (parts.Count == 0) why = "no limit given";
+                        else if (kind == "value_sep") parts.Add($"original never={(nv.Length > 0 ? nv : "-")}, preferred={(pf.Length > 0 ? pf : "-")}: read as numbers of songs apart (assumed songs, not hours)");
+                        if (type == "Other" && parts.Count > 0) otherUsed.Add(rid);
+                    }
+                    if (parts.Count > 0) mapped = $"{attr}={value}: {string.Join(" + ", parts)}";
+                }
             }
+            else why = type == "Circulation"
+                ? "Circulation by daypart or hour has no safe reading in the data (never-violate is lower than preferred and no unit is given), so it was left out rather than guessed"
+                : "no equivalent rule type";
+            if (mapped is not null) { rep.RulesMapped++; rep.RuleReport.Add($"MAPPED  {what}  ->  {mapped}"); }
+            else { rep.RulesUnmapped++; rep.RuleReport.Add($"NOT MAPPED  {what}  ({why})"); }
         }
-        if (plan.Songs.Any(s => s.DaypartRestrictions.Count > 0))
+        foreach (var letter in otherUsed)
+        {
+            var kw = otherNames.GetValueOrDefault(letter, "").ToLowerInvariant();
+            if (kw.Length == 0) continue;
+            int n = 0;
+            foreach (var (song, l) in plan.OtherOf) if (l == letter) { if (!song.Keywords.Contains(kw)) song.Keywords.Add(kw); n++; }
+            rep.RuleReport.Add($"Songs with Other = {letter} get the keyword \"{kw}\" ({n} songs), which the rules above use.");
+        }
+        if (rules.Any(x => x.S("RuleSet") == chosen)) rep.Skipped.Add("Song mood is approximated to the app's five moods (1-2 melancholy, 3 neutral, 4-5 upbeat) and cannot carry a rule exactly.");
+        foreach (var h in hardRules) arr.Add(h);
+        foreach (var (_, rule) in softRules.OrderBy(x => x.Prio)) arr.Add(rule);   // the rule list's order is the relaxation order: lowest priority first
+        if (plan.Songs.Any(x => x.DaypartRestrictions.Count > 0))
             arr.Add(new Rule { Id = "daypart", Type = "daypart", Label = "Daypart Restrictions", Enabled = true, IsHard = true, Priority = 1002 }.ToJson());
         rep.Skipped.Add("Rule sets are per hour in Natural Music; the app has one rule list per station, so only the main rule set is used.");
     }

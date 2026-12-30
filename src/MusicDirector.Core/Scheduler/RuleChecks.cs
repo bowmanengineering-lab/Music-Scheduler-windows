@@ -51,6 +51,21 @@ public static class RuleChecks
         return limit > 0 && hist.PlaysOn(song.Id, DateOnly.FromDateTime(contextDt)) >= limit;
     }
 
+    /// <summary>The name a per-value rule's violations carry: unique to the rule's kind, attribute, value, limit and hard/soft, so one rule's break is never taken for another's
+    /// (the audit merges and the neighbour baselines compare by name). The label shown to people stays the rule's own.</summary>
+    public static string Name(Rule r)
+    {
+        var sev = r.IsHard ? "hard" : "soft";
+        return r.Type switch
+        {
+            "value_run" or "value_per_hour" => $"{r.Type}:{r.Attr}={r.Value}:{r.Max}:{sev}",
+            "value_sep" => $"{r.Type}:{r.Attr}={r.Value}:{r.Min}:{sev}",
+            "no_segue" => $"{r.Type}:{r.Attr}={r.Value}>{r.To}:{sev}",
+            "yesterday_window" or "artist_yesterday" => $"{r.Type}:{r.Minutes}:{sev}",
+            _ => r.Type,
+        };
+    }
+
     private static bool Empty(object? v) => v is null || (v is string s && s.Length == 0);
 
     private static bool AttrEquals(object? a, object? b) => a is not null && b is not null && string.Equals(a.ToString(), b.ToString(), StringComparison.Ordinal);
@@ -105,6 +120,57 @@ public static class RuleChecks
                         if (run >= maxCount) break;
                     }
                     if (run >= maxCount) violations.Add(Violation.Of(rule, $"{attr}_run", $"{attr} run", isHard).With("value", cur));
+                    break;
+                }
+                case "value_run":
+                {
+                    int maxCount = rule.Max;
+                    if (rule.Attr.Length == 0 || rule.Value.Length == 0 || maxCount <= 0 || !song.HasAttributeValue(rule.Attr, rule.Value)) break;
+                    if (hist.ValueRun(contextDt, sq, rule.Attr, rule.Value, maxCount) >= maxCount)
+                        violations.Add(Violation.Of(rule, Name(rule), $"{rule.Attr} run", isHard).With("value", rule.Value).With("limit", maxCount));
+                    break;
+                }
+                case "no_segue":
+                {
+                    if (rule.Attr.Length == 0 || rule.Value.Length == 0 || rule.To.Length == 0) break;
+                    var prev = hist.Before(contextDt, sq).FirstOrDefault();
+                    var next = hist.After(contextDt, sq).FirstOrDefault();
+                    if (prev is not null && prev.Song.HasAttributeValue(rule.Attr, rule.Value) && song.HasAttributeValue(rule.Attr, rule.To))
+                        violations.Add(Violation.Of(rule, Name(rule), "No Segue", isHard).With("value", rule.Value).With("to", rule.To).With("prev", prev.Song.Title));
+                    else if (next is not null && song.HasAttributeValue(rule.Attr, rule.Value) && next.Song.HasAttributeValue(rule.Attr, rule.To))
+                        violations.Add(Violation.Of(rule, Name(rule), "No Segue", isHard).With("value", rule.Value).With("to", rule.To).With("next", next.Song.Title));
+                    break;
+                }
+                case "value_sep":
+                {
+                    int n = rule.Min;
+                    if (rule.Attr.Length == 0 || rule.Value.Length == 0 || n <= 0 || !song.HasAttributeValue(rule.Attr, rule.Value)) break;
+                    // "at least n other songs between", counted in music slots whether filled yet or not (see History.ValueWithinSlots)
+                    if (hist.ValueWithinSlots(contextDt, sq, n, rule.Attr, rule.Value))
+                        violations.Add(Violation.Of(rule, Name(rule), $"{rule.Attr} separation", isHard).With("value", rule.Value).With("limit", n));
+                    break;
+                }
+                case "value_per_hour":
+                {
+                    int max = rule.Max;
+                    if (rule.Attr.Length == 0 || rule.Value.Length == 0 || max <= 0 || !song.HasAttributeValue(rule.Attr, rule.Value)) break;
+                    var hourStart = new DateTime(contextDt.Year, contextDt.Month, contextDt.Day, contextDt.Hour, 0, 0);
+                    if (hist.CountValueBetween(hourStart, hourStart.AddHours(1), rule.Attr, rule.Value) >= max)
+                        violations.Add(Violation.Of(rule, Name(rule), $"{rule.Attr} per hour", isHard).With("value", rule.Value).With("limit", max));
+                    break;
+                }
+                case "yesterday_window":
+                case "artist_yesterday":
+                {
+                    int minutes = rule.Minutes;
+                    if (minutes <= 0) break;
+                    // within the window of the same clock time on the day before, or on the day after (a neighbouring day already scheduled looks back at this one)
+                    double? a, b;
+                    if (rtype == "yesterday_window") { a = hist.NearestSong(song.Id, contextDt.AddDays(-1), minutes); b = hist.NearestSong(song.Id, contextDt.AddDays(1), minutes); }
+                    else { a = hist.NearestArtistAny(song, contextDt.AddDays(-1), minutes); b = hist.NearestArtistAny(song, contextDt.AddDays(1), minutes); }
+                    double? m = a is null ? b : b is null ? a : Math.Min(a.Value, b.Value);
+                    if (m is not null && m < minutes)
+                        violations.Add(Violation.Of(rule, Name(rule), rtype == "yesterday_window" ? "Prior Day Separation" : "Artist Prior Day", isHard).With("minutes_ago", Math.Round(m.Value, 1)).With("limit", minutes));
                     break;
                 }
                 case "min_run":

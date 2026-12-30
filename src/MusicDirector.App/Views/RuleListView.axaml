@@ -36,8 +36,12 @@
             <ComboBox ItemsSource="{Binding TypeChoices}" SelectedItem="{Binding FormType}" HorizontalAlignment="Stretch"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
           </StackPanel>
           <StackPanel Width="170" Margin="0,0,10,6" IsVisible="{Binding FormShowAttr}"><TextBlock Classes="label" Text="Attribute" />
-            <ComboBox ItemsSource="{Binding AttrChoices}" SelectedItem="{Binding FormAttr}" HorizontalAlignment="Stretch"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+            <ComboBox ItemsSource="{Binding FormAttrChoices}" SelectedItem="{Binding FormAttr}" HorizontalAlignment="Stretch"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
           </StackPanel>
+          <StackPanel Width="160" Margin="0,0,10,6" IsVisible="{Binding FormShowValueText}"><TextBlock Classes="label" Text="Value" />
+            <ComboBox ItemsSource="{Binding FormValueChoices}" Text="{Binding FormValueText}" IsEditable="True" HorizontalAlignment="Stretch" PlaceholderText="e.g. female" /></StackPanel>
+          <StackPanel Width="160" Margin="0,0,10,6" IsVisible="{Binding FormShowTo}"><TextBlock Classes="label" Text="May not be followed by" />
+            <ComboBox ItemsSource="{Binding FormValueChoices}" Text="{Binding FormTo}" IsEditable="True" HorizontalAlignment="Stretch" PlaceholderText="e.g. duet" /></StackPanel>
           <StackPanel Width="140" Margin="0,0,10,6" IsVisible="{Binding FormShowMood}"><TextBlock Classes="label" Text="Target Mood" /><ComboBox ItemsSource="{Binding MoodChoices}" SelectedItem="{Binding FormMood}" HorizontalAlignment="Stretch" /></StackPanel>
           <TextBlock Classes="muted" Text="same → harmonic → overtone cascade" VerticalAlignment="Bottom" Margin="0,0,10,12" IsVisible="{Binding FormShowKeyMix}" />
           <StackPanel Width="120" Margin="0,0,10,6" IsVisible="{Binding FormShowLookBack}"><TextBlock Classes="label" Text="Look back (days)" /><NumericUpDown Value="{Binding FormLookBack}" Minimum="1" Maximum="30" FormatString="0" /></StackPanel>
@@ -76,6 +80,9 @@
                 <ComboBox ItemsSource="{Binding Attrs}" SelectedItem="{Binding AttrChoice}" IsVisible="{Binding ShowAttr}" MinHeight="24" FontSize="11" Width="130">
                   <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
                 </ComboBox>
+                <ComboBox ItemsSource="{Binding ValueChoices}" Text="{Binding RuleValue}" IsEditable="True" IsVisible="{Binding ShowValueText}" MinHeight="24" FontSize="11" Width="120" ToolTip.Tip="The attribute value this rule is about" />
+                <TextBlock Text="→ not before" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding ShowTo}" />
+                <ComboBox ItemsSource="{Binding ValueChoices}" Text="{Binding RuleTo}" IsEditable="True" IsVisible="{Binding ShowTo}" MinHeight="24" FontSize="11" Width="120" ToolTip.Tip="The value that may not directly follow (or precede) it" />
                 <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowNumber}">
                   <NumericUpDown Value="{Binding Value}" Minimum="0" Maximum="9999" FormatString="0" Width="110" MinHeight="24" FontSize="12" IsEnabled="{Binding Enabled}" Watermark="{Binding NumberWatermark}" />
                   <TextBlock Text="{Binding Unit}" Classes="muted" VerticalAlignment="Center" />

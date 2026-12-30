@@ -6,7 +6,11 @@ namespace MusicDirector.Core.Scheduler;
 
 /// <summary>One scheduling rule as stored in the JSON rule lists (station, clock or per-category).
 /// Types: run_limit, min_run, bpm_change, keyword_sep, title_sep, artist_sep, daypart,
-/// yesterday_hour, same_hour_diff_day, mood_avg, key_mix.</summary>
+/// yesterday_hour, same_hour_diff_day, mood_avg, key_mix. Per-value kinds (the Natural Music rules; the web app does not know them and ignores them):
+/// value_run (attr, value, max: at most max songs in a row whose attr is value), no_segue (attr, value, to: a song with value is never directly followed by one
+/// with "to"), value_sep (attr, value, min: at least min other songs between two songs with value), value_per_hour (attr, value, max: at most max such songs in one
+/// clock hour), yesterday_window / artist_yesterday (minutes: the song / one of its artists is not within that many minutes of the same time on the day before or after).
+/// attr is a song field name, or "keyword" (the song has the keyword).</summary>
 public sealed class Rule
 {
     public string Id { get; set; } = "";
@@ -16,6 +20,9 @@ public sealed class Rule
     public bool IsHard { get; set; }
     public int? Priority { get; set; }
     public string Attr { get; set; } = "";
+    /// <summary>The attribute value a per-value rule is about, and (no_segue) the value that must not follow it.</summary>
+    public string Value { get; set; } = "";
+    public string To { get; set; } = "";
     public int Max { get; set; }
     public int Min { get; set; }
     public int MaxPct { get; set; }
@@ -33,7 +40,7 @@ public sealed class Rule
         {
             Id = Str(o, "id"), Type = Str(o, "type", "run_limit"), Label = Str(o, "label"),
             Enabled = Bool(o, "enabled", true), IsHard = Bool(o, "is_hard", false), Priority = IntOrNull(o, "priority"),
-            Attr = Str(o, "attr"), Max = Int(o, "max"), Min = Int(o, "min"), MaxPct = Int(o, "max_pct"), Minutes = Int(o, "minutes"),
+            Attr = Str(o, "attr"), Value = Str(o, "value"), To = Str(o, "to"), Max = Int(o, "max"), Min = Int(o, "min"), MaxPct = Int(o, "max_pct"), Minutes = Int(o, "minutes"),
             Window = Int(o, "window"), Mood = Str(o, "mood", "neutral"), Mode = Str(o, "mode", "same"), Color = Str(o, "color"),
             Raw = (JsonObject)o.DeepClone(),
         };
@@ -53,13 +60,16 @@ public sealed class Rule
         var o = (JsonObject)Raw.DeepClone();
         o["id"] = Id; o["type"] = Type; o["label"] = Label; o["enabled"] = Enabled; o["is_hard"] = IsHard;
         if (Priority is not null) o["priority"] = Priority;
-        if (Type is "run_limit" or "min_run") o["attr"] = Attr;
+        if (Type is "run_limit" or "min_run" or "value_run" or "value_sep" or "value_per_hour" or "no_segue") o["attr"] = Attr;
+        if (Type is "value_run" or "value_sep" or "value_per_hour" or "no_segue") o["value"] = Value;
+        if (Type == "no_segue") o["to"] = To;
         switch (Type)
         {
-            case "run_limit": o["max"] = Max; break;
+            case "run_limit": case "value_run": case "value_per_hour": o["max"] = Max; break;
+            case "value_sep": o["min"] = Min; break;
             case "min_run": o["min"] = Min; break;
             case "bpm_change": o["max_pct"] = MaxPct; break;
-            case "keyword_sep": case "title_sep": case "artist_sep": o["minutes"] = Minutes; break;
+            case "keyword_sep": case "title_sep": case "artist_sep": case "yesterday_window": case "artist_yesterday": o["minutes"] = Minutes; break;
             case "mood_avg": o["mood"] = Mood; o["window"] = Window; break;
             case "key_mix": o["mode"] = Mode; break;
             case "same_hour_diff_day": o["window"] = Window; break;
@@ -212,7 +222,7 @@ public static class RuleLists
         return EnsureSeparationDefaults(new List<Rule>());
     }
 
-    public static readonly HashSet<string> ValuelessTypes = new() { "daypart", "yesterday_hour", "key_mix", "title_sep", "artist_sep" };
+    public static readonly HashSet<string> ValuelessTypes = new() { "daypart", "yesterday_hour", "key_mix", "title_sep", "artist_sep", "no_segue" };
     public static readonly Dictionary<string, int> MoodScore = new() { ["melancholy"] = 1, ["neutral"] = 2, ["romantic"] = 3, ["upbeat"] = 4, ["intense"] = 5 };
 
     public static List<Rule> EnsureSeparationDefaults(List<Rule> rules)

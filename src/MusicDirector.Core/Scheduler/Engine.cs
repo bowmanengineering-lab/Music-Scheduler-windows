@@ -35,12 +35,12 @@ public static class Engine
 
     /// <summary>Rules about the song next to a slot (key mixing, min run and mood average look only at the songs before it; BPM change and run limit at both
     /// sides). They compare neighbouring SLOTS: a slot that is still empty is a gap, not a neighbour.</summary>
-    private static readonly string[] AdjacencyTypes = { "key_mix", "min_run", "mood_avg", "bpm_change", "run_limit" };
+    private static readonly string[] AdjacencyTypes = { "key_mix", "min_run", "mood_avg", "bpm_change", "run_limit", "value_run", "no_segue", "value_sep" };
 
     /// <summary>The enabled hard adjacency rules of a rule list: what a placed song asks of the song placed next to it.</summary>
     public static List<Rule> HardAdjacency(List<Rule> rules) => rules.Where(r => r.Enabled && r.IsHard && AdjacencyTypes.Contains(r.Type)).ToList();
 
-    private static readonly string[] TwoSidedTypes = { "bpm_change", "run_limit" };   // look at both neighbours; the others only at the songs before
+    private static readonly string[] TwoSidedTypes = { "bpm_change", "run_limit", "value_run", "no_segue", "value_sep" };   // look at both neighbours; the others only at the songs before
 
     /// <summary>Hard violations the songs in the NEIGHBOURING slots would get if <paramref name="song"/> were placed here. Passes fill out of time order, so a
     /// song can be put next to one placed earlier; that song has a new neighbour nobody validated. The song after the slot is checked with all of its own hard
@@ -59,6 +59,12 @@ public static class Engine
         {
             var two = pr.Where(r => TwoSidedTypes.Contains(r.Type)).ToList();
             if (two.Count > 0) checks.Add((prv, two, "prev", "song before"));
+        }
+        // songs further away that ask for a separation of that many slots: the candidate may sit inside their window without being their neighbour
+        foreach (var (nb, dist, after) in hist.SeparationNeighbours(t, sq, 40))
+        {
+            var sep = nb.AdjRules!.Where(r => r.Type == "value_sep" && r.Min >= dist).ToList();
+            checks.Add((nb, sep, after ? "next" + dist : "prev" + dist, after ? "song after" : "song before"));
         }
         if (checks.Count == 0) return new List<Violation>();
 

@@ -158,6 +158,15 @@ public sealed class Song : Entity
         foreach (var a in SecondaryArtistIds) if (!string.IsNullOrEmpty(a) && seen.Add(a)) yield return a;
     }
 
+    /// <summary>Whether the song has this value of an attribute (per-value rules): a keyword the song carries for attr "keyword", otherwise the attribute's text, ignoring case.</summary>
+    public bool HasAttributeValue(string attr, string value)
+    {
+        if (attr.Length == 0 || value.Length == 0) return false;
+        if (attr == "keyword") return Keywords.Any(k => string.Equals(k, value, StringComparison.OrdinalIgnoreCase));
+        var v = AttributeValue(attr);
+        return v is not null && string.Equals(v.ToString(), value, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Value of a song attribute by its web-app field name (used by run-limit rules).</summary>
     public object? AttributeValue(string attr) => attr switch
     {

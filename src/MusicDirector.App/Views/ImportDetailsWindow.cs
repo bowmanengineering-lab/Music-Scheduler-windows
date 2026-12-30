@@ -88,7 +88,7 @@ public sealed class ImportDetailsWindow : Window
         feel.Children.Add(Field("Tempo", Combo(SongEditViewModel.Tempos, r.Tempo, v => r.Tempo = v)));
         feel.Children.Add(Field("Energy (1-10)", Num(r.Energy, 1, 10, v => r.Energy = v)));
         feel.Children.Add(Field("Mood", Combo(SongEditViewModel.Moods, r.Mood, v => r.Mood = v)));
-        feel.Children.Add(Field("Gender", Combo(new[] { "—", "male", "female", "group", "instrumental" }, r.Gender.Length > 0 ? r.Gender : "—", v => r.Gender = v == "—" ? "" : v)));
+        feel.Children.Add(Field("Gender", Combo(new[] { "—", "male", "female", "group", "duet", "instrumental" }, r.Gender.Length > 0 ? r.Gender : "—", v => r.Gender = v == "—" ? "" : v)));
         feel.Children.Add(Field("Decade", Combo(new[] { "—", "60s", "70s", "80s", "90s", "00s", "10s", "20s" }, r.Decade.Length > 0 ? r.Decade : "—", v => r.Decade = v == "—" ? "" : v)));
 
         var codes = Text(string.Join(", ", r.SoundCodes), v => r.SoundCodes = v.Split(',').Select(s => s.Trim().ToUpperInvariant()).Where(s => s.Length > 0).ToList());

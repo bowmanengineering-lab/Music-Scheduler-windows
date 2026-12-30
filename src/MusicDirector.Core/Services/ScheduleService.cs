@@ -688,6 +688,8 @@ public sealed class ScheduleService
         ["daypart_restriction"] = "daypart restrictions", ["max_plays_per_day"] = "max plays per day reached", ["run_limit"] = "run-limit reached",
         ["gender"] = "gender rule conflict", ["tempo"] = "tempo rule conflict", ["energy"] = "energy rule conflict", ["sound_code"] = "sound-code rule conflict",
         ["keyword"] = "keyword rule conflict", ["keyword_separation"] = "keyword rule conflict", ["yesterday_hour"] = "played same hour yesterday",
+        ["value_run"] = "too many of the same kind in a row", ["no_segue"] = "may not follow or precede the song next to it", ["value_sep"] = "too close to another song with the same value", ["value_per_hour"] = "too many of its kind this hour",
+        ["yesterday_window"] = "played about this time yesterday or tomorrow", ["artist_yesterday"] = "artist played about this time yesterday or tomorrow",
     };
 
     private static string Diagnose(Engine.Context ctx, ScheduleEntry entry)
@@ -705,7 +707,7 @@ public sealed class ScheduleService
         }
         if (passes > 0) return $"{passes} of {evaluated.Count} songs eligible (scheduling logic excluded them)";
         if (counts.Count == 0) return $"All {evaluated.Count} songs failed checks (reason unknown)";
-        return string.Join("; ", counts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Value}/{evaluated.Count} songs: {ReasonLabels.GetValueOrDefault(kv.Key, kv.Key.Replace('_', ' '))}"));
+        return string.Join("; ", counts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Value}/{evaluated.Count} songs: {ReasonLabels.GetValueOrDefault(kv.Key.Split(':')[0], kv.Key.Split(':')[0].Replace('_', ' '))}"));
     }
 
     public sealed record GridPlay(DateTime ScheduledTime, DateOnly LogDate, string Station);

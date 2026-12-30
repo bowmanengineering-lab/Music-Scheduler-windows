@@ -17,23 +17,31 @@ public static class RuleDefs
         new("yesterday_hour", "Yesterday's Song", true), new("same_hour_diff_day", "Same Hour Diff Day", true), new("mood_avg", "Mood Average", false),
         new("key_mix", "Key Mixing", false), new("run_limit", "Max in a Row", false), new("min_run", "Min in a Row", false),
         new("bpm_change", "BPM Change", false), new("keyword_sep", "Keyword Separation", false),
+        // per-value rules (the web app does not know them and ignores them)
+        new("value_run", "Max of a Value in a Row", false), new("no_segue", "No Segue (value to value)", false), new("value_sep", "Value Separation (songs)", false),
+        new("value_per_hour", "Value Max per Hour", false), new("yesterday_window", "Prior Day Separation", false), new("artist_yesterday", "Artist Prior Day", false),
     };
     public static readonly AttrDef[] Attrs =
     {
         new("tempo", "Tempo"), new("gender", "Gender"), new("mood", "Mood"), new("key", "Musical Key"), new("energy", "Energy"),
         new("decade", "Decade"), new("genre", "Genre"), new("language", "Language"), new("automation_category", "Automation Category"),
     };
+    /// <summary>The attributes the per-value rules can be about: the ordinary ones, plus a keyword the song carries. Only those rules offer "Keyword" (the run rules read one value per song).</summary>
+    public static readonly AttrDef[] ValueAttrs = Attrs.Append(new AttrDef("keyword", "Keyword")).ToArray();
+    /// <summary>The types that are about one value of an attribute (a Gender of "duet", a Tempo of "slow").</summary>
+    public static bool IsValueType(string type) => type is "value_run" or "no_segue" or "value_sep" or "value_per_hour";
     public static readonly string[] Moods = { "upbeat", "neutral", "melancholy", "intense", "romantic" };
     public static readonly string[] HardTypes = { "title_sep", "artist_sep", "daypart", "yesterday_hour", "same_hour_diff_day" };
-    public static readonly string[] ValuelessTypes = { "daypart", "yesterday_hour", "key_mix", "same_hour_diff_day" };
+    public static readonly string[] ValuelessTypes = { "daypart", "yesterday_hour", "key_mix", "same_hour_diff_day", "no_segue" };
 
-    public static string AttrLabel(string attr) => Attrs.FirstOrDefault(a => a.Value == attr)?.Label ?? attr;
+    public static string AttrLabel(string attr) => ValueAttrs.FirstOrDefault(a => a.Value == attr)?.Label ?? attr;
 
     public static string DefaultLabel(string type, string attr) => type switch
     {
         "run_limit" => $"{AttrLabel(attr)} Max/Row",
         "min_run" => $"{AttrLabel(attr)} Min/Row",
         "keyword_sep" => "Keyword Sep",
+        "value_run" or "no_segue" or "value_sep" or "value_per_hour" => $"{AttrLabel(attr)} " + Types.First(t => t.Type == type).Label,
         _ => Types.FirstOrDefault(t => t.Type == type)?.Label ?? type,
     };
 
@@ -41,7 +49,8 @@ public static class RuleDefs
 
     public static string ValueLabel(string type) => type switch
     {
-        "run_limit" => "Max in a row", "min_run" => "Min in a row", "bpm_change" => "Max % jump", "mood_avg" => "Window (songs)", _ => "Min minutes (0=auto)",
+        "run_limit" or "value_run" => "Max in a row", "min_run" => "Min in a row", "bpm_change" => "Max % jump", "mood_avg" => "Window (songs)",
+        "value_sep" => "Min songs apart", "value_per_hour" => "Max per hour", "yesterday_window" or "artist_yesterday" => "Within minutes of the same time", _ => "Min minutes (0=auto)",
     };
 
     /// <summary>The three separation defaults the web page injects at the top of the list.</summary>
@@ -70,6 +79,18 @@ public static class RuleDefs
             return list.OrderBy(x => x.prio).Select(x => x.rule).ToList();
         }
         return new();
+    }
+}
+
+/// <summary>The values a song attribute takes in the library, for the pickers of the per-value rules.</summary>
+public static class RuleValueChoices
+{
+    public static List<string> For(IEnumerable<MusicDirector.Core.Models.Song> songs, string attr)
+    {
+        var values = attr == "keyword"
+            ? songs.SelectMany(s => s.Keywords)
+            : songs.Select(s => s.AttributeValue(attr)?.ToString() ?? "");
+        return values.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToList();
     }
 }
 
@@ -112,6 +133,18 @@ public sealed partial class RuleCard : ObservableObject
     partial void OnEstimateTextChanged(string value) => OnPropertyChanged(nameof(HasEstimate));
     public void SetEstimate(RuleEstimate? e) { EstimateText = e?.Text ?? ""; EstimateRed = e?.Red ?? false; }
 
+    /// <summary>The values the library has for an attribute (the page that knows the library supplies it); the pickers also accept a typed value.</summary>
+    public Func<string, IReadOnlyList<string>>? ValueProvider { get; set; }
+    private IReadOnlyList<string>? _valueChoices;
+    /// <summary>The library's values for this card's attribute: asked for once, and only by a card that shows a value picker.</summary>
+    public IReadOnlyList<string> ValueChoices => !ShowValueText ? Array.Empty<string>() : _valueChoices ??= ValueProvider?.Invoke(Rule.Attr) ?? Array.Empty<string>();
+    public void RefreshValueChoices() { _valueChoices = null; OnPropertyChanged(nameof(ValueChoices)); }
+    // A picker whose list is replaced hands back a null or the same text: neither is an edit, so neither changes the rule or marks the page changed
+    public string RuleValue { get => Rule.Value; set { if (value is null) return; var v = value.Trim(); if (v == Rule.Value) return; Rule.Value = v; OnPropertyChanged(); OnPropertyChanged(nameof(Tag)); _changed(); } }
+    public string RuleTo { get => Rule.To; set { if (value is null) return; var v = value.Trim(); if (v == Rule.To) return; Rule.To = v; OnPropertyChanged(); OnPropertyChanged(nameof(Tag)); _changed(); } }
+    public bool ShowValueText => RuleDefs.IsValueType(Type);
+    public bool ShowTo => Type == "no_segue";
+
     public RuleCard(Rule rule, Action changed) { Rule = rule; _changed = changed; }
 
     public string Type => Rule.Type;
@@ -122,10 +155,10 @@ public sealed partial class RuleCard : ObservableObject
     public string EffectiveColor => Color;
     public string HardLabel => IsHard ? "🔒 Hard" : "Soft";
     public double Opacity => Enabled ? 1 : 0.45;
-    public string Attr { get => Rule.Attr; set { Rule.Attr = value ?? ""; OnPropertyChanged(); OnPropertyChanged(nameof(Tag)); OnPropertyChanged(nameof(AttrChoice)); _changed(); } }
+    public string Attr { get => Rule.Attr; set { Rule.Attr = value ?? ""; OnPropertyChanged(); OnPropertyChanged(nameof(Tag)); OnPropertyChanged(nameof(AttrChoice)); RefreshValueChoices(); _changed(); } }
     public AttrDef? AttrChoice
     {
-        get => RuleDefs.Attrs.FirstOrDefault(a => a.Value == Attr) ?? (Attr.Length == 0 ? null : new AttrDef(Attr, Attr));
+        get => Attrs.FirstOrDefault(a => a.Value == Attr) ?? (Attr.Length == 0 ? null : new AttrDef(Attr, Attr));
         set { if (value is not null && value.Value != Attr) Attr = value.Value; }
     }
     public string Mood { get => Rule.Mood; set { Rule.Mood = value; OnPropertyChanged(); _changed(); } }
@@ -135,31 +168,33 @@ public sealed partial class RuleCard : ObservableObject
     /// <summary>The main numeric value: max / min / max_pct / minutes by type.</summary>
     public int Value
     {
-        get => Type switch { "run_limit" => Rule.Max, "min_run" => Rule.Min, "bpm_change" => Rule.MaxPct, _ => Rule.Minutes };
+        get => Type switch { "run_limit" or "value_run" or "value_per_hour" => Rule.Max, "min_run" or "value_sep" => Rule.Min, "bpm_change" => Rule.MaxPct, _ => Rule.Minutes };
         set
         {
-            switch (Type) { case "run_limit": Rule.Max = value; break; case "min_run": Rule.Min = value; break; case "bpm_change": Rule.MaxPct = value; break; default: Rule.Minutes = value; break; }
+            switch (Type) { case "run_limit": case "value_run": case "value_per_hour": Rule.Max = value; break; case "min_run": case "value_sep": Rule.Min = value; break; case "bpm_change": Rule.MaxPct = value; break; default: Rule.Minutes = value; break; }
             OnPropertyChanged(); _changed();
         }
     }
 
-    public bool ShowNumber => Type is "run_limit" or "min_run" or "bpm_change" or "keyword_sep" or "title_sep" or "artist_sep";
+    public bool ShowNumber => Type is "run_limit" or "min_run" or "bpm_change" or "keyword_sep" or "title_sep" or "artist_sep" or "value_run" or "value_sep" or "value_per_hour" or "yesterday_window" or "artist_yesterday";
     public bool ShowMood => Type == "mood_avg";
     public bool ShowKeyMix => Type == "key_mix";
     public bool ShowDays => Type == "same_hour_diff_day";
     public bool ShowStatic => Type is "daypart" or "yesterday_hour";
     public string StaticText => Type == "daypart" ? "grid set per-song" : "no same hour as yesterday";
-    public string Unit => Type switch { "run_limit" or "min_run" => "in a row", "bpm_change" => "% max", _ => "min" };
+    public string Unit => Type switch { "run_limit" or "min_run" or "value_run" => "in a row", "bpm_change" => "% max", "value_sep" => "songs apart", "value_per_hour" => "per hour", _ => "min" };
     public string NumberWatermark => Type is "title_sep" or "artist_sep" ? "auto" : "";
-    public bool ShowAttr => Type is "run_limit" or "min_run";
+    public bool ShowAttr => Type is "run_limit" or "min_run" or "value_run" or "no_segue" or "value_sep" or "value_per_hour";
     public string Tag => Type switch
     {
         "title_sep" => "title sep", "artist_sep" => "artist sep", "daypart" => "daypart", "yesterday_hour" => "yesterday",
         "same_hour_diff_day" => $"same hour {(Window > 0 ? Window : 7)}d", "mood_avg" => "mood avg", "key_mix" => "key mix",
-        "run_limit" => $"{RuleDefs.AttrLabel(Attr)} max/row", "min_run" => $"{RuleDefs.AttrLabel(Attr)} min/row", "bpm_change" => "BPM change", "keyword_sep" => "keyword sep", _ => Type,
+        "run_limit" => $"{RuleDefs.AttrLabel(Attr)} max/row", "min_run" => $"{RuleDefs.AttrLabel(Attr)} min/row", "bpm_change" => "BPM change", "keyword_sep" => "keyword sep",
+        "value_run" => $"{Rule.Value} max/row", "no_segue" => $"{Rule.Value} not before {Rule.To}", "value_sep" => $"{Rule.Value} sep (songs)", "value_per_hour" => $"{Rule.Value} per hour",
+        "yesterday_window" => "prior day", "artist_yesterday" => "artist prior day", _ => Type,
     };
     public string[] Moods => RuleDefs.Moods;
-    public AttrDef[] Attrs => RuleDefs.Attrs;
+    public AttrDef[] Attrs => RuleDefs.IsValueType(Type) ? RuleDefs.ValueAttrs : RuleDefs.Attrs;
     public string[] Modes { get; } = { "same", "harmonic", "overtone" };
 }
 
@@ -172,6 +207,11 @@ public sealed partial class RuleListViewModel : ObservableObject
     public event Action? Changed;
     public RuleTypeDef[] TypeChoices { get; } = RuleDefs.Types;
     public AttrDef[] AttrChoices { get; }
+    public AttrDef[] ValueAttrChoices { get; }
+    /// <summary>The attributes the Add form offers for the chosen type: Keyword only for the per-value types.</summary>
+    public AttrDef[] FormAttrChoices => RuleDefs.IsValueType(FormType.Type) ? ValueAttrChoices : AttrChoices;
+    /// <summary>The library's values arrived (they are read in the background): the pickers pick them up.</summary>
+    public void RefreshValueChoices() { foreach (var c in Rules) c.RefreshValueChoices(); OnPropertyChanged(nameof(FormValueChoices)); }
     public string[] MoodChoices => RuleDefs.Moods;
 
     [ObservableProperty] private bool _showAddForm;
@@ -187,9 +227,17 @@ public sealed partial class RuleListViewModel : ObservableObject
     {
         ShowColor = showColor; OfferAutomationCategory = offerAutomationCategory;
         AttrChoices = offerAutomationCategory ? RuleDefs.Attrs : RuleDefs.Attrs.Where(a => a.Value != "automation_category").ToArray();
+        ValueAttrChoices = offerAutomationCategory ? RuleDefs.ValueAttrs : RuleDefs.ValueAttrs.Where(a => a.Value != "automation_category").ToArray();
     }
 
-    public bool FormShowAttr => FormType.Type is "run_limit" or "min_run";
+    /// <summary>Supplies the library's values of an attribute for the per-value rules' pickers (null: none offered; a value can still be typed).</summary>
+    public Func<string, IReadOnlyList<string>>? ValueProvider { get; set; }
+    [ObservableProperty] private string _formValueText = "";
+    [ObservableProperty] private string _formTo = "";
+    public bool FormShowAttr => FormType.Type is "run_limit" or "min_run" || RuleDefs.IsValueType(FormType.Type);
+    public bool FormShowValueText => RuleDefs.IsValueType(FormType.Type);
+    public bool FormShowTo => FormType.Type == "no_segue";
+    public IReadOnlyList<string> FormValueChoices => FormShowValueText ? ValueProvider?.Invoke(FormAttr.Value) ?? Array.Empty<string>() : Array.Empty<string>();
     public bool FormShowMood => FormType.Type == "mood_avg";
     public bool FormShowKeyMix => FormType.Type == "key_mix";
     public bool FormShowLookBack => FormType.Type == "same_hour_diff_day";
@@ -199,15 +247,19 @@ public sealed partial class RuleListViewModel : ObservableObject
     public string FormValueLabel => RuleDefs.ValueLabel(FormType.Type);
     public int FormValueMin => FormType.Type == "min_run" ? 2 : 0;
     public string FormValueWatermark => FormType.Type is "title_sep" or "artist_sep" ? "auto" : "";
-    public bool CanAdd => !(FormValue <= 0 && FormType.Type is "bpm_change" or "keyword_sep");
+    public bool CanAdd => !(FormValue <= 0 && FormType.Type is "bpm_change" or "keyword_sep" or "value_run" or "value_sep" or "value_per_hour" or "yesterday_window" or "artist_yesterday")
+        && !(RuleDefs.IsValueType(FormType.Type) && (FormValueText.Trim().Length == 0 || (FormType.Type == "no_segue" && FormTo.Trim().Length == 0)));
     public bool IsEmpty => Rules.Count == 0;
 
     partial void OnFormTypeChanged(RuleTypeDef value)
     {
-        foreach (var p in new[] { nameof(FormShowAttr), nameof(FormShowMood), nameof(FormShowKeyMix), nameof(FormShowLookBack), nameof(FormShowValue), nameof(FormShowNote), nameof(FormNote), nameof(FormValueLabel), nameof(FormValueMin), nameof(FormValueWatermark), nameof(CanAdd) }) OnPropertyChanged(p);
+        foreach (var p in new[] { nameof(FormShowAttr), nameof(FormShowMood), nameof(FormShowKeyMix), nameof(FormShowLookBack), nameof(FormShowValue), nameof(FormShowNote), nameof(FormNote), nameof(FormValueLabel), nameof(FormValueMin), nameof(FormValueWatermark), nameof(CanAdd), nameof(FormShowValueText), nameof(FormShowTo), nameof(FormValueChoices), nameof(FormAttrChoices) }) OnPropertyChanged(p);
+        if (!FormAttrChoices.Any(a => a.Value == FormAttr.Value)) FormAttr = FormAttrChoices[0];   // "Keyword" is not offered to the run rules
         if (!_labelTouched) { FormLabel = RuleDefs.DefaultLabel(value.Type, FormAttr.Value); _labelTouched = false; }
     }
-    partial void OnFormAttrChanged(AttrDef value) { if (!_labelTouched) { FormLabel = RuleDefs.DefaultLabel(FormType.Type, value.Value); _labelTouched = false; } }
+    partial void OnFormValueTextChanged(string value) => OnPropertyChanged(nameof(CanAdd));
+    partial void OnFormToChanged(string value) => OnPropertyChanged(nameof(CanAdd));
+    partial void OnFormAttrChanged(AttrDef value) { OnPropertyChanged(nameof(FormValueChoices)); OnPropertyChanged(nameof(CanAdd)); if (!_labelTouched) { FormLabel = RuleDefs.DefaultLabel(FormType.Type, value.Value); _labelTouched = false; } }
     partial void OnFormValueChanged(int value) => OnPropertyChanged(nameof(CanAdd));
     public void LabelEdited() => _labelTouched = true;
 
@@ -219,7 +271,7 @@ public sealed partial class RuleListViewModel : ObservableObject
     public void Load(IEnumerable<Rule> rules)
     {
         Rules.Clear();
-        foreach (var r in rules) Rules.Add(new RuleCard(r, CardChanged));
+        foreach (var r in rules) Rules.Add(new RuleCard(r, CardChanged) { ValueProvider = ValueProvider });
         Renumber();
         OnPropertyChanged(nameof(IsEmpty));
         RefreshEstimates();
@@ -241,7 +293,7 @@ public sealed partial class RuleListViewModel : ObservableObject
     private void OpenAdd()
     {
         _labelTouched = false;
-        FormType = RuleDefs.Types[0]; FormAttr = AttrChoices[0]; FormMood = "neutral"; FormLookBack = 7; FormValue = 0;
+        FormType = RuleDefs.Types[0]; FormAttr = AttrChoices[0]; FormMood = "neutral"; FormLookBack = 7; FormValue = 0; FormValueText = ""; FormTo = "";
         FormLabel = RuleDefs.DefaultLabel(FormType.Type, FormAttr.Value);
         ShowAddForm = true;
     }
@@ -263,6 +315,10 @@ public sealed partial class RuleListViewModel : ObservableObject
         switch (type)
         {
             case "run_limit": r.Attr = FormAttr.Value; r.Max = FormValue; break;
+            case "value_run": case "value_per_hour": r.Attr = FormAttr.Value; r.Value = FormValueText.Trim(); r.Max = FormValue; break;
+            case "value_sep": r.Attr = FormAttr.Value; r.Value = FormValueText.Trim(); r.Min = FormValue; break;
+            case "no_segue": r.Attr = FormAttr.Value; r.Value = FormValueText.Trim(); r.To = FormTo.Trim(); break;
+            case "yesterday_window": case "artist_yesterday": r.Minutes = FormValue; break;
             case "min_run": r.Attr = FormAttr.Value; r.Min = FormValue; break;
             case "bpm_change": r.MaxPct = FormValue; break;
             case "keyword_sep": case "title_sep": case "artist_sep": r.Minutes = FormValue; break;
@@ -270,7 +326,7 @@ public sealed partial class RuleListViewModel : ObservableObject
             case "same_hour_diff_day": r.Window = FormLookBack > 0 ? FormLookBack : 7; break;
             case "key_mix": r.Mode = "same"; break;
         }
-        Rules.Add(new RuleCard(r, CardChanged));
+        Rules.Add(new RuleCard(r, CardChanged) { ValueProvider = ValueProvider });
         Renumber(); ShowAddForm = false; OnPropertyChanged(nameof(IsEmpty)); RefreshEstimates(); Changed?.Invoke();
     }
 

@@ -227,6 +227,99 @@ public sealed class History
         return best;
     }
 
+    private int FirstAt((DateTime T, int Seq) key) => BisectLeft(_keys, key, CompareKey);
+
+    /// <summary>Whether any song placed in the slot at <paramref name="slot"/> has the attribute value.</summary>
+    private bool SlotHasValue((DateTime T, int Seq) slot, string attr, string value)
+    {
+        for (int i = FirstAt(slot); i < _keys.Count && CompareKey(_keys[i], slot) == 0; i++)
+            if (_items[i].Song.HasAttributeValue(attr, value)) return true;
+        return false;
+    }
+
+    /// <summary>How many songs in a row, on both sides of the slot together, have the attribute value, counting no more than <paramref name="cap"/>. Neighbours are SLOTS:
+    /// an empty slot ends the walk on its side. Same walk as <see cref="Before"/> and <see cref="After"/>, without their iterators.</summary>
+    public int ValueRun(DateTime t, int seq, string attr, string value, int cap)
+    {
+        int run = 0;
+        int at = BisectLeft(_slotKeys, (t, seq), CompareKey);
+        for (int j = at - 1; j >= 0 && run < cap; j--)
+        {
+            var key = _slotKeys[j]; int p = FirstAt(key);
+            if (p >= _keys.Count || CompareKey(_keys[p], key) != 0) break;            // empty slot: a gap
+            int end = p; while (end + 1 < _keys.Count && CompareKey(_keys[end + 1], key) == 0) end++;
+            bool broke = false;
+            for (int k = end; k >= p; k--) { if (!_items[k].Song.HasAttributeValue(attr, value)) { broke = true; break; } if (++run >= cap) break; }
+            if (broke || run >= cap) break;
+        }
+        for (int j = BisectRight(_slotKeys, (t, seq), CompareKey); j < _slotKeys.Count && run < cap; j++)
+        {
+            var key = _slotKeys[j]; int p = FirstAt(key);
+            if (p >= _keys.Count || CompareKey(_keys[p], key) != 0) break;
+            bool broke = false;
+            for (int k = p; k < _keys.Count && CompareKey(_keys[k], key) == 0; k++) { if (!_items[k].Song.HasAttributeValue(attr, value)) { broke = true; break; } if (++run >= cap) break; }
+            if (broke || run >= cap) break;
+        }
+        return run;
+    }
+
+    /// <summary>Whether a song with the attribute value sits within <paramref name="n"/> music SLOTS of this one, either side. Slots are counted whether they hold a song yet or not:
+    /// "at least n other songs between" is measured in slots, so closing a gap later (or filling a slot in between) can never turn a legal pair into a break.</summary>
+    public bool ValueWithinSlots(DateTime t, int seq, int n, string attr, string value)
+    {
+        int at = BisectLeft(_slotKeys, (t, seq), CompareKey);
+        for (int j = at - 1, c = 0; j >= 0 && c < n; j--, c++) if (SlotHasValue(_slotKeys[j], attr, value)) return true;
+        for (int j = BisectRight(_slotKeys, (t, seq), CompareKey), c = 0; j < _slotKeys.Count && c < n; j++, c++) if (SlotHasValue(_slotKeys[j], attr, value)) return true;
+        return false;
+    }
+
+    /// <summary>Placed songs further than the next slot, up to <paramref name="maxSlots"/> slots away on either side, that carry a hard value_sep rule at least that far reaching:
+    /// placing a song between them and a candidate can matter to them even though they are not its immediate neighbours.</summary>
+    public List<(Placed Nb, int Dist, bool After)> SeparationNeighbours(DateTime t, int seq, int maxSlots)
+    {
+        List<(Placed, int, bool)>? found = null;
+        void Look(int j, int dist, bool after)
+        {
+            var key = _slotKeys[j];
+            for (int i = FirstAt(key); i < _keys.Count && CompareKey(_keys[i], key) == 0; i++)
+                if (_items[i].AdjRules is { Count: > 0 } ar && ar.Any(r => r.Type == "value_sep" && r.Min >= dist)) (found ??= new()).Add((_items[i], dist, after));
+        }
+        int at = BisectLeft(_slotKeys, (t, seq), CompareKey);
+        for (int j = at - 2, d = 2; j >= 0 && d <= maxSlots; j--, d++) Look(j, d, false);
+        for (int j = BisectRight(_slotKeys, (t, seq), CompareKey) + 1, d = 2; j < _slotKeys.Count && d <= maxSlots; j++, d++) Look(j, d, true);
+        return found ?? EmptySeparation;
+    }
+    private static readonly List<(Placed, int, bool)> EmptySeparation = new();
+
+    /// <summary>How many songs with the attribute value play in [from, to): placed ones and plays that aired without being scheduled.</summary>
+    public int CountValueBetween(DateTime from, DateTime to, string attr, string value)
+    {
+        int n = 0;
+        for (int i = BisectLeft(_keys, (from, int.MinValue), CompareKey); i < _keys.Count && _keys[i].T < to; i++)
+            if (_items[i].Song.HasAttributeValue(attr, value)) n++;
+        foreach (var (et, es) in _extras) if (et >= from && et < to && es.HasAttributeValue(attr, value)) n++;
+        return n;
+    }
+
+    /// <summary>The placements with time in [from, to), in order.</summary>
+    public IEnumerable<Placed> Between(DateTime from, DateTime to)
+    {
+        int i = BisectLeft(_keys, (from, int.MinValue), CompareKey);
+        for (; i < _keys.Count && _keys[i].T < to; i++) yield return _items[i];
+    }
+
+    /// <summary>Closest play, in minutes, by any artist on the song or one protected with them, counting plays of the song itself too (a prior-day check).</summary>
+    public double? NearestArtistAny(Song song, DateTime t, double windowMin)
+    {
+        double? best = null;
+        foreach (var aid in song.AllArtistIds())
+        {
+            var m = NearestArtist(aid, "", t, windowMin);
+            if (m is not null && (best is null || m < best)) best = m;
+        }
+        return best;
+    }
+
     public double? NearestSong(string songId, DateTime t, double windowMin) => Nearest(_songTimes.GetValueOrDefault(songId), t, windowMin);
 
     /// <summary>Closest play, in minutes, by ANY artist on this song (main or secondary, each with its protection links) other than the song itself.</summary>

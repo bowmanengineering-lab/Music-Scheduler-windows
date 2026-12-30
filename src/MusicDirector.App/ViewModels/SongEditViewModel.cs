@@ -15,7 +15,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
 {
     public static readonly string[] Tempos = { "slow", "medium_slow", "medium", "medium_fast", "fast" };
     public static readonly string[] Moods = { "upbeat", "neutral", "melancholy", "intense", "romantic" };
-    public static readonly string[] Genders = { "", "male", "female", "group", "instrumental" };
+    public static readonly string[] Genders = { "", "male", "female", "group", "duet", "instrumental" };
     public static readonly string[] Keys = { "", "C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B",
         "Cm", "C#m", "Dbm", "Dm", "D#m", "Ebm", "Em", "Fm", "F#m", "Gbm", "Gm", "G#m", "Abm", "Am", "A#m", "Bbm", "Bm" };
 

@@ -206,16 +206,75 @@ public class NatMusImporterTests
         var imp = new NatMusImporter(env.Db);
         var prev = imp.Preview(Synth(), new NatMusOptions());
         Assert.Contains(prev.RuleReport, l => l.StartsWith("Rule set 1 is used"));
-        Assert.Equal(3, prev.RulesMapped);
-        Assert.Equal(2, prev.RulesUnmapped);
-        Assert.Contains(prev.RuleReport, l => l.StartsWith("NOT MAPPED") && l.Contains("Gender F"));
+        Assert.Equal(4, prev.RulesMapped);
+        Assert.Equal(1, prev.RulesUnmapped);
+        Assert.Contains(prev.RuleReport, l => l.StartsWith("MAPPED") && l.Contains("Gender F"));
         Assert.Contains(prev.RuleReport, l => l.StartsWith("NOT MAPPED") && l.Contains("Circulation"));
         var res = imp.Import(Synth(), env.T, new NatMusOptions());
         var rules = Rule.ListFromJson(One<StationRules>(env.Db, "SELECT * FROM station_rules WHERE station_id = @s", new { s = res.StationId }).Rules);
         var artist = rules.Single(r => r.Type == "artist_sep"); Assert.Equal(66, artist.Minutes); Assert.True(artist.IsHard);   // never-violate 1:06, not set 2's 0:30
         var title = rules.Single(r => r.Type == "title_sep"); Assert.Equal(225, title.Minutes);
-        var yday = rules.Single(r => r.Type == "yesterday_hour"); Assert.False(yday.IsHard);
+        Assert.Equal(54, rules.Single(r => r.Type == "yesterday_window" && r.IsHard).Minutes);      // Prior Day: never-violate is hard, preferred soft
+        Assert.Equal(80, rules.Single(r => r.Type == "yesterday_window" && !r.IsHard).Minutes);
         Assert.Contains(rules, r => r.Type == "daypart" && r.Enabled);   // the songs carry daypart limits
+    }
+
+    [Fact]
+    public void Per_value_rules_are_mapped_with_their_hard_and_soft_limits()
+    {
+        using var env = new TestEnv();
+        var s = Synth();
+        void Row(string type, string id, string restr, string nv, string pf, string pts) =>
+            s.Add("Rules", ("RuleSet", "1"), ("RuleType", type), ("RuleID", id), ("RestrictionType", restr), ("NeverViolate", nv), ("Preferred", pf), ("Points", pts));
+        foreach (var (id, name) in new[] { ("1", "Slow"), ("5", "Fast") }) s.Add("RuleNames", ("RuleType", "Tempo"), ("RuleID", id), ("RuleName", name));
+        s.Add("RuleNames", ("RuleType", "Gender"), ("RuleID", "D"), ("RuleName", "Duet")); s.Add("RuleNames", ("RuleType", "Gender"), ("RuleID", "F"), ("RuleName", "Female"));
+        s.Add("RuleNames", ("RuleType", "Other"), ("RuleID", "L"), ("RuleName", "Long songs"));
+        Row("Tempo", "1", "No-Segue-To", "", "5", "300");
+        Row("Gender", "D", "Minimum Separation", "", "3", "200");
+        Row("Style", "O", "Minimum Separation", "4", "9", "500");
+        Row("Style", "O", "Max-per-Hour", "", "2", "500");
+        Row("Other", "L", "Max-per-Hour", "1", "", "");
+        Row("Artist", "", "Prior-Day Separation", "", "00:37", "700");
+        Row("Tempo", "9", "Max-in-a-Row", "3", "2", "100");        // a tempo the library does not have
+        Row("Circulation", "", "DayPart", "0", "3", "450");
+        var imp = new NatMusImporter(env.Db);
+        var prev = imp.Preview(s, new NatMusOptions());
+        Assert.Equal(10, prev.RulesMapped);                         // the four of the basic set + the six above
+        Assert.Equal(3, prev.RulesUnmapped);                        // circulation (twice) and the unknown tempo
+        Assert.Contains(prev.RuleReport, l => l.StartsWith("NOT MAPPED") && l.Contains("Tempo 9"));
+        var res = imp.Import(s, env.T, new NatMusOptions());
+        var rules = Rule.ListFromJson(One<StationRules>(env.Db, "SELECT * FROM station_rules WHERE station_id = @s", new { s = res.StationId }).Rules);
+        var seg = rules.Single(r => r.Type == "no_segue");
+        Assert.Equal(("tempo", "slow", "fast", false), (seg.Attr, seg.Value, seg.To, seg.IsHard));    // 1 may not be followed by 5: soft, no never-violate
+        Assert.Equal(30, seg.Priority);                                                               // points 300 -> priority 30
+        var sep = rules.Single(r => r.Type == "value_sep" && r.Attr == "gender");
+        Assert.Equal(("duet", 3, false), (sep.Value, sep.Min, sep.IsHard));
+        var oldies = rules.Where(r => r.Type == "value_sep" && r.Attr == "genre").OrderByDescending(r => r.IsHard).ToList();
+        Assert.Equal(new[] { ("Oldies", 4, true), ("Oldies", 9, false) }, oldies.Select(r => (r.Value, r.Min, r.IsHard)).ToArray());
+        Assert.Contains(rules, r => r.Type == "value_per_hour" && r.Attr == "genre" && r.Max == 2 && !r.IsHard);
+        var longs = rules.Single(r => r.Type == "value_per_hour" && r.Attr == "keyword");
+        Assert.Equal(("long songs", 1, true), (longs.Value, longs.Max, longs.IsHard));
+        Assert.Equal(37, rules.Single(r => r.Type == "artist_yesterday").Minutes);
+        var run = rules.Where(r => r.Type == "value_run" && r.Attr == "gender").OrderByDescending(r => r.IsHard).ToList();
+        Assert.Equal(new[] { ("female", 2, true), ("female", 1, false) }, run.Select(r => (r.Value, r.Max, r.IsHard)).ToArray());
+        // the hard rules come first, the soft ones in relaxation order (lowest priority first), so the Rules page's order keeps that meaning
+        var soft = rules.Where(r => !r.IsHard && r.Priority is not null && r.Type != "daypart").Select(r => r.Priority!.Value).ToList();
+        Assert.Equal(soft.OrderBy(x => x).ToList(), soft);
+        Assert.Equal(rules.Count(r => r.IsHard), rules.TakeWhile(r => r.IsHard).Count() + rules.Skip(rules.TakeWhile(r => r.IsHard).Count()).Count(r => r.IsHard));
+    }
+
+    [Fact]
+    public void Duet_is_its_own_gender_and_the_Other_letters_become_keywords_so_the_rules_have_something_to_match()
+    {
+        using var env = new TestEnv();
+        var s = Synth();
+        s.Add("RuleNames", ("RuleType", "Other"), ("RuleID", "L"), ("RuleName", "Long songs"));
+        s.Add("Rules", ("RuleSet", "1"), ("RuleType", "Other"), ("RuleID", "L"), ("RestrictionType", "Max-per-Hour"), ("NeverViolate", "1"), ("Preferred", ""), ("Points", ""));   // a rule about it: only then is the letter a keyword
+        s.Add("Songs", ("SongID", "20"), ("Title", "A DUET"), ("Artist1ID", "1"), ("Artist2ID", "0"), ("Category", "A"), ("Source", "M000020"), ("Length", "05:30"), ("Gender", "D"), ("Other", "L"), ("TempoIn", "3"));
+        var res = new NatMusImporter(env.Db).Import(s, env.T, new NatMusOptions());
+        var song = One<Song>(env.Db, "SELECT * FROM songs WHERE group_id = @g AND title = 'A DUET'", new { g = res.GroupId });
+        Assert.Equal("duet", song.Gender);
+        Assert.True(song.HasAttributeValue("gender", "duet")); Assert.True(song.HasAttributeValue("keyword", "long songs"));
     }
 
     [Fact]
@@ -488,7 +547,7 @@ public class NatMusImporterTests
         catch (NatMusException e) when (e.Message.Contains("32-bit Jet")) { return; }   // the provider is not installed
         Assert.Equal("WRBI", prev.StationCall);
         Assert.True(prev.Songs > 2000); Assert.True(prev.Artists > 400); Assert.True(prev.Categories >= 20);
-        Assert.True(prev.Clocks > 200); Assert.True(prev.WeekGrids >= 1); Assert.True(prev.RulesMapped >= 1);
+        Assert.True(prev.Clocks > 200); Assert.True(prev.WeekGrids >= 1); Assert.True(prev.RulesMapped >= 25); Assert.True(prev.RulesUnmapped <= 2);   // everything of the main rule set but the two circulation rules
         Assert.Equal(0, Count(env.Db, "SELECT COUNT(*) FROM songs"));   // a preview changes nothing
     }
 }
