@@ -86,13 +86,7 @@ public sealed class SettingsService
             var problem = Export.ExportPaths.ExportPathProblem(value, _db.Path);
             if (problem is not null) throw new DomainException($"{label}: {problem}");
         }
-        if (u.AsPlayedSystem is not null && u.AsPlayedSystem.Trim().ToLowerInvariant() is not ("futuri" or "playit" or "custom"))
-            throw new DomainException("As-played log: the automation system must be Futuri, PlayIt or Custom.");
-        if (u.AsPlayedTime is not null && !TimeOnly.TryParseExact(u.AsPlayedTime.Trim(), new[] { "HH:mm", "H:mm" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
-            throw new DomainException("As-played log: enter the daily time as HH:mm, for example 02:00.");
-        foreach (var (label, value) in new[] { ("folder", u.AsPlayedFolder), ("file name", u.AsPlayedFile) })
-            if (!string.IsNullOrWhiteSpace(value) && Services.AsPlayedService.Expand(value, DateOnly.FromDateTime(DateTime.Today), "STN", "X").Problem is { } tokenProblem)
-                throw new DomainException($"As-played log {label}: {tokenProblem}");
+        ValidateAsPlayed(u);
         s.MusicFolder = u.MusicFolder.Trim();
         s.ScanErrorCsvPath = u.ScanErrorCsvPath.Trim();
         s.AbyssmediaBpmPath = u.AbyssmediaBpmPath.Trim();
@@ -110,14 +104,42 @@ public sealed class SettingsService
         if (u.MailgunApiKey.Trim().Length > 0) s.MailgunApiKey = Secrets.Encrypt(u.MailgunApiKey.Trim());
         if (u.MailgunDomain.Trim().Length > 0) s.MailgunDomain = u.MailgunDomain.Trim();
         if (base_.Length > 0) s.AppBaseUrl = base_;
-        if (u.AsPlayedSystem is not null) s.AsPlayedSystem = u.AsPlayedSystem.Trim().ToLowerInvariant();
-        if (u.AsPlayedFolder is not null) s.AsPlayedFolder = u.AsPlayedFolder.Trim();
-        if (u.AsPlayedFile is not null) s.AsPlayedFile = u.AsPlayedFile.Trim();
-        if (u.AsPlayedFormat is not null) s.AsPlayedFormat = u.AsPlayedFormat;
-        if (u.AsPlayedAuto is not null) s.AsPlayedAuto = u.AsPlayedAuto.Value;
-        if (u.AsPlayedTime is not null) s.AsPlayedTime = TimeOnly.ParseExact(u.AsPlayedTime.Trim(), new[] { "HH:mm", "H:mm" }, System.Globalization.CultureInfo.InvariantCulture).ToString("HH:mm");
+        ApplyAsPlayed(s, u);
         using var c = _db.Open();
         Db.Update(c, s);
+        return s;
+    }
+
+    private static void ValidateAsPlayed(Update u)
+    {
+    if (u.AsPlayedSystem is not null && u.AsPlayedSystem.Trim().ToLowerInvariant() is not ("futuri" or "playit" or "custom"))
+        throw new DomainException("As-played log: the automation system must be Futuri, PlayIt or Custom.");
+    if (u.AsPlayedTime is not null && !TimeOnly.TryParseExact(u.AsPlayedTime.Trim(), new[] { "HH:mm", "H:mm" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
+        throw new DomainException("As-played log: enter the daily time as HH:mm, for example 02:00.");
+    foreach (var (label, value) in new[] { ("folder", u.AsPlayedFolder), ("file name", u.AsPlayedFile) })
+        if (!string.IsNullOrWhiteSpace(value) && Services.AsPlayedService.Expand(value, DateOnly.FromDateTime(DateTime.Today), "STN", "X").Problem is { } tokenProblem)
+            throw new DomainException($"As-played log {label}: {tokenProblem}");
+    }
+
+    private static void ApplyAsPlayed(AppSettings s, Update u)
+    {
+    if (u.AsPlayedSystem is not null) s.AsPlayedSystem = u.AsPlayedSystem.Trim().ToLowerInvariant();
+    if (u.AsPlayedFolder is not null) s.AsPlayedFolder = u.AsPlayedFolder.Trim();
+    if (u.AsPlayedFile is not null) s.AsPlayedFile = u.AsPlayedFile.Trim();
+    if (u.AsPlayedFormat is not null) s.AsPlayedFormat = u.AsPlayedFormat;
+    if (u.AsPlayedAuto is not null) s.AsPlayedAuto = u.AsPlayedAuto.Value;
+    if (u.AsPlayedTime is not null) s.AsPlayedTime = TimeOnly.ParseExact(u.AsPlayedTime.Trim(), new[] { "HH:mm", "H:mm" }, System.Globalization.CultureInfo.InvariantCulture).ToString("HH:mm");
+    }
+
+    /// <summary>Save only the as-played columns (the Utils screen); nothing else in the settings is read from <paramref name="u"/> or written.</summary>
+    public AppSettings SaveAsPlayed(Update u)
+    {
+        ValidateAsPlayed(u);
+        var s = Get();
+        ApplyAsPlayed(s, u);
+        using var c = _db.Open();
+        Db.Execute(c, "UPDATE app_settings SET as_played_system = @a, as_played_folder = @b, as_played_file = @f, as_played_format = @m, as_played_auto = @u, as_played_time = @t WHERE id = @id",
+            new { a = s.AsPlayedSystem, b = s.AsPlayedFolder, f = s.AsPlayedFile, m = s.AsPlayedFormat?.ToJsonString(Db.JsonOptions), u = s.AsPlayedAuto, t = s.AsPlayedTime, id = s.Id });
         return s;
     }
 

@@ -44,6 +44,7 @@
               <MenuItem Header="Rules" Tag="rules" Click="OnNavMenuClick" />
               <Separator />
               <MenuItem Header="Unschedule…" Tag="unschedule" Click="OnNavMenuClick" />
+              <MenuItem Header="Reconcile with as-played…" Tag="reconcile" Click="OnNavMenuClick" />
               </MenuFlyout>
             </Button.Flyout>
           </Button>

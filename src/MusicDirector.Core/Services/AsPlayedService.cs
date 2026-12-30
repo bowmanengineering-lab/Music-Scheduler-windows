@@ -253,6 +253,11 @@ public sealed class AsPlayedService
         return problem is not null ? new(null, problem.Replace("Export path", "The as-played path")) : new(full, null);
     }
 
+    /// <summary>True when more than one station is active and neither the folder nor the file template (the system's own when empty) names {station}: every
+    /// station would then read the same file.</summary>
+    public static bool NeedsStationToken(bool severalStations, string? folder, string? file, AsPlayedProfile preset) =>
+        severalStations && !((string.IsNullOrWhiteSpace(folder) ? preset.FolderTemplate : folder) + (string.IsNullOrWhiteSpace(file) ? preset.FileTemplate : file)).Contains("{station}", StringComparison.OrdinalIgnoreCase);
+
     public string StationCode(Tenant t)
     {
         using var c = _db.Open();

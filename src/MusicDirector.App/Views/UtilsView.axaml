@@ -65,6 +65,56 @@
       </Border>
 
       <Border Classes="card">
+        <StackPanel Spacing="6">
+          <TextBlock Classes="h2" Text="As-played log (reconcile with what aired)" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Your automation system writes a file of what really went to air. Reconciling moves each play in the history to the time it aired and drops plays that never aired, so those songs are not held back by the rules. The log as scheduled is not changed. Reconcile a day by hand from the Schedule menu or the log editor, or let it happen automatically once a day." />
+          <TextBlock Classes="label" Text="Automation system" />
+          <ComboBox ItemsSource="{Binding AsPlayedSystems}" SelectedItem="{Binding AsPlayedSystem}" MinWidth="320" HorizontalAlignment="Left">
+            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBlock Classes="label" Text="Folder" />
+          <TextBox Text="{Binding AsPlayedFolder}" Watermark="{Binding AsPlayedFolderDefault}" FontFamily="Consolas" MaxWidth="560" HorizontalAlignment="Stretch" />
+          <TextBlock Classes="label" Text="File name" />
+          <TextBox Text="{Binding AsPlayedFile}" Watermark="{Binding AsPlayedFileDefault}" FontFamily="Consolas" MaxWidth="560" HorizontalAlignment="Stretch" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Leave either empty to use the system's own. Tokens: {yyyy} {yy} {MM} {dd} {M} {d} for the date, {station} for the station's short code, {export} for the log export folder (Settings)." />
+          <StackPanel Spacing="6" IsVisible="{Binding AsPlayedIsCustom}">
+            <TextBlock Classes="label" Text="File layout" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="Delimiter" VerticalAlignment="Center" />
+              <ComboBox ItemsSource="{Binding Delimiters}" SelectedItem="{Binding AsPlayedDelimiter}" MinWidth="130">
+                <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+              </ComboBox>
+              <CheckBox IsChecked="{Binding AsPlayedHasHeader}" Content="First line is a header" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="Time column" VerticalAlignment="Center" />
+              <TextBox Text="{Binding AsPlayedTimeColumn}" Width="130" Watermark="name or number" />
+              <TextBlock Text="Artist column" VerticalAlignment="Center" />
+              <TextBox Text="{Binding AsPlayedArtistColumn}" Width="130" Watermark="name or number" />
+              <TextBlock Text="Title column" VerticalAlignment="Center" />
+              <TextBox Text="{Binding AsPlayedTitleColumn}" Width="130" Watermark="name or number" />
+            </StackPanel>
+            <TextBlock Text="Time format (several, separated by ;)" />
+            <TextBox Text="{Binding AsPlayedTimeFormats}" Watermark="{Binding AsPlayedTimeFormatsDefault}" FontFamily="Consolas" MaxWidth="560" HorizontalAlignment="Stretch" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="A column is its header name, or its number counting from 1. A time without a date (for example HH:mm:ss) takes the date of the file." />
+          </StackPanel>
+          <TextBlock Text="{Binding AsPlayedResolves, StringFormat='Resolves to: {0}'}" FontFamily="Consolas" TextWrapping="Wrap" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding AsPlayedStationNote}" IsVisible="{Binding AsPlayedStationNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <CheckBox IsChecked="{Binding AsPlayedAuto}" Content="Reconcile automatically every day at" VerticalAlignment="Center" />
+            <TextBox Text="{Binding AsPlayedTime}" Width="80" Watermark="02:00" FontFamily="Consolas" ToolTip.Tip="HH:mm, for example 02:00" />
+          </StackPanel>
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Reconciles the previous day's as-played file, once the automation has finished writing it. If the program was closed at that time, it does it when it next runs. A file that looks wrong (columns or format not matching) is never applied automatically." />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding AsPlayedAutoStatus}" />
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+            <Button Classes="sm primary" Content="Save as-played settings" Command="{Binding SaveAsPlayedCommand}" />
+            <Button Classes="sm" Content="Reconcile now…" Command="{Binding ReconcileNowCommand}" ToolTip.Tip="Choose a day and reconcile it with its as-played file (also in the Schedule menu)" />
+            <Button Classes="sm" Content="Reconcile yesterday now" Command="{Binding ReconcileYesterdayCommand}" IsEnabled="{Binding !AsPlayedBusy}" ToolTip.Tip="Does what the daily run does, now: yesterday's file, through the same sanity check" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
         <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Preview file differences" />
           <TextBlock Classes="muted" TextWrapping="Wrap" Text="Compares the audio files with the library (WAV: title, artist, cut id, year; MP3: title, artist, album, genre, year, BPM) and lists every difference with both values. It uses the category chosen above. Read-only: no file is changed and no date moves." />

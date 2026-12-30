@@ -745,4 +745,59 @@ public class AsPlayedTests
         var after = Reload(env, e.Id);
         Assert.Equal("played", after.AirStatus); Assert.Equal(At(8, 5), after.PlayedAt); Assert.True(after.AirManual); Assert.Equal("1.0", after.RotationScore);
     }
+
+    // ── Utils: saving only the as-played columns, and "yesterday now" ─────────
+
+    [Fact]
+    public void Saving_the_as_played_settings_touches_nothing_else_and_the_settings_save_leaves_them_alone()
+    {
+        using var env = new TestEnv();
+        var settings = new SettingsService(env.Db);
+        settings.Save(new SettingsService.Update { ExportFormat = "csv", MusicFolder = @"D:\Music", PrintHeader = "Hello" });
+        settings.SaveAsPlayed(new SettingsService.Update { AsPlayedSystem = "playit", AsPlayedAuto = true, AsPlayedTime = "3:15", AsPlayedFile = "{dd}.csv" });
+        var s = settings.Get();
+        Assert.Equal(@"D:\Music", s.MusicFolder); Assert.Equal("Hello", s.PrintHeader); Assert.Equal("csv", s.ExportFormat);   // untouched by the as-played save
+        Assert.Equal("playit", s.AsPlayedSystem); Assert.True(s.AsPlayedAuto); Assert.Equal("03:15", s.AsPlayedTime); Assert.Equal("{dd}.csv", s.AsPlayedFile);
+        settings.Save(new SettingsService.Update { ExportFormat = "csv", MusicFolder = @"D:\Other" });   // the Settings screen
+        s = settings.Get();
+        Assert.Equal(@"D:\Other", s.MusicFolder);
+        Assert.Equal("playit", s.AsPlayedSystem); Assert.True(s.AsPlayedAuto); Assert.Equal("03:15", s.AsPlayedTime);
+        Assert.Throws<DomainException>(() => settings.SaveAsPlayed(new SettingsService.Update { AsPlayedFile = "{bogus}" }));
+        Assert.Throws<DomainException>(() => settings.SaveAsPlayed(new SettingsService.Update { AsPlayedTime = "nope" }));
+    }
+
+    [Fact]
+    public void The_station_note_logic()
+    {
+        var f = AsPlayedProfile.Futuri;
+        Assert.True(AsPlayedService.NeedsStationToken(true, "", "", f));
+        Assert.False(AsPlayedService.NeedsStationToken(false, "", "", f));
+        Assert.False(AsPlayedService.NeedsStationToken(true, @"{export}\{station}", "", f));
+        Assert.False(AsPlayedService.NeedsStationToken(true, "", "{station}_{yyyy}.csv", f));
+    }
+
+    [Fact]
+    public void Reconcile_yesterday_now_uses_the_daily_path_and_the_guard()
+    {
+        using var env = new TestEnv();
+        var export = Path.Combine(env.Dir, "MYST"); Directory.CreateDirectory(Path.Combine(export, "Export"));
+        var settings = new SettingsService(env.Db);
+        settings.Save(new SettingsService.Update { ExportFormat = "csv", ExportOutputPath = export });   // the daily run is OFF: this still works
+        var cat = env.Cat("AAA"); var s1 = env.Song(cat, env.Artist("Prince"), "Kiss");
+        var log = NewLog(env, D);
+        var e1 = Add(env, log, cat, s1, At(8, 0), 0);
+        using var auto = new AsPlayedAutoService(() => new AsPlayedService(env.Db, settings), () => env.T, () => true);
+        Assert.False(auto.RunYesterdayNow(env.T, Present).Ok);   // no file
+        var file = Path.Combine(export, "Export", "20261230.csv");
+        File.WriteAllText(file, "Played Time,Artist,Title\r\n2026-12-30 08:03:00,Prince,Kiss\r\n");
+        var (ok, text) = auto.RunYesterdayNow(env.T, Present);
+        Assert.True(ok, text);
+        Assert.Equal(At(8, 3), Reload(env, e1.Id).PlayedAt);
+        Assert.Equal(D, SettingsService.AsPlayedLastRunFor(settings.Get().AsPlayedLastRun, env.T.StationId));
+        Assert.Null(auto.LastError); Assert.Contains("aired", auto.LastSummary);
+        // a file the guard distrusts is refused with the reason
+        File.WriteAllText(file, "");
+        var refused = auto.RunYesterdayNow(env.T, Present);
+        Assert.False(refused.Ok); Assert.Contains("not applied", refused.Text);
+    }
 }

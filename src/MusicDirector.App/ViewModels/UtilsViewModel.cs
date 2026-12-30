@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using System.Text.Json.Nodes;
 using MusicDirector.Core.CloudBackup;
+using MusicDirector.Core.Services;
 
 namespace MusicDirector.App.ViewModels;
 
@@ -290,12 +292,155 @@ public sealed partial class UtilsViewModel : ViewModelBase
         set { if (Cloud.Auto != value) { Cloud.Auto = value; OnPropertyChanged(); } }
     }
 
+    // ── As-played log (reconcile with what aired) ──
+    public sealed record AsPlayedSystemChoice(string Key, string Label);
+    public List<AsPlayedSystemChoice> AsPlayedSystems { get; } = new() { new("futuri", "Futuri Automation"), new("playit", "PlayIt"), new("custom", "Custom") };
+    public List<DelimiterChoice> Delimiters { get; } = new() { new(",", ", comma"), new("\t", "⇥ tab"), new("|", "| pipe"), new(";", "; semicolon") };
+    [ObservableProperty] private AsPlayedSystemChoice? _asPlayedSystem;
+    [ObservableProperty] private string _asPlayedFolder = "";
+    [ObservableProperty] private string _asPlayedFile = "";
+    [ObservableProperty] private bool _asPlayedAuto;
+    [ObservableProperty] private string _asPlayedTime = "02:00";
+    [ObservableProperty] private bool _asPlayedSeveralStations;
+    [ObservableProperty] private DelimiterChoice? _asPlayedDelimiter;
+    [ObservableProperty] private bool _asPlayedHasHeader = true;
+    [ObservableProperty] private string _asPlayedTimeColumn = "";
+    [ObservableProperty] private string _asPlayedArtistColumn = "";
+    [ObservableProperty] private string _asPlayedTitleColumn = "";
+    [ObservableProperty] private string _asPlayedTimeFormats = "";
+    [ObservableProperty] private string _asPlayedResolves = "";
+    [ObservableProperty] private string _asPlayedAutoStatus = "";
+    [ObservableProperty] private bool _asPlayedBusy;
+    private string _exportOutputPath = "";   // the saved export folder ({export} in the templates)
+    private bool _loadingAsPlayed;
+    private int _asPlayedVersion;
+    public bool AsPlayedIsCustom => AsPlayedSystem?.Key == "custom";
+    private static AsPlayedProfile AsPlayedPreset(string? key) => AsPlayedProfile.Preset(key) ?? AsPlayedProfile.Futuri;
+    public string AsPlayedFolderDefault => AsPlayedPreset(AsPlayedSystem?.Key).FolderTemplate;
+    public string AsPlayedFileDefault => AsPlayedPreset(AsPlayedSystem?.Key).FileTemplate;
+    public string AsPlayedTimeFormatsDefault => string.Join("; ", AsPlayedProfile.DefaultTimeFormats);
+    partial void OnAsPlayedSystemChanged(AsPlayedSystemChoice? value)
+    {
+        OnPropertyChanged(nameof(AsPlayedIsCustom)); OnPropertyChanged(nameof(AsPlayedFolderDefault)); OnPropertyChanged(nameof(AsPlayedFileDefault)); OnPropertyChanged(nameof(AsPlayedStationNote));
+        RefreshAsPlayedResolves();
+    }
+    partial void OnAsPlayedFolderChanged(string value) { OnPropertyChanged(nameof(AsPlayedStationNote)); RefreshAsPlayedResolves(); }
+    partial void OnAsPlayedFileChanged(string value) { OnPropertyChanged(nameof(AsPlayedStationNote)); RefreshAsPlayedResolves(); }
+    partial void OnAsPlayedSeveralStationsChanged(bool value) => OnPropertyChanged(nameof(AsPlayedStationNote));
+    /// <summary>With several stations, one shared file path would make every station read the same file.</summary>
+    public string AsPlayedStationNote => AsPlayedService.NeedsStationToken(AsPlayedSeveralStations, AsPlayedFolder, AsPlayedFile, AsPlayedPreset(AsPlayedSystem?.Key))
+        ? "With several stations, include {station} in the folder or file name so each station reads its own file." : "";
+
+    /// <summary>What the as-played fields describe (for the sample path, and to save).</summary>
+    private SettingsService.Update AsPlayedUpdate() => new()
+    {
+        AsPlayedSystem = AsPlayedSystem?.Key ?? "futuri", AsPlayedFolder = AsPlayedFolder, AsPlayedFile = AsPlayedFile, AsPlayedAuto = AsPlayedAuto, AsPlayedTime = AsPlayedTime,
+        AsPlayedFormat = new JsonObject
+        {
+            ["delimiter"] = AsPlayedDelimiter?.Value ?? ",", ["hasHeader"] = AsPlayedHasHeader,
+            ["timeColumn"] = AsPlayedTimeColumn.Trim(), ["artistColumn"] = AsPlayedArtistColumn.Trim(), ["titleColumn"] = AsPlayedTitleColumn.Trim(),
+            ["timeFormats"] = new JsonArray(AsPlayedTimeFormats.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(f => (JsonNode)JsonValue.Create(f)!).ToArray()),
+        },
+    };
+
+    private MusicDirector.Core.Models.AppSettings AsPlayedSettings()
+    {
+        var u = AsPlayedUpdate();
+        return new() { AsPlayedSystem = u.AsPlayedSystem, AsPlayedFolder = u.AsPlayedFolder, AsPlayedFile = u.AsPlayedFile, AsPlayedFormat = u.AsPlayedFormat, ExportOutputPath = _exportOutputPath };
+    }
+
+    private void LoadAsPlayed()
+    {
+        var s = _main.State.Settings.Get();
+        var several = _main.State.Stations.ListStations().Count(x => x.Station.IsActive) > 1;
+        OnUi(() =>
+        {
+            _loadingAsPlayed = true;
+            _exportOutputPath = s.ExportOutputPath ?? "";
+            AsPlayedSystem = AsPlayedSystems.FirstOrDefault(x => x.Key == (s.AsPlayedSystem ?? "futuri")) ?? AsPlayedSystems[0];
+            AsPlayedFolder = s.AsPlayedFolder ?? ""; AsPlayedFile = s.AsPlayedFile ?? ""; AsPlayedAuto = s.AsPlayedAuto;
+            AsPlayedTime = string.IsNullOrWhiteSpace(s.AsPlayedTime) ? "02:00" : s.AsPlayedTime;
+            AsPlayedSeveralStations = several;
+            var fmt = s.AsPlayedFormat as JsonObject; var def = AsPlayedProfile.Futuri;
+            string F(string k, string d) => fmt?[k] is JsonValue v && v.ToString() is { Length: > 0 } x ? x : d;
+            AsPlayedDelimiter = Delimiters.FirstOrDefault(d => d.Value == F("delimiter", ",")) ?? Delimiters[0];
+            AsPlayedHasHeader = fmt?["hasHeader"] is JsonValue hv && hv.TryGetValue<bool>(out var hh) ? hh : true;
+            AsPlayedTimeColumn = F("timeColumn", def.TimeColumn); AsPlayedArtistColumn = F("artistColumn", def.ArtistColumn); AsPlayedTitleColumn = F("titleColumn", def.TitleColumn);
+            AsPlayedTimeFormats = fmt?["timeFormats"] is JsonArray fa ? string.Join("; ", fa.Select(x => x?.ToString() ?? "").Where(x => x.Length > 0)) : "";
+            _loadingAsPlayed = false;
+            AsPlayedAutoStatus = AsPlayedStatusText();
+            RefreshAsPlayedResolves();
+        });
+    }
+
+    /// <summary>"Resolves to: ..." for today, with a note when the file is there. The existence check can be slow on a network share, so it runs off the UI thread.</summary>
+    private void RefreshAsPlayedResolves()
+    {
+        if (_loadingAsPlayed) return;
+        var version = ++_asPlayedVersion;
+        var t = _main.State.Tenant;
+        if (t is null) { AsPlayedResolves = ""; return; }
+        var s = AsPlayedSettings();
+        var svc = _main.State.AsPlayed;
+        var dbPath = _main.State.Db.Path;
+        _ = Task.Run(() =>
+        {
+            string text;
+            try
+            {
+                var r = AsPlayedService.ResolvePath(s, svc.StationCode(t), DateOnly.FromDateTime(DateTime.Today), dbPath);
+                text = r.Path is null ? "Problem: " + r.Problem : r.Path + (File.Exists(r.Path) ? "   (today's file is there)" : "   (no file for today yet)");
+            }
+            catch (Exception e) { text = "Problem: " + e.Message; }
+            OnUi(() => { if (version == _asPlayedVersion) AsPlayedResolves = text; });
+        });
+    }
+
+    private string AsPlayedStatusText()
+    {
+        var a = _main.AsPlayedAuto;
+        var ran = a.LastRun is { } r ? $"Last reconciled {r:yyyy-MM-dd HH:mm}: {a.LastSummary}" : "";
+        if (a.LastError is { Length: > 0 } err) return "Last problem: " + err + (ran.Length > 0 ? "   " + ran : "");
+        return ran.Length > 0 ? ran : AsPlayedAuto ? "Not reconciled yet." : "Off.";
+    }
+
+    [RelayCommand]
+    private async Task SaveAsPlayed()
+    {
+        Error = null;
+        try
+        {
+            var u = AsPlayedUpdate();
+            await Task.Run(() => _main.State.Settings.SaveAsPlayed(u));
+            LoadAsPlayed();
+            Flash("As-played settings saved.");
+        }
+        catch (Exception e) { Error = e.Message; }
+    }
+
+    [RelayCommand] private Task ReconcileNow() => _main.ReconcileAsPlayedAsync();
+
+    /// <summary>The daily run's own path, now: yesterday's file through the sanity guard; the result or the reason is shown in the status line.</summary>
+    [RelayCommand]
+    private async Task ReconcileYesterday()
+    {
+        if (AsPlayedBusy || _main.State.Tenant is not { } t) return;
+        AsPlayedBusy = true;
+        try
+        {
+            var (ok, text) = await Task.Run(() => _main.AsPlayedAuto.RunYesterdayNow(t, DateTime.Now));
+            AsPlayedAutoStatus = ok ? "Reconciled " + text : "Not done: " + text;
+        }
+        finally { AsPlayedBusy = false; }
+    }
+
     public UtilsViewModel(MainViewModel main)
     {
         _main = main;
         Cloud.Changed += OnCloudChanged;
         _main.FolderWatch.Changed += () => OnUi(RefreshWatch);
         _main.AutoSchedule.Changed += () => OnUi(() => { OnPropertyChanged(nameof(AutoStatus)); OnPropertyChanged(nameof(AutoBusy)); });
+        _main.AsPlayedAuto.Changed += () => OnUi(() => AsPlayedAutoStatus = AsPlayedStatusText());
         Backups.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasBackups));
     }
 
@@ -318,6 +463,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
     public override async Task OnActivatedAsync()
     {
         RefreshTexts(); RefreshWatch(); LoadChunkCategories();
+        await Task.Run(LoadAsPlayed);
         await RefreshListAsync();
     }
 

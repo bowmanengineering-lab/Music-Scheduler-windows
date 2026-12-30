@@ -135,6 +135,21 @@ public sealed partial class MainViewModel : ObservableObject
         await vm.OnActivatedAsync();
     }
 
+    /// <summary>"Reconcile with as-played…" in the Schedule menu and in Utils: ask for the day, find its file, preview and apply, then refresh the page on screen.</summary>
+    public async Task ReconcileAsPlayedAsync()
+    {
+        if (LicenseGate) return;
+        if (State.Tenant is not { } t) { Notice = "No station is selected."; return; }
+        try
+        {
+            if (await AsPlayedFlow.PickDateAsync(State, t, DateOnly.FromDateTime(DateTime.Today).AddDays(-1)) is not { } date) return;
+            if (await AsPlayedFlow.ReconcileAsync(State, t, date) is not { } r) return;
+            ShowTransient($"As-played {date:yyyy-MM-dd}: {r.Moved} moved, {r.Missed} did not air.");
+            if (Current is LogEditViewModel or ScheduleViewModel) await Current.OnActivatedAsync();
+        }
+        catch (Exception e) { Notice = "The as-played reconcile failed: " + e.Message; }
+    }
+
     private object? _pageParameter;
     private static readonly HashSet<string> KeepOnThemeChange = new() { "import", "ai", "intros", "settings" };
 

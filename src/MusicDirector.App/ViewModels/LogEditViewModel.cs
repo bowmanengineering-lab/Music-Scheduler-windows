@@ -489,32 +489,14 @@ public sealed partial class LogEditViewModel : ViewModelBase
     private async Task ReconcileAsPlayed()
     {
         if (Log is null || ReconcileBusy) return;
-        var date = Log.Log.ScheduleDate; var t = _main.Tenant; var svc = _main.State.AsPlayed;
+        var date = Log.Log.ScheduleDate; var t = _main.Tenant;
         ReconcileBusy = true;
         try
         {
-            var rp = await Task.Run(() => svc.ResolvePath(t, date));
-            var path = rp.Path;
-            if (path is null || !await Task.Run(() => File.Exists(path)))
-            {
-                var why = rp.Path is null ? $"The as-played file for {date:yyyy-MM-dd} cannot be located from the settings ({rp.Problem})." : $"There is no as-played file at {rp.Path}";
-                if (!await Dialogs.ConfirmAsync(why + "\n\nChoose the file to reconcile with?", "Reconcile with as-played", "Choose file…")) return;
-                path = await Dialogs.PickFileAsync($"As-played file for {date:yyyy-MM-dd}", new[] { Dialogs.CsvType, Dialogs.TextType, Avalonia.Platform.Storage.FilePickerFileTypes.All }, rp.Path);
-                if (path is null) return;
-            }
-            var file = path;
-            var plan = await Task.Run(() => svc.PlanFromFile(t, date, file));
-            if (plan.RowCount == 0)
-            {
-                await Dialogs.AlertAsync("No lines could be read from that file." + (plan.Problems.Count > 0 ? "\nFirst problem: " + plan.Problems[0] : ""), "Reconcile with as-played");
-                return;
-            }
-            if (!await AsPlayedDialog.ShowAsync(plan, file)) return;
-            var r = await Task.Run(() => svc.Apply(plan));
+            if (await AsPlayedFlow.ReconcileAsync(_main.State, t, date) is not { } r) return;
             await ReloadLog();
             Flash($"Reconciled: {r.Moved} moved, {r.Missed} did not air.");
         }
-        catch (Exception e) { await Dialogs.AlertAsync("The as-played reconcile failed: " + e.Message); }
         finally { ReconcileBusy = false; }
     }
 

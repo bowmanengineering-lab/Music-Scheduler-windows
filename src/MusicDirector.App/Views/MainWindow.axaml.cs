@@ -11,6 +11,7 @@ public partial class MainWindow : Window
     {
         if (sender is not MenuItem { Tag: string page } || DataContext is not MainViewModel vm) return;
         if (page == "unschedule") _ = UnscheduleFromMenu(vm);
+        else if (page == "reconcile") _ = vm.ReconcileAsPlayedAsync();
         else vm.NavigateToCommand.Execute(page);
     }
 

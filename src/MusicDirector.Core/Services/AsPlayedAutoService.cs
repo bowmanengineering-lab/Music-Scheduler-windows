@@ -67,21 +67,55 @@ public sealed class AsPlayedAutoService : IDisposable
             if (decision == AutoDecision.FileMissing) { Report($"No as-played file for {yesterday:yyyy-MM-dd} yet ({rp.Path})."); return ""; }
             if (decision == AutoDecision.FileTooFresh) { Report($"The as-played file for {yesterday:yyyy-MM-dd} was written to a moment ago; waiting for the automation to finish."); return ""; }
             if (decision != AutoDecision.Run) return "";
-            lock (svc.Gate)   // not while a reconcile by hand is writing
-            {
-                var plan = svc.PlanFromFile(t, yesterday, rp.Path);
-                if (plan.Suspicious is { } why) { Report($"{yesterday:yyyy-MM-dd}: not applied. {why}"); return ""; }
-                var r = svc.Apply(plan);
-                svc.Settings.SetAsPlayedLastRun(t.StationId, yesterday);
-                ran = true;
-                summary = $"{yesterday:yyyy-MM-dd}: {r.Played} aired ({r.Moved} moved), {r.Missed} did not air, {plan.Uncertain.Count()} left uncertain";
-            }
+            var (ok, text) = ReconcileDay(svc, t, yesterday, rp.Path);
+            if (!ok) { Report(text); return ""; }
+            ran = true; summary = text;
         }
         catch (Exception e) { error = e.Message; }
         finally { Interlocked.Exchange(ref _running, 0); }
         if (error is not null) { LastError = error; Changed?.Invoke(); }
         if (ran) { LastError = null; LastRun = now; LastSummary = summary; Changed?.Invoke(); }
         return summary;
+    }
+
+    /// <summary>One day through the guard, as the daily run does it: plan, refuse a suspicious plan, apply, remember the day. Takes the service's lock, so it
+    /// never overlaps a reconcile by hand.</summary>
+    private static (bool Ok, string Text) ReconcileDay(AsPlayedService svc, Tenant t, DateOnly day, string path)
+    {
+        lock (svc.Gate)
+        {
+            var plan = svc.PlanFromFile(t, day, path);
+            if (plan.Suspicious is { } why) return (false, $"{day:yyyy-MM-dd}: not applied. {why}");
+            var r = svc.Apply(plan);
+            svc.Settings.SetAsPlayedLastRun(t.StationId, day);
+            return (true, $"{day:yyyy-MM-dd}: {r.Played} aired ({r.Moved} moved), {r.Missed} did not air, {plan.Uncertain.Count()} left uncertain");
+        }
+    }
+
+    /// <summary>"Reconcile yesterday now": the daily run's path (the same file, the same guard) without waiting for the set time or for the file to settle.
+    /// Works whether or not the daily run is switched on. Returns the result or the reason it did nothing.</summary>
+    public (bool Ok, string Text) RunYesterdayNow(Tenant t, DateTime now)
+    {
+        try
+        {
+            var svc = _service();
+            if (svc is null) return (false, "Not available.");
+            if (!_allowed()) return (false, "Not available while the licence check is pending.");
+            var yesterday = DateOnly.FromDateTime(now).AddDays(-1);
+            var rp = svc.ResolvePath(t, yesterday);
+            if (rp.Path is null) return Done(false, rp.Problem ?? "The path is not usable.");
+            if (!File.Exists(rp.Path)) return Done(false, $"No as-played file for {yesterday:yyyy-MM-dd} ({rp.Path}).");
+            var (ok, text) = ReconcileDay(svc, t, yesterday, rp.Path);
+            return Done(ok, text, now);
+        }
+        catch (Exception e) { return Done(false, e.Message); }
+
+        (bool, string) Done(bool ok, string text, DateTime? at = null)
+        {
+            if (ok) { LastError = null; LastRun = at; LastSummary = text; } else LastError = text;
+            Changed?.Invoke();
+            return (ok, text);
+        }
     }
 
     public void Dispose() { _disposed = true; _timer?.Dispose(); }
