@@ -151,6 +151,8 @@ public sealed partial class PositionVm : ObservableObject
     public bool IsNote => Type == "note";
     public bool IsFaai => Type == "faai";
     public bool IsSpotBreak => Type == "spot_break";
+    /// <summary>News has no start/event box, but its length is edited in the same "dur" box as a break's.</summary>
+    public bool IsNews => Type == "news";
     public bool IsCategoryType => Type is "music" or "liner" or "jingle" or "sweeper" or "news" or "promo";
     public bool HasEventInput => Type is "liner" or "jingle" or "sweeper" or "news" or "promo";   // FAAI has its own dropdown of breaknote names
 
@@ -205,7 +207,7 @@ public sealed partial class PositionVm : ObservableObject
             if (!string.IsNullOrEmpty(EventId)) EventId = "";
         }
         SyncChoicesLater();
-        foreach (var p in new[] { nameof(IsNote), nameof(IsFaai), nameof(IsSpotBreak), nameof(IsTimesync), nameof(IsCategoryType), nameof(HasEventInput), nameof(TintColor), nameof(TintOpacity) }) OnPropertyChanged(p);
+        foreach (var p in new[] { nameof(IsNote), nameof(IsFaai), nameof(IsSpotBreak), nameof(IsNews), nameof(IsTimesync), nameof(IsCategoryType), nameof(HasEventInput), nameof(TintColor), nameof(TintOpacity) }) OnPropertyChanged(p);
         _owner.PositionsChanged();
     }
     /// <summary>The dropdown lists are refilled after the selection that caused the change has finished: clearing a list while its own ComboBox is still handling a selection crashed the program.</summary>
