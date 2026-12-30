@@ -63,7 +63,7 @@ public sealed class ScheduleService
             foreach (var e in MusicEntriesIn(c, t, later.Select(l => l.Id).ToList(), null, null, catSet, tx))
             {
                 historySongs.Add(e.SongId!);
-                e.SongId = null; e.WasManual = false; e.RotationScore = null; e.RuleViolations = new JsonArray();
+                e.SongId = null; e.WasManual = false; e.RotationScore = null; e.RuleViolations = new JsonArray(); e.ClearAir();
                 Db.Update(c, e, tx);
             }
         }
@@ -367,7 +367,7 @@ public sealed class ScheduleService
         if (songId != entry.SongId) ValidateManualSong(c, t, entry, songId, tx);
         else if (Db.Scalar(c, "SELECT 1 FROM songs WHERE id = @id AND group_id = @g", new { id = songId, g = t.GroupId }, tx) is null) throw new NotFoundException("Song not found");
         var oldSongId = entry.SongId;
-        entry.SongId = songId; entry.WasManual = true; entry.RotationScore = null; entry.RuleViolations = new JsonArray();
+        entry.SongId = songId; entry.WasManual = true; entry.RotationScore = null; entry.RuleViolations = new JsonArray(); if (songId != oldSongId) entry.ClearAir();
         Db.Update(c, entry, tx);
         if (oldSongId is not null && oldSongId != songId) Engine.RecomputeSongHistory(c, new[] { oldSongId }, tx: tx);
         Engine.RecomputeSongHistory(c, new[] { songId }, keepLaterLast: true, tx: tx);
@@ -389,7 +389,7 @@ public sealed class ScheduleService
         var entry = ScopedEntry(c, t, logId, entryId);
         if (entry.SongId is null) throw new DomainException("Entry has no song to unschedule");
         var songId = entry.SongId;
-        entry.SongId = null; entry.WasManual = false; entry.RotationScore = null; entry.RuleViolations = new JsonArray();
+        entry.SongId = null; entry.WasManual = false; entry.RotationScore = null; entry.RuleViolations = new JsonArray(); entry.ClearAir();
         Db.Update(c, entry, tx);
         Engine.RecomputeSongHistory(c, new[] { songId }, tx: tx);
         tx.Commit();
@@ -434,7 +434,7 @@ public sealed class ScheduleService
         var songIds = entries.Select(e => e.SongId!).Distinct().ToList();   // before the ids are cleared
         foreach (var e in entries)
         {
-            e.SongId = null; e.WasManual = false; e.RotationScore = null; e.RuleViolations = new JsonArray();
+            e.SongId = null; e.WasManual = false; e.RotationScore = null; e.RuleViolations = new JsonArray(); e.ClearAir();
             Db.Update(c, e, tx);
         }
         var later = CascadeLater(c, tx, t, log.ScheduleDate, catSet, songIds);
@@ -485,7 +485,7 @@ public sealed class ScheduleService
         {
             if (songs.TryGetValue(e.SongId!, out var s))
                 cleared.Add(new ClearedSong(s.Title, artists.GetValueOrDefault(s.ArtistId)?.Name ?? "", e.ScheduledTime?.ToString("HH:mm") ?? "", e.ScheduledTime?.ToString("yyyy-MM-dd") ?? ""));
-            e.SongId = null; e.WasManual = false; e.RotationScore = null; e.RuleViolations = new JsonArray();
+            e.SongId = null; e.WasManual = false; e.RotationScore = null; e.RuleViolations = new JsonArray(); e.ClearAir();
             Db.Update(c, e, tx);
         }
         // whole-day removal is only ever for every category: with a category list the logs, and the other categories' songs, stay
@@ -705,7 +705,7 @@ public sealed class ScheduleService
     public (List<GridPlay> Past, List<GridPlay> Future) SongScheduleGrid(Tenant t, string songId)
     {
         using var c = _db.Open();
-        var rows = Db.Rows(c, "SELECT e.scheduled_time, l.schedule_date, l.station_name FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id WHERE l.station_id = @s AND e.song_id = @song AND e.scheduled_time IS NOT NULL ORDER BY e.scheduled_time DESC LIMIT 40",
+        var rows = Db.Rows(c, "SELECT COALESCE(e.played_at, e.scheduled_time), l.schedule_date, l.station_name FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id WHERE l.station_id = @s AND e.song_id = @song AND e.scheduled_time IS NOT NULL AND COALESCE(e.air_status, '') <> 'missed' ORDER BY COALESCE(e.played_at, e.scheduled_time) DESC LIMIT 40",
             new { s = t.StationId, song = songId });
         var now = DateTime.Now;
         var past = new List<GridPlay>(); var future = new List<GridPlay>();
@@ -725,7 +725,7 @@ public sealed class ScheduleService
     public (List<GridPlay> Past, List<GridPlay> Future) ArtistScheduleGrid(Tenant t, string artistId, string? excludeSongId)
     {
         using var c = _db.Open();
-        var rows = Db.Rows(c, "SELECT e.scheduled_time, l.schedule_date, l.station_name FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id JOIN songs s ON s.id = e.song_id WHERE l.station_id = @st AND s.artist_id = @a AND e.song_id != @x AND e.scheduled_time IS NOT NULL ORDER BY e.scheduled_time DESC LIMIT 80",
+        var rows = Db.Rows(c, "SELECT COALESCE(e.played_at, e.scheduled_time), l.schedule_date, l.station_name FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id JOIN songs s ON s.id = e.song_id WHERE l.station_id = @st AND s.artist_id = @a AND e.song_id != @x AND e.scheduled_time IS NOT NULL AND COALESCE(e.air_status, '') <> 'missed' ORDER BY COALESCE(e.played_at, e.scheduled_time) DESC LIMIT 80",
             new { st = t.StationId, a = artistId, x = excludeSongId ?? "" });
         var now = DateTime.Now;
         var past = new List<GridPlay>(); var future = new List<GridPlay>();

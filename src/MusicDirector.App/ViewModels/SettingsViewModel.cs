@@ -26,6 +26,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         _main = main;
         PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Busy)) OnPropertyChanged(nameof(CanSave)); };
+        _main.AsPlayedAuto.Changed += () => OnUi(() => AsPlayedAutoStatus = AsPlayedStatusText());
     }
 
     public List<FormatChoice> Formats { get; } = ExportEngines.FormatTypes.Values.Select(f => new FormatChoice(f.Key, f.Label)).ToList();
@@ -58,6 +59,87 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private string _appBaseUrl = "";
     [ObservableProperty] private string _databasePath = "";
     [ObservableProperty] private string _secretKeyPath = "";
+
+    // ── As-played log (reconcile with what aired) ──
+    public sealed record AsPlayedSystemChoice(string Key, string Label);
+    public List<AsPlayedSystemChoice> AsPlayedSystems { get; } = new() { new("futuri", "Futuri Automation"), new("playit", "PlayIt"), new("custom", "Custom") };
+    [ObservableProperty] private AsPlayedSystemChoice? _asPlayedSystem;
+    [ObservableProperty] private string _asPlayedFolder = "";
+    [ObservableProperty] private string _asPlayedFile = "";
+    [ObservableProperty] private bool _asPlayedAuto;
+    [ObservableProperty] private string _asPlayedTime = "02:00";
+    [ObservableProperty] private bool _asPlayedSeveralStations;
+    [ObservableProperty] private DelimiterChoice? _asPlayedDelimiter;
+    [ObservableProperty] private bool _asPlayedHasHeader = true;
+    [ObservableProperty] private string _asPlayedTimeColumn = "";
+    [ObservableProperty] private string _asPlayedArtistColumn = "";
+    [ObservableProperty] private string _asPlayedTitleColumn = "";
+    [ObservableProperty] private string _asPlayedTimeFormats = "";
+    [ObservableProperty] private string _asPlayedResolves = "";
+    [ObservableProperty] private string _asPlayedAutoStatus = "";
+    private bool _loadingAsPlayed;
+    private int _asPlayedVersion;
+    public bool AsPlayedIsCustom => AsPlayedSystem?.Key == "custom";
+    private static AsPlayedProfile AsPlayedPreset(string? key) => AsPlayedProfile.Preset(key) ?? AsPlayedProfile.Futuri;
+    public string AsPlayedFolderDefault => AsPlayedPreset(AsPlayedSystem?.Key).FolderTemplate;
+    public string AsPlayedFileDefault => AsPlayedPreset(AsPlayedSystem?.Key).FileTemplate;
+    public string AsPlayedTimeFormatsDefault => string.Join("; ", AsPlayedProfile.DefaultTimeFormats);
+    partial void OnAsPlayedSystemChanged(AsPlayedSystemChoice? value)
+    {
+        OnPropertyChanged(nameof(AsPlayedIsCustom)); OnPropertyChanged(nameof(AsPlayedFolderDefault)); OnPropertyChanged(nameof(AsPlayedFileDefault));
+        RefreshAsPlayedResolves();
+    }
+    partial void OnAsPlayedFolderChanged(string value) { OnPropertyChanged(nameof(AsPlayedStationNote)); RefreshAsPlayedResolves(); }
+    partial void OnAsPlayedFileChanged(string value) { OnPropertyChanged(nameof(AsPlayedStationNote)); RefreshAsPlayedResolves(); }
+    partial void OnAsPlayedSeveralStationsChanged(bool value) => OnPropertyChanged(nameof(AsPlayedStationNote));
+    /// <summary>With several stations, one shared file path would make every station read the same file.</summary>
+    public string AsPlayedStationNote =>
+        AsPlayedSeveralStations && !((string.IsNullOrWhiteSpace(AsPlayedFolder) ? AsPlayedFolderDefault : AsPlayedFolder) + (string.IsNullOrWhiteSpace(AsPlayedFile) ? AsPlayedFileDefault : AsPlayedFile)).Contains("{station}", StringComparison.OrdinalIgnoreCase)
+            ? "With several stations, include {station} in the folder or file name so each station reads its own file." : "";
+    partial void OnExportOutputPathChanged(string value) => RefreshAsPlayedResolves();   // {export}
+
+    /// <summary>The settings the as-played fields describe (for the sample path, and to save).</summary>
+    private Core.Models.AppSettings AsPlayedSettings() => new()
+    {
+        AsPlayedSystem = AsPlayedSystem?.Key ?? "futuri", AsPlayedFolder = AsPlayedFolder, AsPlayedFile = AsPlayedFile, ExportOutputPath = ExportOutputPath,
+        AsPlayedFormat = new JsonObject
+        {
+            ["delimiter"] = AsPlayedDelimiter?.Value ?? ",", ["hasHeader"] = AsPlayedHasHeader,
+            ["timeColumn"] = AsPlayedTimeColumn.Trim(), ["artistColumn"] = AsPlayedArtistColumn.Trim(), ["titleColumn"] = AsPlayedTitleColumn.Trim(),
+            ["timeFormats"] = new JsonArray(AsPlayedTimeFormats.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(f => (JsonNode)JsonValue.Create(f)!).ToArray()),
+        },
+    };
+
+    /// <summary>"Resolves to: ..." for today, with a note when the file is there. The existence check can be slow on a network share, so it runs off the UI thread.</summary>
+    private void RefreshAsPlayedResolves()
+    {
+        if (_loadingAsPlayed) return;
+        var version = ++_asPlayedVersion;
+        var t = _main.State.Tenant;
+        if (t is null) { AsPlayedResolves = ""; return; }
+        var s = AsPlayedSettings();
+        var svc = _main.State.AsPlayed;
+        var dbPath = _main.State.Db.Path;
+        _ = Task.Run(() =>
+        {
+            string text;
+            try
+            {
+                var r = AsPlayedService.ResolvePath(s, svc.StationCode(t), DateOnly.FromDateTime(DateTime.Today), dbPath);
+                text = r.Path is null ? "Problem: " + r.Problem : r.Path + (File.Exists(r.Path) ? "   (today's file is there)" : "   (no file for today yet)");
+            }
+            catch (Exception e) { text = "Problem: " + e.Message; }
+            OnUi(() => { if (version == _asPlayedVersion) AsPlayedResolves = text; });
+        });
+    }
+
+    private string AsPlayedStatusText()
+    {
+        var a = _main.AsPlayedAuto;
+        var ran = a.LastRun is { } r ? $"Last reconciled {r:yyyy-MM-dd HH:mm}: {a.LastSummary}" : "";
+        if (a.LastError is { Length: > 0 } err) return "Last problem: " + err + (ran.Length > 0 ? "   " + ran : "");
+        return ran.Length > 0 ? ran : AsPlayedAuto ? "Not reconciled yet." : "Off.";
+    }
 
     public ObservableCollection<FieldChip> CustomFields { get; } = new();
     public ObservableCollection<FieldChip> PrintColumns { get; } = new();
@@ -215,6 +297,19 @@ public sealed partial class SettingsViewModel : ViewModelBase
             MailgunKeySet = mg.Length > 0; MailgunKeyMasked = mg.Length > 4 ? new string('•', 8) + mg[^4..] : new string('•', mg.Length);
             MailgunKeyChangeMode = false; NewMailgunKey = ""; MailgunDomain = s.MailgunDomain; AppBaseUrl = s.AppBaseUrl;
             DatabasePath = _main.State.Db.Path; SecretKeyPath = secrets.KeyFilePath;
+            _loadingAsPlayed = true;
+            AsPlayedSystem = AsPlayedSystems.FirstOrDefault(x => x.Key == (s.AsPlayedSystem ?? "futuri")) ?? AsPlayedSystems[0];
+            AsPlayedFolder = s.AsPlayedFolder ?? ""; AsPlayedFile = s.AsPlayedFile ?? ""; AsPlayedAuto = s.AsPlayedAuto; AsPlayedTime = string.IsNullOrWhiteSpace(s.AsPlayedTime) ? "02:00" : s.AsPlayedTime;
+            AsPlayedSeveralStations = _main.State.Stations.ListStations().Count(x => x.Station.IsActive) > 1;
+            var fmt = s.AsPlayedFormat as JsonObject; var def = AsPlayedProfile.Futuri;
+            string F(string k, string d) => fmt?[k] is JsonValue v && v.ToString() is { Length: > 0 } x ? x : d;
+            AsPlayedDelimiter = Delimiters.FirstOrDefault(d => d.Value == F("delimiter", ",")) ?? Delimiters[0];
+            AsPlayedHasHeader = fmt?["hasHeader"] is JsonValue hv && hv.TryGetValue<bool>(out var hh) ? hh : true;
+            AsPlayedTimeColumn = F("timeColumn", def.TimeColumn); AsPlayedArtistColumn = F("artistColumn", def.ArtistColumn); AsPlayedTitleColumn = F("titleColumn", def.TitleColumn);
+            AsPlayedTimeFormats = fmt?["timeFormats"] is JsonArray fa ? string.Join("; ", fa.Select(x => x?.ToString() ?? "").Where(x => x.Length > 0)) : "";
+            _loadingAsPlayed = false;
+            AsPlayedAutoStatus = AsPlayedStatusText();
+            RefreshAsPlayedResolves();
             if (secrets.WarnedBadKey) Error = "A stored API key could not be decrypted (the .secret_key file next to the database changed). Re-enter the key.";
         });
     }
@@ -280,8 +375,11 @@ public sealed partial class SettingsViewModel : ViewModelBase
             PrintColumns = new JsonArray(PrintColumns.Select(f => (JsonNode)new JsonObject { ["field"] = f.Field, ["label"] = f.Label, ["width"] = f.Width }).ToArray()),
             AnthropicApiKey = ApiKeyChangeMode ? NewApiKey : "", MailgunApiKey = MailgunKeyChangeMode ? NewMailgunKey : "",
             MailgunDomain = MailgunDomain, AppBaseUrl = AppBaseUrl,
+            AsPlayedSystem = AsPlayedSystem?.Key ?? "futuri", AsPlayedFolder = AsPlayedFolder, AsPlayedFile = AsPlayedFile, AsPlayedAuto = AsPlayedAuto, AsPlayedTime = AsPlayedTime,
+            AsPlayedFormat = AsPlayedSettings().AsPlayedFormat,
         };
         _main.State.Settings.Save(u);
+        _main.AsPlayedAuto.Forget();   // the settings changed: read today's and yesterday's file again
         Load();
         var verified = _keyVerified; _keyVerified = false;
         OnUi(() => Flash(verified ? "Settings saved. The API key was checked with Anthropic and works." : "Settings saved successfully.", 4000));

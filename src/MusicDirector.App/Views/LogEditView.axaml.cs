@@ -199,6 +199,21 @@ public partial class LogEditView : UserControl
                 items.Add(why);
             }
         }
+        if (row.CanSetAir)
+        {
+            if (items.Count > 0) items.Add(new Separator());
+            var missed = new MenuItem { Header = "Did not air", IsEnabled = !row.DidNotAir };
+            missed.Click += async (_, _) => await _vm.DidNotAirRow(row);
+            var airedAt = new MenuItem { Header = "Aired at…" };
+            airedAt.Click += async (_, _) => await _vm.AiredAtRow(row);
+            items.Add(missed); items.Add(airedAt);
+            if (row.Entry.AirStatus is not null)
+            {
+                var reset = new MenuItem { Header = "Reset (as scheduled)" };
+                reset.Click += async (_, _) => await _vm.ResetAirRow(row);
+                items.Add(reset);
+            }
+        }
         if (_vm.ClockOf(row) is { } clk)
         {
             if (items.Count > 0) items.Add(new Separator());

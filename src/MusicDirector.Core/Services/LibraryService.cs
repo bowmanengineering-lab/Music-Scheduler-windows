@@ -468,7 +468,7 @@ public sealed class LibraryService
     public List<PlayRow> SongPlays(Tenant t, string songId)
     {
         using var c = _db.Open();
-        return Db.Rows(c, "SELECT l.schedule_date, e.scheduled_time FROM schedule_entries e JOIN schedule_logs l ON e.log_id = l.id WHERE e.song_id = @s AND l.station_id = @st ORDER BY l.schedule_date, e.position",
+        return Db.Rows(c, "SELECT l.schedule_date, COALESCE(e.played_at, e.scheduled_time) FROM schedule_entries e JOIN schedule_logs l ON e.log_id = l.id WHERE e.song_id = @s AND l.station_id = @st AND COALESCE(e.air_status, '') <> 'missed' ORDER BY l.schedule_date, e.position",
                 new { s = songId, st = t.StationId })
             .Select(r => new PlayRow(Db.ParseDate(r[0]) ?? default, Db.ParseDateTime(r[1]))).ToList();
     }

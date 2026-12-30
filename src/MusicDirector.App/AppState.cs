@@ -109,6 +109,7 @@ public sealed class AppState : IDisposable
     public AiApplyService AiApply { get; private set; } = null!;
     public FaaiService Faai { get; private set; } = null!;
     public ChunkSyncService ChunkSync { get; private set; } = null!;
+    public AsPlayedService AsPlayed { get; private set; } = null!;
     public IntroDetector Intros { get; } = new(IntroDetector.DefaultModelDir);
     public List<string> StartupNotes { get; private set; } = new();
 
@@ -193,6 +194,7 @@ public sealed class AppState : IDisposable
         AiApply = new AiApplyService(db);
         Faai = new FaaiService(db, settings);
         ChunkSync = new ChunkSyncService(db);
+        AsPlayed = new AsPlayedService(db, settings);
         ActiveBpmJob = null; ActiveIntroJob = null;
         Preferences.DatabasePath = Db.Path;
         SavePrefs();

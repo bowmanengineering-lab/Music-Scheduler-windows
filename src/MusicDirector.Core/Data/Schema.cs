@@ -232,6 +232,18 @@ public static class Schema
         ("station_rules", "station_id", "VARCHAR DEFAULT NULL"),
         ("schedule_logs", "station_id", "VARCHAR DEFAULT NULL"),
         ("app_settings", "tenancy_migrated", "INTEGER DEFAULT 0"),
+        // As-played reconciliation: what actually aired. played_at is the real air time, air_status NULL (not reconciled) / played / missed
+        // (scheduled but did not air), air_manual set when a person made the call (the automatic pass never overwrites it).
+        ("schedule_entries", "played_at", "DATETIME DEFAULT NULL"),
+        ("schedule_entries", "air_status", "VARCHAR DEFAULT NULL"),
+        ("schedule_entries", "air_manual", "BOOLEAN DEFAULT 0"),
+        ("app_settings", "as_played_system", "VARCHAR DEFAULT 'futuri'"),
+        ("app_settings", "as_played_folder", "VARCHAR DEFAULT ''"),
+        ("app_settings", "as_played_file", "VARCHAR DEFAULT ''"),
+        ("app_settings", "as_played_format", "JSON DEFAULT NULL"),
+        ("app_settings", "as_played_auto", "BOOLEAN DEFAULT 0"),
+        ("app_settings", "as_played_time", "VARCHAR DEFAULT '02:00'"),
+        ("app_settings", "as_played_last_run", "VARCHAR DEFAULT ''"),
     };
 
     private static readonly (string Name, string Table, string Columns, bool Unique)[] Indexes =

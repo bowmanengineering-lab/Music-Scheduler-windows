@@ -240,7 +240,7 @@ public static class Engine
         foreach (var chunk in logDates.Keys.Chunk(500))
         {
             using var cmd = Db.Cmd(c, "");
-            cmd.CommandText = $"SELECT song_id, hour, log_id FROM schedule_entries WHERE log_id IN ({Db.InList(cmd, chunk)}) AND song_id IS NOT NULL AND hour IS NOT NULL";
+            cmd.CommandText = $"SELECT song_id, hour, log_id FROM schedule_entries WHERE log_id IN ({Db.InList(cmd, chunk)}) AND song_id IS NOT NULL AND hour IS NOT NULL AND COALESCE(air_status, '') <> 'missed'";
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
@@ -250,6 +250,14 @@ public static class Engine
             }
         }
         return result;
+    }
+
+    /// <summary>An entry of a neighbouring day as it really aired, in memory only (never save the result): one that did not air loses its song (the slot stays),
+    /// one that aired at another time takes that time.</summary>
+    public static void AsAired(ScheduleEntry e)
+    {
+        if (e.AirStatus == "missed") e.SongId = null;
+        else if (e.PlayedAt is not null) e.ScheduledTime = e.PlayedAt;
     }
 
     /// <summary>The artist cards' protection links for a group, two-way.</summary>
@@ -268,7 +276,7 @@ public static class Engine
     public static Dictionary<string, DateTime> StationLastPlays(SqliteConnection c, string stationId)
     {
         var d = new Dictionary<string, DateTime>();
-        foreach (var row in Db.Rows(c, "SELECT e.song_id, MAX(e.scheduled_time) FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id WHERE l.station_id = @s AND e.song_id IS NOT NULL GROUP BY e.song_id", new { s = stationId }))
+        foreach (var row in Db.Rows(c, "SELECT e.song_id, MAX(COALESCE(e.played_at, e.scheduled_time)) FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id WHERE l.station_id = @s AND e.song_id IS NOT NULL AND COALESCE(e.air_status, '') <> 'missed' GROUP BY e.song_id", new { s = stationId }))
         {
             var t = Db.ParseDateTime(row[1]);
             if (t is not null) d[row[0]!.ToString()!] = t.Value;
@@ -281,7 +289,7 @@ public static class Engine
     public static Dictionary<string, DateTime> StationLastPlaysBefore(SqliteConnection c, string stationId, DateTime before, string excludeEntryId)
     {
         var d = new Dictionary<string, DateTime>();
-        foreach (var row in Db.Rows(c, "SELECT e.song_id, MAX(e.scheduled_time) FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id WHERE l.station_id = @s AND e.song_id IS NOT NULL AND e.id <> @x AND e.scheduled_time < @b GROUP BY e.song_id",
+        foreach (var row in Db.Rows(c, "SELECT e.song_id, MAX(COALESCE(e.played_at, e.scheduled_time)) FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id WHERE l.station_id = @s AND e.song_id IS NOT NULL AND COALESCE(e.air_status, '') <> 'missed' AND e.id <> @x AND COALESCE(e.played_at, e.scheduled_time) < @b GROUP BY e.song_id",
                      new { s = stationId, x = excludeEntryId, b = before }))
         {
             var t = Db.ParseDateTime(row[1]);
@@ -367,6 +375,9 @@ public static class Engine
             var adjEntries = adjIds.Count > 0
                 ? Db.QueryIn<ScheduleEntry>(c, "SELECT * FROM schedule_entries WHERE log_id IN ({IN})", adjIds)
                 : new List<ScheduleEntry>();
+            // What really aired on the neighbouring days is what the rules look back (or ahead) at: a song that did not air leaves its slot empty, and a
+            // song that aired at another time counts at that time. In memory only: these entries are never saved.
+            foreach (var e in adjEntries) AsAired(e);
             foreach (var e in LogEntries.Concat(adjEntries))     // every music slot of the day and of its neighbours, empty ones too
                 if (e.ScheduledTime is not null && IsMusicEntry(e, Cats)) Hist.RegisterSlot(e.ScheduledTime.Value, e.Position);
             var placed = LogEntries.Concat(adjEntries)
@@ -540,7 +551,7 @@ public static class Engine
             var stats = new Dictionary<string, (long Count, DateTime? Last)>();
             using (var cmd = Db.Cmd(c, "", null, tx))
             {
-                cmd.CommandText = $"SELECT song_id, COUNT(id), MAX(scheduled_time) FROM schedule_entries WHERE song_id IN ({Db.InList(cmd, chunk)}) GROUP BY song_id";
+                cmd.CommandText = $"SELECT song_id, COUNT(id), MAX(COALESCE(played_at, scheduled_time)) FROM schedule_entries WHERE song_id IN ({Db.InList(cmd, chunk)}) AND COALESCE(air_status, '') <> 'missed' GROUP BY song_id";
                 using var r = cmd.ExecuteReader();
                 while (r.Read()) stats[r.GetString(0)] = (r.GetInt64(1), r.IsDBNull(2) ? null : Db.ParseDateTime(r.GetValue(2)));
             }
@@ -798,6 +809,7 @@ public static class Engine
                 Db.Insert(c, entry, tx);
                 newCount++;
             }
+            RefreshAirFields(c, oldTargets.Select(x => x.Item1), tx);
             foreach (var (e, tg) in oldTargets)
             {
                 e.RuleViolations = Violation.ToJsonArray(tg.Violations);
@@ -836,11 +848,32 @@ public static class Engine
         if (adjIds.Count == 0) return;
         foreach (var e in Db.QueryIn<ScheduleEntry>(c, "SELECT * FROM schedule_entries WHERE log_id IN ({IN})", adjIds))
         {
+            AsAired(e);
             if (e.ScheduledTime is null || !IsMusicEntry(e, ctx.Cats)) continue;
             ctx.Hist.RegisterSlot(e.ScheduledTime.Value, e.Position);
             if (e.SongId is null) continue;
             var song = ctx.SongById.GetValueOrDefault(e.SongId!) ?? LoadSong(c, e.SongId!, ctx);
             if (song is not null) ctx.Hist.Add(e.ScheduledTime.Value, e.Position, song, e.CategoryId, ctx.AdjRulesFor(e));
+        }
+    }
+
+    /// <summary>An entry loaded earlier is written back whole (Db.Update); what aired may have been reconciled in between (the as-played pass, a person's call),
+    /// so its three air columns are re-read from the database first and the write puts the same values back.</summary>
+    public static void RefreshAirFields(SqliteConnection c, IEnumerable<ScheduleEntry> entries, SqliteTransaction? tx)
+    {
+        var byId = entries.GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.ToList());
+        foreach (var chunk in byId.Keys.Chunk(500))
+        {
+            using var cmd = Db.Cmd(c, "", null, tx);
+            cmd.CommandText = $"SELECT id, played_at, air_status, air_manual FROM schedule_entries WHERE id IN ({Db.InList(cmd, chunk)})";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+                foreach (var e in byId[r.GetString(0)])
+                {
+                    e.PlayedAt = r.IsDBNull(1) ? null : Db.ParseDateTime(r.GetValue(1));
+                    e.AirStatus = r.IsDBNull(2) ? null : r.GetString(2);
+                    e.AirManual = !r.IsDBNull(3) && r.GetInt64(3) != 0;
+                }
         }
     }
 
@@ -881,6 +914,7 @@ public static class Engine
             var stillEmpty = StillEmpty(c, pairs.Select(p => p.Item1.Id), tx);
             int filled = 0;
             var affected = new HashSet<string>();
+            RefreshAirFields(c, pairs.Select(p => p.Item1), tx);
             foreach (var (e, tg) in pairs)
             {
                 if (!stillEmpty.Contains(e.Id)) continue;

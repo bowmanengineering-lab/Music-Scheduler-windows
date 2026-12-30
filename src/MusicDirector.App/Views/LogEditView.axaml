@@ -111,6 +111,7 @@
               </Button>
               <Button Classes="sm" Content="Rules audit" Command="{Binding SaveAuditCommand}" IsEnabled="{Binding !AuditBusy}" ToolTip.Tip="Save a report of what was scheduled and which rules were followed, to send for analysis" />
               <Button Classes="sm" Content="Send audit to support" Command="{Binding SendAuditToSupportCommand}" IsEnabled="{Binding !SendAuditBusy}" ToolTip.Tip="Send this day's rules audit to the licensing server so support can read it" />
+              <Button Classes="sm" Content="Reconcile with as-played…" Command="{Binding ReconcileAsPlayedCommand}" IsEnabled="{Binding !ReconcileBusy}" ToolTip.Tip="Move the history to the times the songs really aired, and drop plays that did not air, from the automation system's as-played file. The log as scheduled is not changed." />
               <Button Classes="sm" Content="Library" Command="{Binding OpenLibraryPanelCommand}" ToolTip.Tip="Open the song library panel (right-click a row and choose Replace for candidates)" />
               <Button Classes="sm primary" Content="Print / Send" Command="{Binding PrintSendLogCommand}" />
               <Button Classes="sm" Content="✕" Command="{Binding CloseLogCommand}" ToolTip.Tip="Close" />
@@ -254,6 +255,9 @@
               <Style Selector="DataGridRow">
                 <Setter Property="Opacity" Value="{Binding Opacity}" />
               </Style>
+              <Style Selector="TextBlock.missed">
+                <Setter Property="TextDecorations" Value="Strikethrough" />
+              </Style>
             </DataGrid.Styles>
             <DataGrid.Columns>
               <DataGridTextColumn Header="TIME" Binding="{Binding DisplayTime}" Width="90" FontFamily="Consolas" Foreground="{DynamicResource MdTextMuted}" />
@@ -269,6 +273,11 @@
               </DataGridTemplateColumn>
               <DataGridTextColumn Header="ARTIST" Binding="{Binding Artist}" Width="2*" Foreground="{DynamicResource MdTextMuted}" />
               <DataGridTextColumn Header="DUR" Binding="{Binding Dur}" Width="70" FontFamily="Consolas" />
+              <DataGridTemplateColumn Header="AIRED" Width="96">
+                <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                  <TextBlock Text="{Binding AiredText}" Classes.missed="{Binding DidNotAir}" Foreground="{Binding AiredColor, Converter={StaticResource HexBrush}}" FontFamily="Consolas" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="6,0" ToolTip.Tip="{Binding AiredTip}" />
+                </DataTemplate></DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
               <DataGridTextColumn Header="SCORE" Binding="{Binding Score}" Width="78" />
               <DataGridTemplateColumn Header="" Width="84">
                 <DataGridTemplateColumn.CellTemplate><DataTemplate>

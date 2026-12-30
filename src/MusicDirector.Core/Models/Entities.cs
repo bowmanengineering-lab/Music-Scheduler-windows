@@ -283,6 +283,15 @@ public sealed class ScheduleEntry : Entity
     [Col("rule_violations"), JsonCol] public JsonArray RuleViolations { get; set; } = new();
     [Col("was_manual")] public bool WasManual { get; set; }
     [Col("is_locked")] public bool IsLocked { get; set; }
+    /// <summary>When it really aired (from the as-played log or set by hand); null = as scheduled. History uses this in place of scheduled_time.</summary>
+    [Col("played_at")] public DateTime? PlayedAt { get; set; }
+    /// <summary>null = not reconciled, "played", or "missed" (scheduled but did not air: it no longer counts as a play).</summary>
+    [Col("air_status")] public string? AirStatus { get; set; }
+    /// <summary>A person set played_at / air_status; the automatic reconcile leaves the entry alone.</summary>
+    [Col("air_manual")] public bool AirManual { get; set; }
+
+    /// <summary>Back to "as scheduled" (a different song, or none, now sits here).</summary>
+    public void ClearAir() { PlayedAt = null; AirStatus = null; AirManual = false; }
 
     [NotMapped] public Song? Song { get; set; }
     [NotMapped] public Category? Category { get; set; }
@@ -315,6 +324,17 @@ public sealed class AppSettings : Entity
     [Col("mailgun_key_encrypted")] public string MailgunKeyEncrypted { get; set; } = "0";
     [Col("base_url_migrated")] public string BaseUrlMigrated { get; set; } = "0";
     [Col("tenancy_migrated")] public string TenancyMigrated { get; set; } = "0";
+    /// <summary>As-played log (what the automation system says aired): "futuri" (default), "playit" or "custom"; empty templates use the system's own.</summary>
+    [Col("as_played_system")] public string? AsPlayedSystem { get; set; } = "futuri";
+    [Col("as_played_folder")] public string? AsPlayedFolder { get; set; } = "";
+    [Col("as_played_file")] public string? AsPlayedFile { get; set; } = "";
+    /// <summary>The custom system's overrides: delimiter, hasHeader, timeColumn, artistColumn, titleColumn, timeFormats.</summary>
+    [Col("as_played_format"), JsonCol] public JsonNode? AsPlayedFormat { get; set; }
+    [Col("as_played_auto")] public bool AsPlayedAuto { get; set; }
+    /// <summary>HH:mm each day when the previous day's as-played file is reconciled automatically.</summary>
+    [Col("as_played_time")] public string? AsPlayedTime { get; set; } = "02:00";
+    /// <summary>Per station, the last day reconciled automatically: "stationId=yyyy-MM-dd" entries joined by ";".</summary>
+    [Col("as_played_last_run")] public string? AsPlayedLastRun { get; set; } = "";
 
     public bool PrintPageNumbersBool => PrintPageNumbers is "1" or "True" or "true";
     public int PrintEntriesPerPageInt => int.TryParse(PrintEntriesPerPage, out var n) ? n : 0;

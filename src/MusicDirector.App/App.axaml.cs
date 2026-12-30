@@ -60,8 +60,9 @@ public partial class App : Application
             vm.StartLicensing();
             vm.FolderWatch.Start();
             vm.AutoSchedule.Start();
+            vm.AsPlayedAuto.Start();
             _ = vm.CheckForUpdatesQuietly();
-            desktop.Exit += (_, _) => { vm.AutoSchedule.Dispose(); vm.FolderWatch.Dispose(); state.Dispose(); };
+            desktop.Exit += (_, _) => { vm.AutoSchedule.Dispose(); vm.AsPlayedAuto.Dispose(); vm.FolderWatch.Dispose(); state.Dispose(); };
         }
         base.OnFrameworkInitializationCompleted();
     }

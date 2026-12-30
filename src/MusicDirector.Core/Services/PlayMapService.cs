@@ -34,7 +34,7 @@ public sealed class PlayMapService
 
         // what the logs hold
         var rows = Db.Rows(c, @"SELECT l.schedule_date, e.hour, e.song_id FROM schedule_entries e JOIN schedule_logs l ON l.id = e.log_id
-                                WHERE l.station_id = @s AND l.schedule_date >= @a AND l.schedule_date <= @b AND e.song_id IS NOT NULL",
+                                WHERE l.station_id = @s AND l.schedule_date >= @a AND l.schedule_date <= @b AND e.song_id IS NOT NULL AND COALESCE(e.air_status, '') <> 'missed'",
             new { s = t.StationId, a = Db.FormatDate(from), b = Db.FormatDate(to) });
         var counts = new Dictionary<(DateOnly, int), int>();
         foreach (var r in rows)

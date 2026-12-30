@@ -52,6 +52,12 @@ public sealed partial class EntryRow : ObservableObject
     public double Opacity => IsMusic || IsEventItem ? 1 : 0.55;
     public bool ShowPick => IsUnscheduled;
     public bool ShowReplace => IsMusic && HasSong;
+    /// <summary>What really aired (the as-played reconcile or a person's call): the time, "did not air", or nothing when it was never reconciled.</summary>
+    public bool DidNotAir => Entry.AirStatus == "missed";
+    public string AiredText => DidNotAir ? "did not air" : Entry.AirStatus == "played" ? (Entry.PlayedAt is { } p ? p.ToString("HH:mm:ss") : "as scheduled") : "";
+    public string AiredTip => Entry.AirStatus is null ? "" : (Entry.AirManual ? "Set by hand. " : "From the as-played log. ") + (DidNotAir ? "This play does not count against the song." : "");
+    public string AiredColor => DidNotAir ? Converters.Ink.Danger : Entry.PlayedAt is { } p2 && Entry.ScheduledTime is { } s && p2 != s ? Converters.Ink.Text : Converters.Ink.Muted;
+    public bool CanSetAir => IsMusic && HasSong;
     public List<FlagChip> Flags
     {
         get
@@ -474,6 +480,78 @@ public sealed partial class LogEditViewModel : ViewModelBase
 
     [RelayCommand]
     private void GoToUnscheduled(EntryRow row) { ShowUnscheduled = false; Highlight(row); }
+
+    // ── What aired (the as-played log) ──
+    [ObservableProperty] private bool _reconcileBusy;
+
+    /// <summary>Find the as-played file for this day (a picker when it is not where the settings say), show what reconciling would do, and apply it when asked.</summary>
+    [RelayCommand]
+    private async Task ReconcileAsPlayed()
+    {
+        if (Log is null || ReconcileBusy) return;
+        var date = Log.Log.ScheduleDate; var t = _main.Tenant; var svc = _main.State.AsPlayed;
+        ReconcileBusy = true;
+        try
+        {
+            var rp = await Task.Run(() => svc.ResolvePath(t, date));
+            var path = rp.Path;
+            if (path is null || !await Task.Run(() => File.Exists(path)))
+            {
+                var why = rp.Path is null ? $"The as-played file for {date:yyyy-MM-dd} cannot be located from the settings ({rp.Problem})." : $"There is no as-played file at {rp.Path}";
+                if (!await Dialogs.ConfirmAsync(why + "\n\nChoose the file to reconcile with?", "Reconcile with as-played", "Choose file…")) return;
+                path = await Dialogs.PickFileAsync($"As-played file for {date:yyyy-MM-dd}", new[] { Dialogs.CsvType, Dialogs.TextType, Avalonia.Platform.Storage.FilePickerFileTypes.All }, rp.Path);
+                if (path is null) return;
+            }
+            var file = path;
+            var plan = await Task.Run(() => svc.PlanFromFile(t, date, file));
+            if (plan.RowCount == 0)
+            {
+                await Dialogs.AlertAsync("No lines could be read from that file." + (plan.Problems.Count > 0 ? "\nFirst problem: " + plan.Problems[0] : ""), "Reconcile with as-played");
+                return;
+            }
+            if (!await AsPlayedDialog.ShowAsync(plan, file)) return;
+            var r = await Task.Run(() => svc.Apply(plan));
+            await ReloadLog();
+            Flash($"Reconciled: {r.Moved} moved, {r.Missed} did not air.");
+        }
+        catch (Exception e) { await Dialogs.AlertAsync("The as-played reconcile failed: " + e.Message); }
+        finally { ReconcileBusy = false; }
+    }
+
+    [RelayCommand]
+    public async Task DidNotAirRow(EntryRow row) => await SetAir(row, "missed", null);
+
+    /// <summary>"Aired at…": a time of day (the day is the entry's own, or the next/previous one when it is hours away).</summary>
+    [RelayCommand]
+    public async Task AiredAtRow(EntryRow row)
+    {
+        if (row.Entry.ScheduledTime is not { } sched) return;
+        var initial = (row.Entry.PlayedAt ?? sched).ToString("HH:mm:ss");
+        var text = await Dialogs.PromptAsync($"What time did \"{row.Title}\" air? (HH:mm or HH:mm:ss)", "Aired at", initial);
+        if (text is null) return;
+        if (!TimeOnly.TryParseExact(text.Trim(), new[] { "H:mm:ss", "H:mm", "HHmmss", "HHmm" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var tod))
+        { await Dialogs.AlertAsync("Enter the time as HH:mm or HH:mm:ss, for example 07:48:47."); return; }
+        var at = sched.Date + tod.ToTimeSpan();
+        if (at < sched.AddHours(-12)) at = at.AddDays(1); else if (at > sched.AddHours(12)) at = at.AddDays(-1);   // around midnight
+        await SetAir(row, "played", at);
+    }
+
+    [RelayCommand]
+    public async Task ResetAirRow(EntryRow row)
+    {
+        if (Log is null) return;
+        var t = _main.Tenant;
+        try { await Task.Run(() => _main.State.AsPlayed.ClearAir(t, row.Id)); await ReloadLog(); }
+        catch (Exception e) { Error = e.Message; }
+    }
+
+    private async Task SetAir(EntryRow row, string status, DateTime? at)
+    {
+        if (Log is null) return;
+        var t = _main.Tenant;
+        try { await Task.Run(() => _main.State.AsPlayed.SetAir(t, row.Id, status, at)); await ReloadLog(); }
+        catch (Exception e) { Error = e.Message; }
+    }
 
     [RelayCommand]
     private async Task PrintSendLog()

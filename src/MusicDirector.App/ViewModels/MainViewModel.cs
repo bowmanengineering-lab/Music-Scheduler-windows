@@ -29,6 +29,9 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Automatic scheduling: at a set time, days that have no log yet are scheduled.</summary>
     public AutoScheduleManager AutoSchedule { get; }
 
+    /// <summary>The as-played log: reconciles the logs with what aired, by itself when Settings says so.</summary>
+    public AsPlayedAutoService AsPlayedAuto { get; }
+
     public MainViewModel(AppState state)
     {
         State = state;
@@ -36,6 +39,7 @@ public sealed partial class MainViewModel : ObservableObject
         AutoSchedule = new AutoScheduleManager(state, () => !LicenseGate);
         AutoSchedule.Finished += line => OnUiPost(() => ShowTransient("Automatic scheduling: " + line));
         FolderWatch = new FolderWatchManager(state, () => !LicenseGate);
+        AsPlayedAuto = new AsPlayedAutoService(() => state.AsPlayed, () => state.Tenant, () => !LicenseGate && !state.LicensingDisabled);
         FolderWatch.Imported += n => OnUiPost(() => ShowTransient($"Folder watch: {n} new song{(n == 1 ? "" : "s")} added to the library."));
         RefreshStations();
         if (state.StartupNotes.Count > 0) Notice = string.Join(" ", state.StartupNotes);

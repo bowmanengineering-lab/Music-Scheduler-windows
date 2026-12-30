@@ -61,6 +61,13 @@ public sealed class SettingsService
         public string MailgunApiKey { get; set; } = "";     // empty = keep
         public string MailgunDomain { get; set; } = "";
         public string AppBaseUrl { get; set; } = "";
+        // As-played log (null = keep what is saved)
+        public string? AsPlayedSystem { get; set; }
+        public string? AsPlayedFolder { get; set; }
+        public string? AsPlayedFile { get; set; }
+        public JsonNode? AsPlayedFormat { get; set; }
+        public bool? AsPlayedAuto { get; set; }
+        public string? AsPlayedTime { get; set; }
     }
 
     public AppSettings Save(Update u)
@@ -79,6 +86,13 @@ public sealed class SettingsService
             var problem = Export.ExportPaths.ExportPathProblem(value, _db.Path);
             if (problem is not null) throw new DomainException($"{label}: {problem}");
         }
+        if (u.AsPlayedSystem is not null && u.AsPlayedSystem.Trim().ToLowerInvariant() is not ("futuri" or "playit" or "custom"))
+            throw new DomainException("As-played log: the automation system must be Futuri, PlayIt or Custom.");
+        if (u.AsPlayedTime is not null && !TimeOnly.TryParseExact(u.AsPlayedTime.Trim(), new[] { "HH:mm", "H:mm" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
+            throw new DomainException("As-played log: enter the daily time as HH:mm, for example 02:00.");
+        foreach (var (label, value) in new[] { ("folder", u.AsPlayedFolder), ("file name", u.AsPlayedFile) })
+            if (!string.IsNullOrWhiteSpace(value) && Services.AsPlayedService.Expand(value, DateOnly.FromDateTime(DateTime.Today), "STN", "X").Problem is { } tokenProblem)
+                throw new DomainException($"As-played log {label}: {tokenProblem}");
         s.MusicFolder = u.MusicFolder.Trim();
         s.ScanErrorCsvPath = u.ScanErrorCsvPath.Trim();
         s.AbyssmediaBpmPath = u.AbyssmediaBpmPath.Trim();
@@ -96,9 +110,33 @@ public sealed class SettingsService
         if (u.MailgunApiKey.Trim().Length > 0) s.MailgunApiKey = Secrets.Encrypt(u.MailgunApiKey.Trim());
         if (u.MailgunDomain.Trim().Length > 0) s.MailgunDomain = u.MailgunDomain.Trim();
         if (base_.Length > 0) s.AppBaseUrl = base_;
+        if (u.AsPlayedSystem is not null) s.AsPlayedSystem = u.AsPlayedSystem.Trim().ToLowerInvariant();
+        if (u.AsPlayedFolder is not null) s.AsPlayedFolder = u.AsPlayedFolder.Trim();
+        if (u.AsPlayedFile is not null) s.AsPlayedFile = u.AsPlayedFile.Trim();
+        if (u.AsPlayedFormat is not null) s.AsPlayedFormat = u.AsPlayedFormat;
+        if (u.AsPlayedAuto is not null) s.AsPlayedAuto = u.AsPlayedAuto.Value;
+        if (u.AsPlayedTime is not null) s.AsPlayedTime = TimeOnly.ParseExact(u.AsPlayedTime.Trim(), new[] { "HH:mm", "H:mm" }, System.Globalization.CultureInfo.InvariantCulture).ToString("HH:mm");
         using var c = _db.Open();
         Db.Update(c, s);
         return s;
+    }
+
+    /// <summary>Remember that a station's day was reconciled automatically (only that column is written, so a settings save in between is not undone).</summary>
+    public void SetAsPlayedLastRun(string stationId, DateOnly day)
+    {
+        using var c = _db.Open();
+        var raw = Db.Scalar(c, "SELECT as_played_last_run FROM app_settings ORDER BY rowid LIMIT 1")?.ToString() ?? "";
+        var parts = raw.Split(';', StringSplitOptions.RemoveEmptyEntries).Where(p => !p.StartsWith(stationId + "=")).ToList();
+        parts.Add(stationId + "=" + day.ToString("yyyy-MM-dd"));
+        Db.Execute(c, "UPDATE app_settings SET as_played_last_run = @v WHERE id = (SELECT id FROM app_settings ORDER BY rowid LIMIT 1)", new { v = string.Join(";", parts) });
+    }
+
+    /// <summary>The last day reconciled automatically for a station, from the stored text.</summary>
+    public static DateOnly? AsPlayedLastRunFor(string? raw, string stationId)
+    {
+        foreach (var p in (raw ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+            if (p.StartsWith(stationId + "=") && DateOnly.TryParseExact(p[(stationId.Length + 1)..], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)) return d;
+        return null;
     }
 
     public sealed record ScanErrorRecord(string CutId, string Title, string Artist, string Category, string Duration, List<string> Errors);
