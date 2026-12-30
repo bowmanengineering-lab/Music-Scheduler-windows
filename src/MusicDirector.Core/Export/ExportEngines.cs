@@ -33,6 +33,9 @@ public sealed class ExportEntry
     public bool TimeMarker { get; set; }
     public bool HardMarker { get; set; }
     public int TargetSeconds { get; set; }
+    /// <summary>What the line is (an ExportKind): only the printed log carries anything but songs.</summary>
+    public string Kind { get; set; } = ExportKind.Song;
+    public bool IsSong => Kind == ExportKind.Song;
 
     public string Field(string key) => key switch
     {
@@ -40,15 +43,39 @@ public sealed class ExportEntry
         "cut_id" => CutId,
         "title" => Title,
         "artist" => Artist,
-        "duration_sec" => ExportEngines.FmtDuration(DurationSec, "seconds"),
-        "duration_mmss" => ExportEngines.FmtDuration(DurationSec, "MM:SS"),
+        "duration_sec" => !IsSong && DurationSec <= 0 ? "" : ExportEngines.FmtDuration(DurationSec, "seconds"),   // a note or time sync has no length: blank, not 0:00
+        "duration_mmss" => !IsSong && DurationSec <= 0 ? "" : ExportEngines.FmtDuration(DurationSec, "MM:SS"),
         "category_code" => CategoryCode,
         "category_name" => CategoryName,
         "bpm" => Bpm is > 0 ? Bpm.Value.ToString(CultureInfo.InvariantCulture) : "",
         "key" => Key,
         "file_path" => FilePath,
         "position" => Position.ToString(CultureInfo.InvariantCulture),
+        "kind" => ExportKind.Label(Kind),
         _ => "",
+    };
+}
+
+/// <summary>The kinds of line the printed log shows (the other exports only ever have songs, and FAAI breaknotes/timesyncs).</summary>
+public static class ExportKind
+{
+    public const string Song = "song", SpotBreak = "spot_break", News = "news", Liner = "liner", Jingle = "jingle", Sweeper = "sweeper",
+        Promo = "promo", Faai = "faai", Timesync = "timesync", Note = "note", Empty = "empty";
+
+    public static readonly string[] All = { Song, SpotBreak, News, Liner, Jingle, Sweeper, Promo, Faai, Timesync, Note, Empty };
+
+    public static string Label(string kind) => kind switch
+    {
+        Song => "Song", SpotBreak => "Spot Break", News => "News", Liner => "Liner", Jingle => "Jingle", Sweeper => "Sweeper",
+        Promo => "Promo", Faai => "Breaknote", Timesync => "Time Sync", Note => "Note", Empty => "Unscheduled", _ => kind,
+    };
+
+    /// <summary>The plural used in the printed subtitle ("24 spot breaks").</summary>
+    public static string Plural(string kind, int n) => kind switch
+    {
+        Song => n == 1 ? "song" : "songs", SpotBreak => n == 1 ? "spot break" : "spot breaks", Faai => n == 1 ? "breaknote" : "breaknotes",
+        Timesync => n == 1 ? "time sync" : "time syncs", Empty => n == 1 ? "unscheduled slot" : "unscheduled slots", Note => n == 1 ? "note" : "notes",
+        _ => Label(kind).ToLowerInvariant(),   // news, liner, jingle, sweeper, promo read the same either way
     };
 }
 
@@ -107,6 +134,9 @@ public static class ExportEngines
         ["key"] = "Musical Key",
         ["file_path"] = "File Path",
     };
+
+    /// <summary>The fields a printed log can show: the export fields plus the line's kind.</summary>
+    public static readonly IReadOnlyDictionary<string, string> PrintFields = CustomFields.Concat(new[] { new KeyValuePair<string, string>("kind", "Kind") }).ToDictionary(kv => kv.Key, kv => kv.Value);
 
     public sealed record FieldSpec(string Field, string Label, string Width = "");
 
@@ -441,7 +471,7 @@ public static class ExportEngines
     }
 
     /// <summary>Normalise a stored field list (dicts or bare field names); unknown fields are dropped.</summary>
-    public static List<FieldSpec> NormalizeFieldList(JsonNode? fields, bool keepWidth = false)
+    public static List<FieldSpec> NormalizeFieldList(JsonNode? fields, bool keepWidth = false, bool print = false)
     {
         var outList = new List<FieldSpec>();
         if (fields is not JsonArray arr) return outList;
@@ -455,7 +485,7 @@ public static class ExportEngines
                 label = o["label"] is JsonValue lv && lv.TryGetValue<string>(out var ls) ? ls : null;
                 if (keepWidth) width = SafeCssWidth(o["width"]);
             }
-            if (key is null || !CustomFields.ContainsKey(key)) continue;
+            if (key is null || !(print ? PrintFields : CustomFields).ContainsKey(key)) continue;
             outList.Add(new FieldSpec(key, string.IsNullOrWhiteSpace(label) ? key : label!, width));
         }
         return outList;
@@ -465,10 +495,12 @@ public static class ExportEngines
     public static string Esc(string? v) => (v ?? "").Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;").Replace("'", "&#x27;");
 
     public static string EnginePrintHtml(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station,
-        string header = "", JsonNode? columns = null, bool pageNumbers = true, int entriesPerPage = 0)
+        string header = "", JsonNode? columns = null, bool pageNumbers = true, int entriesPerPage = 0, bool fullLog = false)
     {
+        // fullLog: the entries are every line of the log (PrintEntries), so non-song lines get their own look, the hours get a separator and the subtitle counts each kind;
+        // without it (and with songs only) the page is the plain track list the web app prints
         var dateStr = logDate.ToString("dddd, MMMM dd, yyyy", CultureInfo.InvariantCulture);
-        var cols = columns is not null ? NormalizeFieldList(columns, keepWidth: true) : new List<FieldSpec>();
+        var cols = columns is not null ? NormalizeFieldList(columns, keepWidth: true, print: true) : new List<FieldSpec>();
         if (cols.Count == 0) cols = DefaultPrintColumns.ToList();
         var titleText = Esc(string.IsNullOrEmpty(header) ? $"{station} — Music Log" : header);
         dateStr = Esc(dateStr);
@@ -485,19 +517,27 @@ public static class ExportEngines
             : "";
         var th = string.Concat(cols.Select(c => (c.Width.Length > 0 ? $"<th style=\"width:{Esc(c.Width)}\">" : "<th>") + Esc(c.Label) + "</th>"));
         var body = new StringBuilder();
+        int? carryHour = null;
         for (int p = 0; p < pages.Count; p++)
         {
             var pageLabel = pageNumbers ? $"<div class=\"page-num\">Page {p + 1} of {pages.Count}</div>" : "";
             var rows = new StringBuilder();
             int i = 0;
+            int? lastHour = null;
             foreach (var e in pages[p])
             {
-                var rowClass = i % 2 == 1 ? " class=\"even\"" : "";
+                if (fullLog && e.Hour is { } hr && hr != lastHour)
+                {
+                    rows.Append($"<tr class=\"hour\"><td colspan=\"{cols.Count}\">{hr:00}:00{(hr == carryHour ? " (continued)" : "")}</td></tr>\n");   // same rule as the printer layout: an hour that runs on to the next page is named again there
+                    lastHour = hr;
+                }
+                var rowClass = e.IsSong ? (i % 2 == 1 ? " class=\"even\"" : "") : $" class=\"kind kind-{Esc(e.Kind)}\"";
                 rows.Append("<tr").Append(rowClass).Append('>');
                 foreach (var c in cols) rows.Append("<td>").Append(Esc(e.Field(c.Field))).Append("</td>");
                 rows.Append("</tr>\n");
-                i++;
+                if (e.IsSong) i++;   // stripes count songs only
             }
+            carryHour = lastHour ?? carryHour;
             var breakClass = p < pages.Count - 1 && entriesPerPage > 0 ? " class=\"page-break\"" : "";
             body.Append($"\n{pageLabel}\n<table{breakClass}>\n<thead><tr>{th}</tr></thead>\n<tbody>{rows}</tbody>\n</table>");
         }
@@ -511,13 +551,25 @@ public static class ExportEngines
         sb.Append("  th { background: #222; color: #fff; text-align: left; padding: 5px 8px; font-size: 10pt; white-space: nowrap; }\n");
         sb.Append("  td { padding: 4px 8px; border-bottom: 1px solid #ddd; font-size: 10pt; vertical-align: top; }\n");
         sb.Append("  tr.even td { background: #f7f7f7; }\n");
+        if (fullLog)
+            sb.Append("  tr.kind td { background: #ececec; color: #555; font-style: italic; }\n  tr.kind-empty td { color: #999; }\n  tr.hour td { background: #fff; color: #222; font-weight: bold; font-size: 9pt; border-bottom: 2px solid #222; padding-top: 8px; }\n");
         sb.Append("  .footer { font-size: 9pt; color: #777; margin-top: 6px; }").Append(pageNumCss).Append(pageBreakCss).Append('\n');
         sb.Append("  @media print {\n    body { margin: 10mm; }\n    @page { margin: 10mm; }\n  }\n</style>\n</head>\n<body>\n");
         sb.Append($"<h1>{titleText}</h1>\n");
-        sb.Append($"<div class=\"subtitle\">{dateStr} &nbsp;·&nbsp; {entries.Count} tracks</div>\n");
+        sb.Append($"<div class=\"subtitle\">{dateStr} &nbsp;·&nbsp; {(fullLog || entries.Any(x => !x.IsSong) ? SubtitleCounts(entries) : entries.Count + " tracks")}</div>\n");
         sb.Append(body).Append('\n');
         sb.Append("<div class=\"footer\">Generated by Music Director</div>\n</body>\n</html>");
         return sb.ToString();
+    }
+
+    /// <summary>"312 songs · 24 spot breaks · 24 news" as HTML: each kind that is in the log, songs first.</summary>
+    public static string SubtitleCounts(IReadOnlyList<ExportEntry> entries) => CountsText(entries).Replace(" · ", " &nbsp;·&nbsp; ");
+
+    public static string CountsText(IReadOnlyList<ExportEntry> entries)
+    {
+        var parts = ExportKind.All.Select(k => (Kind: k, N: entries.Count(e => e.Kind == k))).Where(x => x.N > 0 || x.Kind == ExportKind.Song)
+            .Select(x => $"{x.N} {ExportKind.Plural(x.Kind, x.N)}");
+        return string.Join(" · ", parts);
     }
 
     public static char SafeDelimiter(string? delimiter)

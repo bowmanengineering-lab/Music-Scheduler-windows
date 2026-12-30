@@ -827,6 +827,57 @@ public sealed class ScheduleService
         return list;
     }
 
+    /// <summary>Every position of the log in order, for the printed copy: songs as in the exports, and the lines that have no song (spot breaks, news, liners, jingles,
+    /// sweepers, promos, FAAI breaknotes, timesyncs, notes) with their label and planned length, and an unfilled music slot as "— unscheduled —" so the hole shows.</summary>
+    public static List<ExportEntry> BuildPrintEntries(LogView view)
+    {
+        var list = new List<ExportEntry>();
+        foreach (var ev in view.Entries.OrderBy(x => x.Entry.Position))
+        {
+            var e = ev.Entry;
+            var time = e.ScheduledTime?.ToString("HH:mm:ss") ?? "";
+            if (e.Song is not null)
+            {
+                var cat = e.Category ?? e.Song.Category;
+                list.Add(new ExportEntry
+                {
+                    ScheduledTime = time, CutId = e.Song.CutId ?? "", Title = e.Song.Title ?? "", Artist = e.Song.Artist?.Name ?? "",
+                    DurationSec = e.Song.DurationMs / 1000, CategoryCode = cat?.ShortCode ?? "", CategoryName = cat?.Name ?? "",
+                    Bpm = e.Song.Bpm > 0 ? e.Song.Bpm : null, Key = e.Song.Key ?? "", FilePath = e.Song.FilePath ?? "", Position = e.Position, Hour = e.Hour,
+                });
+                continue;
+            }
+            var ecat = e.Category;
+            string Label(string fallback) => ev.EventTitle.Length > 0 ? ev.EventTitle : fallback;
+            string kind, title;
+            switch (ev.PositionType)
+            {
+                case "spot_break": kind = ExportKind.SpotBreak; title = ev.EventTitle.Length > 0 ? "Spot Break — " + ev.EventTitle : "Spot Break"; break;
+                case "news": kind = ExportKind.News; title = Label("News"); break;
+                case "liner": kind = ExportKind.Liner; title = Label("Liner"); break;
+                case "jingle": kind = ExportKind.Jingle; title = Label("Jingle"); break;
+                case "sweeper": kind = ExportKind.Sweeper; title = Label("Sweeper"); break;
+                case "promo": kind = ExportKind.Promo; title = Label("Promo"); break;
+                case "faai": kind = ExportKind.Faai; title = ev.EventTitle.Length > 0 ? "Breaknote — " + ev.EventTitle : "Breaknote"; break;
+                case "timesync":
+                    kind = ExportKind.Timesync;
+                    var off = Math.Max(0, ev.OffsetSeconds);
+                    title = $"Time sync :{off / 60:00}:{off % 60:00} ({(ev.HardSync ? "hard" : "soft")})";
+                    break;
+                case "note": kind = ExportKind.Note; title = ev.Notes.Length > 0 ? ev.Notes : Label("Note"); break;
+                case "" or "music": kind = ExportKind.Empty; title = "— unscheduled —"; break;
+                default: kind = ExportKind.Note; title = ev.Notes.Length > 0 ? ev.Notes : Label(ev.PositionType); break;   // a position type this build does not know: still shown
+            }
+            bool timed = kind is not (ExportKind.Note or ExportKind.Timesync or ExportKind.Empty);
+            list.Add(new ExportEntry
+            {
+                ScheduledTime = time, Title = title, DurationSec = timed ? ev.BreakDurationMs / 1000 : 0, Kind = kind,
+                CategoryCode = ecat?.ShortCode ?? "", CategoryName = ecat?.Name ?? "", Position = e.Position, Hour = e.Hour,
+            });
+        }
+        return list;
+    }
+
     /// <summary>Where this station's exports go: a configured folder gets one subfolder per station
     /// (named after its short code); a configured file is used as is.</summary>
     private string StationOutputPath(string outputPath, Tenant t)
@@ -926,7 +977,19 @@ public sealed class ScheduleService
         StationService.RequireLicensed(_db, t.StationId);
         var s = _settings.Get();
         var view = GetLog(t, logId);
-        return ExportEngines.EnginePrintHtml(BuildExportEntries(view), view.Log.ScheduleDate, view.Log.StationName ?? "",
-            s.PrintHeader ?? "", s.PrintColumns, s.PrintPageNumbersBool, s.PrintEntriesPerPageInt);
+        return ExportEngines.EnginePrintHtml(BuildPrintEntries(view), view.Log.ScheduleDate, view.Log.StationName ?? "",
+            s.PrintHeader ?? "", s.PrintColumns, s.PrintPageNumbersBool, s.PrintEntriesPerPageInt, fullLog: true);
+    }
+
+    /// <summary>The logs as the printer prints them (every line of each log, in the given order) with the configured print settings.</summary>
+    public PrintJob BuildPrintJob(Tenant t, IReadOnlyList<string> logIds)
+    {
+        StationService.RequireLicensed(_db, t.StationId);
+        if (logIds.Count == 0) throw new DomainException("No logs to print");
+        var s = _settings.Get();
+        var cols = ExportEngines.NormalizeFieldList(s.PrintColumns, keepWidth: true, print: true);
+        if (cols.Count == 0) cols = ExportEngines.DefaultPrintColumns.ToList();
+        var logs = logIds.Select(id => { var v = GetLog(t, id); return new PrintLog(v.Log.ScheduleDate, v.Log.StationName ?? "", BuildPrintEntries(v)); }).ToList();
+        return new PrintJob(s.PrintHeader ?? "", cols, s.PrintPageNumbersBool, s.PrintEntriesPerPageInt, logs);
     }
 }

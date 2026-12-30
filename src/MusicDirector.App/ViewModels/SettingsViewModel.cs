@@ -74,6 +74,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     public List<FormatChoice> Formats { get; } = ExportEngines.FormatTypes.Values.Select(f => new FormatChoice(f.Key, f.Label)).ToList();
     public List<AvailableField> AvailableFields { get; } = ExportEngines.CustomFields.Select(kv => new AvailableField(kv.Key, kv.Value)).ToList();
+    public List<AvailableField> AvailablePrintFields { get; } = ExportEngines.PrintFields.Select(kv => new AvailableField(kv.Key, kv.Value)).ToList();
     public List<DelimiterChoice> Delimiters { get; } = new() { new(",", ", comma"), new("\t", "⇥ tab"), new("|", "| pipe"), new(";", "; semicolon") };
 
     [ObservableProperty] private string _musicFolder = "";
@@ -255,7 +256,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             foreach (var f in ExportEngines.NormalizeFieldList(fields)) CustomFields.Add(new FieldChip(f.Field, f.Label));
             CustomDelimiter = Delimiters.FirstOrDefault(d => d.Value == delim) ?? Delimiters[0];
             PrintColumns.Clear();
-            foreach (var f in ExportEngines.NormalizeFieldList(s.PrintColumns, keepWidth: true)) PrintColumns.Add(new FieldChip(f.Field, f.Label, f.Width));
+            foreach (var f in ExportEngines.NormalizeFieldList(s.PrintColumns, keepWidth: true, print: true)) PrintColumns.Add(new FieldChip(f.Field, f.Label, f.Width));
             ApiKeySet = key.Length > 0; ApiKeyMasked = Core.Security.SecretStore.Mask(key); ApiKeyChangeMode = false; NewApiKey = ""; RevealedKey = "";
             MailgunKeySet = mg.Length > 0; MailgunKeyMasked = mg.Length > 4 ? new string('•', 8) + mg[^4..] : new string('•', mg.Length);
             MailgunKeyChangeMode = false; NewMailgunKey = ""; MailgunDomain = s.MailgunDomain; AppBaseUrl = s.AppBaseUrl;

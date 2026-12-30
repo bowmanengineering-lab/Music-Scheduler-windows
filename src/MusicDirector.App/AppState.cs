@@ -20,6 +20,10 @@ public sealed class AppState : IDisposable
         public string? StationId { get; set; }
         public bool PrintSendFile { get; set; } = true;
         public bool PrintDoPrint { get; set; }
+        /// <summary>Print / Send: the printer last chosen (falls back to the system default when it is gone), landscape, and whether the browser preview was chosen (null: preview only when no printer is installed).</summary>
+        public string? PrintPrinter { get; set; }
+        public bool PrintLandscape { get; set; }
+        public bool? PrintPreview { get; set; }
         public string? ImportBaseFolder { get; set; }
         public string? FilenamePattern { get; set; }
         public string? Theme { get; set; }   // "system" (default), "light", "dark"
