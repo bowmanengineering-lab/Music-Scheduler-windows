@@ -6,10 +6,10 @@ namespace MusicDirector.App.Views;
 
 public partial class MainWindow : Window
 {
-    /// <summary>An item in one of the top bar menus: go to the page named in its Tag.</summary>
+    /// <summary>One of the Schedule tab strip's action buttons (they are not pages): the action named in its Tag.</summary>
     private void OnNavMenuClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (sender is not MenuItem { Tag: string page } || DataContext is not MainViewModel vm) return;
+        if (sender is not Control { Tag: string page } || DataContext is not MainViewModel vm) return;
         if (page == "unschedule") _ = UnscheduleFromMenu(vm);
         else if (page == "reconcile") _ = vm.ReconcileAsPlayedAsync();
         else vm.NavigateToCommand.Execute(page);

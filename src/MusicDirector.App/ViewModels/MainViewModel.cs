@@ -95,10 +95,14 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool IsSchedule => Page == "schedule";
     public bool IsLog => Page == "log";
-    // the menus in the top bar: a group is lit while any of its pages is showing
+    // the headings in the top bar: a group is lit while any of its pages is showing, and its pages are the tab strip below
     public bool IsScheduleGroup => IsSchedule || IsLog || IsGrid || IsClocks || IsRules;
     public bool IsLibraryGroup => IsLibrary || IsArtists || IsCategories || IsEvents || IsImport;
-    public bool IsToolsGroup => IsAi || IsUtils;
+    public bool IsToolsGroup => IsAi || IsIntros || IsUtils;
+    /// <summary>Detect Intros is reached from AI Tools: it lights that tab.</summary>
+    public bool IsAiTab => IsAi || IsIntros;
+    /// <summary>The tab strip is there only while a page of a group is open (Settings, Admin and the like have none).</summary>
+    public bool HasTabs => IsScheduleGroup || IsLibraryGroup || IsToolsGroup;
     public bool IsGrid => Page == "grid";
     public bool IsLibrary => Page == "library";
     public bool IsClocks => Page == "clocks";
@@ -115,7 +119,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnPageChanged(string value)
     {
-        foreach (var p in new[] { nameof(IsScheduleGroup), nameof(IsLibraryGroup), nameof(IsToolsGroup), nameof(IsSchedule), nameof(IsLog), nameof(IsGrid), nameof(IsLibrary), nameof(IsClocks), nameof(IsEvents), nameof(IsRules), nameof(IsCategories), nameof(IsArtists), nameof(IsImport), nameof(IsAi), nameof(IsIntros), nameof(IsUtils), nameof(IsSettings), nameof(IsAdmin) })
+        foreach (var p in new[] { nameof(IsScheduleGroup), nameof(IsLibraryGroup), nameof(IsToolsGroup), nameof(IsAiTab), nameof(HasTabs), nameof(IsSchedule), nameof(IsLog), nameof(IsGrid), nameof(IsLibrary), nameof(IsClocks), nameof(IsEvents), nameof(IsRules), nameof(IsCategories), nameof(IsArtists), nameof(IsImport), nameof(IsAi), nameof(IsIntros), nameof(IsUtils), nameof(IsSettings), nameof(IsAdmin) })
             OnPropertyChanged(p);
     }
 

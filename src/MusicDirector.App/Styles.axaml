@@ -159,6 +159,28 @@
   <Style Selector="Button.nav.active /template/ ContentPresenter">
     <Setter Property="BorderBrush" Value="{DynamicResource MdInk}" />
   </Style>
+  <!-- the tab strip under the top bar: the same quiet buttons as the headings, the selected tab marked by an accent underline -->
+  <Style Selector="Button.tab">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
+    <Setter Property="BorderThickness" Value="0,0,0,2" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Padding" Value="10,5,10,4" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="CornerRadius" Value="0" />
+  </Style>
+  <Style Selector="Button.tab:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MdBorder}" />
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource MdText}" />
+  </Style>
+  <Style Selector="Button.tab.active">
+    <Setter Property="Foreground" Value="{DynamicResource MdText}" />
+  </Style>
+  <Style Selector="Button.tab.active /template/ ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource MdAccent}" />
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource MdText}" />
+  </Style>
   <Style Selector="Border.badge">
     <Setter Property="CornerRadius" Value="0" />
     <Setter Property="Padding" Value="5,1" />
