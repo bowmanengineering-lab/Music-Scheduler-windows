@@ -302,9 +302,27 @@
         <TextBlock Classes="muted" Text="{Binding $parent[Window].DataContext.LicenseMachine, StringFormat='Machine: {0}'}" />
         <TextBlock Classes="mono" Text="{Binding $parent[Window].DataContext.LicenseInstallId, StringFormat='Install ID: {0}'}" />
         <StackPanel Orientation="Horizontal" Spacing="8">
-          <Button Classes="sm" Content="Check now" Command="{Binding $parent[Window].DataContext.RetryLicenseCommand}" />
+          <Button Classes="sm" Content="Check license now" Command="{Binding $parent[Window].DataContext.CheckLicenseNowCommand}" />
           <TextBlock Classes="muted" Text="{Binding $parent[Window].DataContext.LicenseLastCheckText}" VerticalAlignment="Center" />
         </StackPanel>
+        <TextBlock Text="{Binding LicenseInstallStatus, StringFormat='Installation: {0}'}" Margin="0,6,0,0" />
+        <TextBlock Classes="muted" Text="{Binding LicenseCheckedText}" />
+        <TextBlock Classes="label" Text="STATIONS" Margin="0,8,0,0" />
+        <Grid ColumnDefinitions="2*,1.4*,1.3*,3*" ColumnSpacing="10">
+          <TextBlock Classes="muted" Text="Station" /><TextBlock Grid.Column="1" Classes="muted" Text="Group" /><TextBlock Grid.Column="2" Classes="muted" Text="Status" /><TextBlock Grid.Column="3" Classes="muted" Text="Detail" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding LicenseRows}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:StationLicenseRow">
+              <Grid ColumnDefinitions="2*,1.4*,1.3*,3*" ColumnSpacing="10" Margin="0,2">
+                <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="1" Text="{Binding Group}" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="2" Text="{Binding Status}" Foreground="{Binding Color}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="3" Classes="muted" Text="{Binding Detail}" TextWrapping="Wrap" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
       </StackPanel>
     </Border>
   </StackPanel>

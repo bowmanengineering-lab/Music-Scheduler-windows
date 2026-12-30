@@ -40,6 +40,36 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         _main = main;
         PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Busy)) OnPropertyChanged(nameof(CanSave)); };
+        // the station list follows the license checks (a finished check, or a check that changed a station); the handlers let go of themselves once this page is gone
+        var weak = new WeakReference<SettingsViewModel>(this);
+        System.ComponentModel.PropertyChangedEventHandler? onProp = null; Action? onChanged = null;
+        onProp = (_, e) => { if (e.PropertyName is nameof(MainViewModel.LicenseChecking) or nameof(MainViewModel.LicenseLastCheckText)) { if (weak.TryGetTarget(out var vm)) vm.RefreshLicensing(); else main.PropertyChanged -= onProp; } };
+        onChanged = () => { if (weak.TryGetTarget(out var vm)) vm.RefreshLicensing(); else main.StationLicensesChanged -= onChanged; };
+        main.PropertyChanged += onProp; main.StationLicensesChanged += onChanged;
+    }
+
+    // ── Licensing: install status and one row per station ──
+    public ObservableCollection<StationLicenseRow> LicenseRows { get; } = new();
+    [ObservableProperty] private string _licenseInstallStatus = "";
+    [ObservableProperty] private string _licenseCheckedText = "";
+
+    /// <summary>The install-level line, the last check time and the station rows; read now from the database and the preferences.</summary>
+    public void RefreshLicensing()
+    {
+        try
+        {
+            var prefs = _main.State.Preferences;
+            var status = _main.State.LicensingDisabled ? "Licensing is off in this run."
+                : _main.LicenseGate ? _main.LicenseTitle : "Authorized";
+            var checkedText = prefs.LicenseCheckedAt is { } at ? $"Last checked {at.ToLocalTime():yyyy-MM-dd HH:mm}" : "Not checked yet";
+            var rows = StationLicensing.LicenseRows(_main.State.Db).Select(r => new StationLicenseRow(r)).ToList();
+            OnUi(() =>
+            {
+                LicenseInstallStatus = status; LicenseCheckedText = checkedText;
+                LicenseRows.Clear(); foreach (var r in rows) LicenseRows.Add(r);
+            });
+        }
+        catch { }
     }
 
     public List<FormatChoice> Formats { get; } = ExportEngines.FormatTypes.Values.Select(f => new FormatChoice(f.Key, f.Label)).ToList();
@@ -95,6 +125,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     public override Task OnActivatedAsync()
     {
+        RefreshLicensing();
         // the start-up check may already have found a newer build
         if (_main.AvailableUpdate is { } u && AvailableUpdate is null) { AvailableUpdate = u; UpdateStatus = $"Version {u.VersionText} is available; you have {CurrentVersion}."; }
         else if (AvailableUpdate is null && _main.UpdateCheckMessage is { } msg && UpdateStatus == "Not checked yet.") UpdateStatus = msg;
@@ -429,4 +460,16 @@ public sealed partial class SettingsViewModel : ViewModelBase
             OnUi(() => { _main.RefreshStations(); Load(); Flash("New database created."); });
         });
     }
+}
+
+/// <summary>One station in the Licensing section of Settings (read-only).</summary>
+public sealed class StationLicenseRow
+{
+    public StationLicensing.LicenseRow Row { get; }
+    public StationLicenseRow(StationLicensing.LicenseRow row) => Row = row;
+    public string Name => Row.Code.Length > 0 ? $"{Row.Name} ({Row.Code})" : Row.Name;
+    public string Group => Row.Group;
+    public string Status => Row.Status;
+    public string Detail => Row.Detail;
+    public string Color => Row.Kind switch { "licensed" or "group-licensed" => "#3dbf7d", "pending" => "#e0a43c", _ => "#e5484d" };
 }

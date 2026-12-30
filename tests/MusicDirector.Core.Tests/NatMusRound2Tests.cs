@@ -68,7 +68,7 @@ public class NatMusRound2Tests
     [Fact]
     public void The_message_does_not_promise_that_a_check_in_lifts_the_block()
     {
-        Assert.Equal("This station needs a license before it can be scheduled, printed or exported. It is reported to the licensing server with the next license check-in; ask for a license for it.", StationService.NotLicensedMessage);
+        Assert.Equal("This station needs a license before it can be scheduled, printed or exported. It has been reported to the licensing server (pending). It unlocks at the next license check once it is authorized.", StationService.NotLicensedMessage);
         Assert.DoesNotContain("lift", StationService.NotLicensedMessage, StringComparison.OrdinalIgnoreCase);
     }
 

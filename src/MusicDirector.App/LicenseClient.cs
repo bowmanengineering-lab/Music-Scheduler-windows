@@ -4,12 +4,14 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MusicDirector.Core.Services;
 
 namespace MusicDirector.App;
 
 public enum LicenseStatus { Unknown, Pending, Authorized, Revoked, Unreachable }
 
-public sealed record LicenseCheck(LicenseStatus Status, string Message, bool IsNew = false, bool CloudBackup = false, string? BackupState = null, long? BackupMaxBytes = null);
+public sealed record LicenseCheck(LicenseStatus Status, string Message, bool IsNew = false, bool CloudBackup = false, string? BackupState = null, long? BackupMaxBytes = null,
+    IReadOnlyList<StationLicensing.StationDecision>? StationDecisions = null);   // the server's answer per station (authorized / pending / revoked); null from an older server
 
 /// <summary>Registers this installation with the licensing server and asks whether it has been
 /// authorized. No key: the install id is a GUID made on first run and kept in prefs; the server
@@ -37,7 +39,7 @@ public sealed class LicenseClient
 
     public static string HashSecret(string secret) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret))).ToLowerInvariant();
 
-    public static async Task<LicenseCheck> CheckInAsync(string installId, string? stations, CancellationToken ct = default, string? backupSecret = null)
+    public static async Task<LicenseCheck> CheckInAsync(string installId, string? stations, CancellationToken ct = default, string? backupSecret = null, IReadOnlyList<string>? stationNames = null, IReadOnlyList<(string Id, string Name, DateTime? CreatedAt)>? stationList = null)
     {
         try
         {
@@ -49,7 +51,9 @@ public sealed class LicenseClient
                 machineName = Environment.MachineName,
                 userName = Environment.UserName,
                 version = AppVersion(),
-                stations,
+                stations,                                                                                 // the old comma-joined list, for a server that predates per-station licensing
+                stationNames,                                                                             // the same names as an array: a name may hold a comma
+                stationList = stationList?.Select(x => new { id = x.Id, name = StationLicensing.ClipName(x.Name), createdAt = x.CreatedAt is { } t ? DateTime.SpecifyKind(t, t.Kind == DateTimeKind.Unspecified ? DateTimeKind.Utc : t.Kind).ToUniversalTime().ToString("o") : null }).ToList(),   // with each station's own id: a rename is then not a new station
                 backupSecretHash = string.IsNullOrEmpty(backupSecret) ? null : HashSecret(backupSecret),   // only the hash of the secret ever leaves this computer
             };
             using var resp = await Http.PostAsJsonAsync(BaseUrl + "/api/install/checkin", body, ct);
@@ -65,7 +69,8 @@ public sealed class LicenseClient
                 _ => LicenseStatus.Unreachable,
             };
             return new(status, r?.Message ?? (status == LicenseStatus.Unreachable ? "Unexpected reply from the licensing server." : ""), r?.IsNew ?? false,
-                status == LicenseStatus.Authorized && r?.Features?.CloudBackup == true, status == LicenseStatus.Authorized ? r?.BackupState : null, status == LicenseStatus.Authorized ? r?.BackupMaxBytes : null);
+                status == LicenseStatus.Authorized && r?.Features?.CloudBackup == true, status == LicenseStatus.Authorized ? r?.BackupState : null, status == LicenseStatus.Authorized ? r?.BackupMaxBytes : null,
+                status == LicenseStatus.Authorized ? StationLicensing.ParseReplyStations(text) : null);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception e)

@@ -74,15 +74,16 @@ public class StationLicenseTests
         using var env = new TestEnv();
         var res = new NatMusImporter(env.Db).Import(NatMusImporterTests.Synth(), env.T, new NatMusOptions());
         Assert.False(res.Licensed);
-        Assert.Contains("It cannot be scheduled until it is licensed.", res.Message);
+        Assert.Contains("It cannot be scheduled until it is licensed; a license check was requested.", res.Message);
         using var c = env.Db.Open();
         var group = Db.QueryOne<BroadcastGroup>(c, "SELECT * FROM broadcast_groups WHERE id = @g", new { g = res.GroupId })!;
         Assert.Equal(0, group.LicensedStations);                      // not NULL (= unlimited)
         Assert.False(group.LicenseManual);
         Assert.False(StationService.IsStationLicensed(c, res.StationId));
         Assert.True(StationService.IsStationLicensed(c, env.T.StationId));   // the existing station is untouched
-        // the same through the admin's way of giving a license: one licensed station in the group
-        Db.Execute(c, "UPDATE broadcast_groups SET licensed_stations = 1 WHERE id = @g", new { g = res.GroupId });
+        // the same through the admin's way of giving a license: one licensed station in the group (typed by hand, saved through the group form)
+        group.LicensedStations = 1; group.LicenseManual = true;
+        new StationService(env.Db).UpdateGroup(group);
         Assert.True(StationService.IsStationLicensed(c, res.StationId));
     }
 

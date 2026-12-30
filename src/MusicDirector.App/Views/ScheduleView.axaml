@@ -68,7 +68,7 @@
                   <ProgressBar Value="{Binding ProgressPct}" Maximum="100" Height="6" />
                 </StackPanel>
                 <Border Classes="banner-error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="danger" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
-                <Border Classes="banner" IsVisible="{Binding LicenseBlock, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding LicenseBlock}" TextWrapping="Wrap" /></Border>
+                <Border Classes="banner" IsVisible="{Binding LicenseBlock, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><StackPanel Spacing="6"><TextBlock Text="{Binding LicenseBlock}" TextWrapping="Wrap" /><Button Content="Check license now" Command="{Binding CheckLicenseNowCommand}" HorizontalAlignment="Left" /></StackPanel></Border>
                 <StackPanel IsVisible="{Binding HasResults}" Spacing="6">
                   <TextBlock Text="{Binding Summary}" FontSize="13" />
                   <ItemsControl ItemsSource="{Binding ExportFailures}">

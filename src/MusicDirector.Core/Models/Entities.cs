@@ -46,6 +46,8 @@ public sealed class Station : Entity
     [Col("faai_key_encrypted")] public string FaaiKeyEncrypted { get; set; } = "";
     /// <summary>The station's FAAI identifier; sent with the request, as FAAI needs it when the key is not tied to a single station.</summary>
     [Col("faai_station_identifier")] public string FaaiStationIdentifier { get; set; } = "";
+    /// <summary>What the licensing server last said about this station: "licensed", "pending" or "revoked". NULL = not managed by the server (the group's licensed count decides).</summary>
+    [Col("license_state")] public string? LicenseState { get; set; }
 }
 
 public sealed class Artist : Entity

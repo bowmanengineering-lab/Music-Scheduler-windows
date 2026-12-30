@@ -63,7 +63,21 @@ public sealed class UnscheduledGroup
 public sealed partial class ScheduleViewModel : ViewModelBase
 {
     private readonly MainViewModel _main;
-    public ScheduleViewModel(MainViewModel main) => _main = main;
+    public ScheduleViewModel(MainViewModel main)
+    {
+        _main = main;
+        // a license check that changed a station's state lifts or sets the banner; the handler lets go of itself once this page is gone
+        var weak = new WeakReference<ScheduleViewModel>(this); Action? h = null;
+        h = () => { if (weak.TryGetTarget(out var vm)) vm.RefreshLicenseBlock(); else main.StationLicensesChanged -= h; };
+        main.StationLicensesChanged += h;
+    }
+
+    private void RefreshLicenseBlock()
+    {
+        try { var block = _main.Tenant is { } t && !_main.State.Schedule.IsLicensed(t) ? StationService.NotLicensedMessage : ""; OnUi(() => LicenseBlock = block); } catch { }
+    }
+
+    [RelayCommand] private void CheckLicenseNow() => _main.RequestLicenseCheckSoon();
 
     public ObservableCollection<LogRow> Logs { get; } = new();
     public ObservableCollection<ClockChoice> Clocks { get; } = new();

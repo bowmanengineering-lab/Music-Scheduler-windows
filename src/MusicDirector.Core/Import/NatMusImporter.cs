@@ -70,7 +70,7 @@ public sealed class NatMusResult
     public bool Licensed { get; set; }
     public NatMusPreview Counts { get; set; } = new();
     public string Message => $"Created station {StationName}: {Counts.Categories} categories, {Counts.Artists} artists, {Counts.Songs} songs, {Counts.Clocks} clocks, {Counts.WeekGrids} week grids, "
-        + $"{Counts.RulesMapped} rules, {Counts.HistoryRows} plays seeded." + (Licensed ? "" : " It cannot be scheduled until it is licensed.");
+        + $"{Counts.RulesMapped} rules, {Counts.HistoryRows} plays seeded." + (Licensed ? "" : " It cannot be scheduled until it is licensed; a license check was requested.");
 }
 
 /// <summary>Builds a new station from a Natural Music backup. The plan is made first, in memory (so a preview is exactly what an import does), and
@@ -747,7 +747,8 @@ public sealed partial class NatMusImporter
         }
         var code = Code(name, 8);
         for (int k = 2; Db.Scalar(c, "SELECT 1 FROM stations WHERE short_code = @s", new { s = code }, tx) is not null; k++) code = Code(name, 8 - k.ToString().Length) + k;
-        var station = new Station { Name = name, ShortCode = code, MarketId = marketId };
+        // a station of its own library is reported to the licensing server as pending and stays locked until the server authorizes it
+        var station = new Station { Name = name, ShortCode = code, MarketId = marketId, LicenseState = options.OwnLibrary ? StationLicensing.Pending : null };
         Db.Insert(c, station, tx);
         Checkpoint?.Invoke("group");
         ct.ThrowIfCancellationRequested();

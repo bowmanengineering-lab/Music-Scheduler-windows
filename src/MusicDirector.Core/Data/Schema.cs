@@ -229,6 +229,7 @@ public static class Schema
         ("stations", "faai_url", "VARCHAR DEFAULT ''"),
         ("stations", "faai_key_encrypted", "VARCHAR DEFAULT ''"),
         ("stations", "faai_station_identifier", "VARCHAR DEFAULT ''"),
+        ("stations", "license_state", "VARCHAR DEFAULT NULL"),
         ("users", "scope_type", "VARCHAR DEFAULT NULL"),
         ("users", "scope_id", "VARCHAR DEFAULT NULL"),
         ("users", "invite_token", "VARCHAR DEFAULT NULL"),

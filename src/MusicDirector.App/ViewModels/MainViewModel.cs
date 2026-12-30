@@ -285,15 +285,32 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private Task RetryLicense() => CheckLicense(CancellationToken.None);
 
+    private bool _licenseRecheck;   // a check was asked for while one was running: the running one may have sent the station list before the change
+
+    /// <summary>Asks for a license check right away (a station was created, imported or renamed) instead of waiting for the loop; one already running
+    /// is followed by another, so the new name is sure to be reported. Does nothing when licensing is off.</summary>
+    public void RequestLicenseCheckSoon()
+    {
+        if (State.LicensingDisabled) return;
+        OnUiPost(() => { if (LicenseChecking) _licenseRecheck = true; else _ = CheckLicense(CancellationToken.None); });
+    }
+
+    /// <summary>The "Check license now" button next to a not-licensed message.</summary>
+    [RelayCommand]
+    private void CheckLicenseNow() => RequestLicenseCheckSoon();
+
+    /// <summary>Raised after a license check changed what the server says about a station, so open pages can read the gate again.</summary>
+    public event Action? StationLicensesChanged;
+
     private async Task CheckLicense(CancellationToken ct)
     {
         if (LicenseChecking || State.LicensingDisabled) return;
         LicenseChecking = true;
         try
         {
-            string? stations = null;
-            try { stations = string.Join(", ", State.Stations.ListStations().Select(s => s.Station.Name)); } catch { }
-            var r = await LicenseClient.CheckInAsync(State.EnsureInstallId(), stations, ct, State.EnsureBackupSecret());   // null when it could not be saved: then no hash is sent
+            string? stations = null; List<string>? names = null; List<(string Id, string Name, DateTime? CreatedAt)>? list = null;
+            try { list = StationLicensing.StationList(State.Db); names = list.Select(x => x.Name).ToList(); stations = string.Join(", ", names); } catch { }
+            var r = await LicenseClient.CheckInAsync(State.EnsureInstallId(), stations, ct, State.EnsureBackupSecret(), names, list);   // null when it could not be saved: then no hash is sent
             var prefs = State.Preferences;
             if (r.Status != LicenseStatus.Unreachable) _licenseMisses = 0;
             switch (r.Status)
@@ -303,6 +320,8 @@ public sealed partial class MainViewModel : ObservableObject
                     // licensed extras the server switched on (or off) for this install; the backup token arrives once, so it is kept
                     prefs.CloudBackupEnabled = r.CloudBackup; prefs.CloudBackupState = r.BackupState; prefs.CloudBackupMaxBytes = r.BackupMaxBytes;
                     State.SavePrefs();
+                    // what the server decided per station (an older server says nothing: nothing changes); kept in the database so it holds offline
+                    try { if (StationLicensing.ApplyDecisions(State.Db, r.StationDecisions) > 0) OnUiPost(() => StationLicensesChanged?.Invoke()); } catch { }
                     CloudBackups.NotifyChanged();   // an open Utils page follows the licence (feature switched on or off)
                     LicenseGate = false; LicenseTitle = "Authorized"; LicenseDetail = r.Message;
                     _ = RunAutoBackup();
@@ -334,7 +353,11 @@ public sealed partial class MainViewModel : ObservableObject
             LicenseLastCheckText = $"Last check {DateTime.Now:HH:mm:ss}";
             OnPropertyChanged(nameof(LicenseSummary));
         }
-        finally { LicenseChecking = false; }
+        finally
+        {
+            LicenseChecking = false;
+            if (_licenseRecheck) { _licenseRecheck = false; _ = CheckLicense(CancellationToken.None); }
+        }
     }
 
     private ViewModelBase Create(string page, object? parameter) => page switch

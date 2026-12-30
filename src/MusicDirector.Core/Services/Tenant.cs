@@ -59,7 +59,7 @@ public sealed class StationService
     }
 
     /// <summary>What a station without a licence is told whenever it is asked to schedule, print or export.</summary>
-    public const string NotLicensedMessage = "This station needs a license before it can be scheduled, printed or exported. It is reported to the licensing server with the next license check-in; ask for a license for it.";
+    public const string NotLicensedMessage = "This station needs a license before it can be scheduled, printed or exported. It has been reported to the licensing server (pending). It unlocks at the next license check once it is authorized.";
 
     /// <summary>The licensed-stations box of the Admin page: empty = unlimited (null), otherwise a whole number of 0 or more. Anything else is an error, never "unlimited".</summary>
     public static bool TryParseLicensedStations(string? text, out int? value)
@@ -71,11 +71,14 @@ public sealed class StationService
         return false;
     }
 
-    /// <summary>A station is licensed when its group has no limit (NULL), or when its place among the group's stations (oldest first, by creation order)
-    /// is within the group's licensed count. Always read live from the database, never cached: a license check-in or a manual authorization that
-    /// raises the group's count lifts the gate at once. A station that belongs to no group is not held back.</summary>
+    /// <summary>A station the licensing server has decided on (license_state set: "licensed", "pending" or "revoked") is licensed exactly when the server said
+    /// "licensed", whatever its group's count is (and that never unlocks its siblings). Otherwise it is licensed when its group has no limit (NULL), or when
+    /// its place among the group's stations (oldest first, by creation order) is within the group's licensed count. Always read live from the database,
+    /// never cached: a license check-in or a manual authorization lifts the gate at once. A station that belongs to no group is not held back.</summary>
     public static bool IsStationLicensed(SqliteConnection c, string stationId)
     {
+        if (Db.Scalar(c, "SELECT license_state FROM stations WHERE id = @id", new { id = stationId })?.ToString() is { Length: > 0 } state)
+            return state == StationLicensing.Licensed;
         var group = GroupOf(c, stationId);
         if (group is null) return true;
         var limit = Db.Scalar(c, "SELECT licensed_stations FROM broadcast_groups WHERE id = @g", new { g = group });
@@ -166,6 +169,10 @@ public sealed class StationService
         if (Db.Scalar(c, "SELECT 1 FROM broadcast_groups WHERE name = @n AND id != @id", new { n = g.Name, id = g.Id }) is not null)
             throw new DomainException($"A group named \"{g.Name}\" already exists.");
         Db.Update(c, g);
+        // a licensed count typed in by hand is the way to unlock a station without the server: it takes the group's stations off "pending" or "revoked" so the
+        // count decides again, and a later "pending" or "revoked" answer from the server is not applied to them while the count stays (StationLicensing.ApplyDecisions)
+        if (g.LicenseManual && g.LicensedStations is not null)
+            Db.Execute(c, "UPDATE stations SET license_state = NULL WHERE license_state IN (@p, @rv) AND market_id IN (SELECT m.id FROM markets m JOIN regions r ON r.id = m.region_id WHERE r.group_id = @g)", new { p = StationLicensing.Pending, rv = StationLicensing.Revoked, g = g.Id });
     }
 
     public void DeleteGroup(string groupId)

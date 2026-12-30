@@ -105,7 +105,7 @@ public sealed partial class AdminViewModel : ViewModelBase
             svc.UpdateStation(st, StationGroup.Id);
             if (st.Id == _main.State.Tenant?.StationId) _main.State.SetStation(st.Id);
         }
-        OnUi(() => { ShowStationForm = false; _main.RefreshStations(); });
+        OnUi(() => { ShowStationForm = false; _main.RefreshStations(); _main.RequestLicenseCheckSoon(); });   // a new or renamed station is reported to the licensing server now, not in up to 6 hours
         Load();
     });
 

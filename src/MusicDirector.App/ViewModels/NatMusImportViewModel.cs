@@ -186,7 +186,7 @@ public sealed partial class NatMusImportViewModel : ViewModelBase
             Status = res.Message;
             Notice = res.Message;
             Previewed = false;
-            OnUi(() => _main.RefreshStations());
+            OnUi(() => { _main.RefreshStations(); _main.RequestLicenseCheckSoon(); });
             if (await Dialogs.ConfirmAsync(res.Message + "\n\nSwitch to the new station now? (Then use \"Link audio files by cut id\" to point its songs at their files.)", "Station created", "Switch to it", "Stay here"))
                 _main.State.SetStation(res.StationId);
         }
@@ -226,6 +226,7 @@ public sealed partial class NatMusImportViewModel : ViewModelBase
             Report = UpdateText(r);
             Status = Notice = $"Updated {target.StationName}: {r.SongsAdded} songs added, {r.SongsChanged} changed, {r.PlaysToAdd} plays added.";
             Previewed = false;
+            _main.RequestLicenseCheckSoon();
         }
         catch (NatMusException e) { Error = e.Message; Status = ""; }
         catch (DomainException e) { Error = e.Message; Status = ""; }

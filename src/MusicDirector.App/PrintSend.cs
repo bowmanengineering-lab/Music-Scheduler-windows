@@ -33,6 +33,12 @@ public static class PrintSend
         var go = new Button { Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
         var blocked = !state.Stations.IsStationLicensed(tenant.StationId);   // read now, not remembered: it lifts as soon as a license is entered for the group in Admin
         if (blocked) { err.Text = StationService.NotLicensedMessage; err.IsVisible = true; }
+        var recheck = new Button { Content = "Check license now", IsVisible = blocked, HorizontalAlignment = HorizontalAlignment.Left };
+        recheck.Click += (_, _) =>
+        {
+            (owner.DataContext as ViewModels.MainViewModel)?.RequestLicenseCheckSoon();
+            recheck.Content = "License check requested; reopen this window in a moment"; recheck.IsEnabled = false;
+        };
         void Relabel()
         {
             bool s = send.IsChecked == true, p = print.IsChecked == true;
@@ -83,7 +89,7 @@ public static class PrintSend
             Children =
             {
                 new TextBlock { Text = "PRINT / SEND LOG", FontSize = 10, Foreground = Brushes.Gray, FontWeight = FontWeight.SemiBold },
-                send, print, go, err,
+                send, print, go, err, recheck,
                 new TextBlock { Text = "Print opens the log in your browser; use its Print command.", FontSize = 11, Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap },
             },
         };
