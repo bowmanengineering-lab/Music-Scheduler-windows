@@ -252,6 +252,8 @@ public sealed class StationService
         using var tx = c.BeginTransaction();
         Db.Execute(c, "DELETE FROM air_extras WHERE station_id = @s", new { s = stationId }, tx);
         Db.Execute(c, "DELETE FROM station_rules WHERE station_id = @s", new { s = stationId }, tx);
+        Db.Execute(c, "DELETE FROM import_keys WHERE station_id = @s", new { s = stationId }, tx);
+        Db.Execute(c, "DELETE FROM import_sources WHERE station_id = @s", new { s = stationId }, tx);
         Db.Execute(c, "DELETE FROM stations WHERE id = @s", new { s = stationId }, tx);
         tx.Commit();
     }

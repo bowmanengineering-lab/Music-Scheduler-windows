@@ -76,8 +76,11 @@ public sealed class NatMusResult
 /// <summary>Builds a new station from a Natural Music backup. The plan is made first, in memory (so a preview is exactly what an import does), and
 /// written in one transaction: a failure leaves nothing behind. Existing stations are never touched; with "own library" the new station gets a new
 /// broadcast group, so not even the library of another station is.</summary>
-public sealed class NatMusImporter
+public sealed partial class NatMusImporter
 {
+    /// <summary>The tag an imported rule carries (JSON field "origin"), so an update replaces those and leaves the rules a person added.</summary>
+    public const string RuleOrigin = "natural-music-import";
+
     public const string HistorySource = "natural-music-import";
     private const string UncategorizedMarker = "\u0001uncategorized";
 
@@ -104,6 +107,12 @@ public sealed class NatMusImporter
         public int SongsWithCutId;
         /// <summary>The Natural Music "Other" letter of a song: it becomes a keyword only when an imported rule is about that letter.</summary>
         public readonly Dictionary<Song, string> OtherOf = new();
+        // the Natural Music ids behind each planned row, kept in import_keys so a later backup finds the same rows again
+        public readonly Dictionary<Category, string> CategoryKey = new();
+        public readonly Dictionary<Artist, List<string>> ArtistKeys = new();
+        public readonly Dictionary<Song, string> SongKey = new();
+        public readonly Dictionary<Clock, string> ClockKey = new();
+        public string BackupDate = "";
     }
 
     private static readonly string[] Palette =
@@ -175,6 +184,7 @@ public sealed class NatMusImporter
         plan.StationCall = setup?.S("StationCall") ?? "";
         plan.StationName = (options.StationName ?? "").Trim().Length > 0 ? options.StationName!.Trim() : plan.StationCall.Length > 0 ? plan.StationCall : "Natural Music Import";
         rep.StationCall = plan.StationCall; rep.PlannedStationName = plan.StationName;
+        plan.BackupDate = setup?.S("LastBackUpDate") ?? "";
 
         var catMap = MapCategories(source, plan);
         ct.ThrowIfCancellationRequested();
@@ -255,7 +265,7 @@ public sealed class NatMusImporter
             else if (name.StartsWith("Manual Insert", StringComparison.OrdinalIgnoreCase)) plan.Report.Warnings.Add($"Category {code} \"{name}\" is imported as an ordinary category; no clock uses it (it is for songs placed by hand).");
             if (r.S("UseRules").Equals("CountDown", StringComparison.OrdinalIgnoreCase)) plan.Report.Skipped.Add($"Category {code} \"{name}\": the countdown / specific-order play is not supported (it is imported as a normal category).");
             plan.Categories.Add(cat);
-            map[code] = cat;
+            map[code] = cat; plan.CategoryKey[cat] = code;
         }
         return map;
     }
@@ -278,7 +288,7 @@ public sealed class NatMusImporter
             if (id.Length == 0 || name.Length == 0) continue;
             nat[id] = r;
             var key = LibraryService.ArtistNameKey(name);
-            if (byKey.TryGetValue(key, out var same)) { byId[id] = same; merged++; continue; }
+            if (byKey.TryGetValue(key, out var same)) { byId[id] = same; plan.ArtistKeys[same].Add(id); merged++; continue; }
             var a = new Artist { Name = name };
             var nv = r.S("NeverViolate"); var pf = r.S("Preferred");
             if ((nv.Length > 0 || pf.Length > 0) && (nv, pf) != common)
@@ -286,7 +296,7 @@ public sealed class NatMusImporter
                 a.Notes = $"Natural Music artist separation: never violate {(nv.Length > 0 ? nv : "-")}, preferred {(pf.Length > 0 ? pf : "-")}" + (r.S("Points").Length > 0 ? $", points {r.S("Points")}." : ".");
                 custom++;
             }
-            byKey[key] = a; byId[id] = a; plan.Artists.Add(a);
+            byKey[key] = a; byId[id] = a; plan.Artists.Add(a); plan.ArtistKeys[a] = new List<string> { id };
         }
         if (merged > 0) plan.Report.Warnings.Add($"{merged} artists had the same name as another one (ignoring case and spacing) and were merged.");
         if (common is { } c0)
@@ -419,7 +429,7 @@ public sealed class NatMusImporter
             if (r.S("Source2").Length > 0) notes.Add("second cut " + r.S("Source2"));
             if (r.S("LinerNote").Length > 0) notes.Add(r.S("LinerNote"));
             song.Notes = string.Join("; ", notes);
-            plan.Songs.Add(song); songMap[id] = song;
+            plan.Songs.Add(song); songMap[id] = song; plan.SongKey[song] = id;
         }
         if (usedUnknown) plan.Artists.Add(unknownArtist);
         rep.SongsSkipped = noTitle;
@@ -486,7 +496,7 @@ public sealed class NatMusImporter
                 pos.ClockId = clock.Id; pos.OrderIndex = order++; pos.OffsetSeconds = offset;
                 clock.Positions.Add(pos);
             }
-            clockMap[g.Key] = clock;
+            clockMap[g.Key] = clock; plan.ClockKey[clock] = g.Key;
             plan.Clocks.Add(clock);
         }
         // the same name twice would be confusing in the clock list
@@ -572,9 +582,10 @@ public sealed class NatMusImporter
         var hardRules = new List<JsonObject>(); var softRules = new List<(int Prio, JsonObject Rule)>();
         var made = new HashSet<string>();   // one rule per distinct kind, subject, limit and hardness: a row repeated in the backup makes no second rule
         int duplicates = 0;
+        static JsonObject Tag(JsonObject o) { o["origin"] = RuleOrigin; return o; }
         string Key(Rule r) => $"{r.Type}|{r.Attr}|{r.Value}|{r.To}|{r.Max}|{r.Min}|{r.Minutes}|{r.IsHard}";
-        bool Hard(Rule r) { r.IsHard = true; r.Enabled = true; r.Priority = 1000; if (!made.Add(Key(r))) { duplicates++; return false; } hardRules.Add(r.ToJson()); return true; }
-        bool Soft(Rule r, string points) { r.IsHard = false; r.Enabled = true; r.Priority = Prio(points); if (!made.Add(Key(r))) { duplicates++; return false; } softRules.Add((r.Priority.Value, r.ToJson())); return true; }
+        bool Hard(Rule r) { r.IsHard = true; r.Enabled = true; r.Priority = 1000; if (!made.Add(Key(r))) { duplicates++; return false; } hardRules.Add(Tag(r.ToJson())); return true; }
+        bool Soft(Rule r, string points) { r.IsHard = false; r.Enabled = true; r.Priority = Prio(points); if (!made.Add(Key(r))) { duplicates++; return false; } softRules.Add((r.Priority.Value, Tag(r.ToJson()))); return true; }
         int serial = 0;
         string Id(string kind) => $"nm_{kind}_{++serial}";
 
@@ -669,7 +680,7 @@ public sealed class NatMusImporter
         foreach (var h in hardRules) arr.Add(h);
         foreach (var (_, rule) in softRules.OrderBy(x => x.Prio)) arr.Add(rule);   // the rule list's order is the relaxation order: lowest priority first
         if (plan.Songs.Any(x => x.DaypartRestrictions.Count > 0))
-            arr.Add(new Rule { Id = "daypart", Type = "daypart", Label = "Daypart Restrictions", Enabled = true, IsHard = true, Priority = 1002 }.ToJson());
+            arr.Add(Tag(new Rule { Id = "daypart", Type = "daypart", Label = "Daypart Restrictions", Enabled = true, IsHard = true, Priority = 1002 }.ToJson()));
         rep.Skipped.Add("Rule sets are per hour in Natural Music; the app has one rule list per station, so only the main rule set is used.");
     }
 
@@ -828,6 +839,7 @@ public sealed class NatMusImporter
                     new { n = s.PlayCountTotal, l = s.LastScheduledAt, id = s.Id }, tx);
             plan.Report.HistoryRows = plan.History.Count;
         }
+        WriteImportMarker(c, tx, station.Id, plan, remap, source);   // where it came from, and the Natural Music id and imported values of every row: what a later update matches on
         Checkpoint?.Invoke("history");
         tx.Commit();
         var licensed = StationService.IsStationLicensed(c, station.Id);

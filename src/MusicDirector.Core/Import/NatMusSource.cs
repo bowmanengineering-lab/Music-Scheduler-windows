@@ -39,6 +39,8 @@ public interface INatMusSource
     IReadOnlyList<NatMusRow> Table(string name);
     /// <summary>Things the source could not or would not read (an unsupported linked table, say); shown as warnings.</summary>
     IReadOnlyList<string> Problems { get; }
+    /// <summary>The name of what was read (the backup file), kept with the station it made.</summary>
+    string SourceName { get; }
 }
 
 /// <summary>Tables held in memory (tests, and anything that already has the rows).</summary>
@@ -58,6 +60,7 @@ public sealed class MemoryNatMusSource : INatMusSource
     public void Prepare(IReadOnlyCollection<string> tables, int historyDays, CancellationToken ct) { }
 
     public IReadOnlyList<string> Problems { get; } = new List<string>();
+    public string SourceName { get; set; } = "memory";
 
     public IReadOnlyList<NatMusRow> Table(string name) => _tables.TryGetValue(name, out var l) ? l : new List<NatMusRow>();
 }
@@ -83,6 +86,7 @@ public sealed class NatMusFileSource : INatMusSource, IDisposable
     public TimeSpan Timeout { get; set; } = DefaultTimeout;
     /// <summary>The name of the database inside the archive (or the file picked), for messages.</summary>
     public string DatabaseName { get; }
+    public string SourceName { get; private set; } = "";
 
     private NatMusFileSource(string dir, string nmd, string name) { _dir = dir; _nmd = nmd; DatabaseName = name; }
 
@@ -110,7 +114,7 @@ public sealed class NatMusFileSource : INatMusSource, IDisposable
                 name = Path.GetFileName(path);
             }
             else throw new NatMusException("Pick the Natural Music backup (.zip) or its main database (.NMD).");
-            return new NatMusFileSource(dir, target, name);
+            return new NatMusFileSource(dir, target, name) { SourceName = Path.GetFileName(path) };
         }
         catch
         {

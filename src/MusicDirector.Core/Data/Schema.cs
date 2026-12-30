@@ -69,6 +69,17 @@ public static class Schema
             group_id TEXT NOT NULL, path_key TEXT NOT NULL, size INTEGER NOT NULL, ticks INTEGER NOT NULL,
             PRIMARY KEY (group_id, path_key)
         );
+        CREATE TABLE IF NOT EXISTS import_sources (
+            id VARCHAR NOT NULL, station_id VARCHAR NOT NULL, kind VARCHAR NOT NULL, source_name VARCHAR, source_station_call VARCHAR,
+            backup_date DATETIME, imported_at DATETIME, last_updated_at DATETIME,
+            PRIMARY KEY (id), UNIQUE (station_id, kind))
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS import_keys (
+            id VARCHAR NOT NULL, station_id VARCHAR NOT NULL, entity VARCHAR NOT NULL, external_id VARCHAR NOT NULL, local_id VARCHAR NOT NULL, snapshot VARCHAR, origin VARCHAR,
+            PRIMARY KEY (id), UNIQUE (station_id, entity, external_id))
+        """,
+        """
         CREATE TABLE IF NOT EXISTS watch_pending (
             id VARCHAR NOT NULL, group_id VARCHAR, category_id VARCHAR, song_id VARCHAR NOT NULL, added_at DATETIME, tries INTEGER DEFAULT 0,
             PRIMARY KEY (id))
@@ -203,6 +214,7 @@ public static class Schema
         ("app_settings", "print_page_numbers", "INTEGER DEFAULT 1"),
         ("app_settings", "print_entries_per_page", "INTEGER DEFAULT 0"),
         ("clock_positions", "is_break", "BOOLEAN DEFAULT 0"),
+        ("import_keys", "origin", "VARCHAR DEFAULT NULL"),
         ("clock_positions", "break_duration_ms", "INTEGER DEFAULT 0"),
         ("events", "starts_at_seconds", "INTEGER DEFAULT NULL"),
         ("schedule_entries", "clock_position_type", "VARCHAR DEFAULT NULL"),

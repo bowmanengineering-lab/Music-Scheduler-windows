@@ -8,14 +8,22 @@
       <TextBlock Classes="h2" Text="Import from Natural Music" />
       <TextBlock Classes="muted" TextWrapping="Wrap" Text="Builds a new station from a Natural Music backup (the .zip, or its main .NMD database): categories, artists, songs (without audio files), clocks, week grids, the main rules and, if you like, the recent play history. Existing stations are not changed. Reading these old Access files needs the 32-bit Jet provider that comes with Windows." />
       <Border Classes="banner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="danger" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
-      <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+      <StackPanel Orientation="Horizontal" Spacing="16" IsEnabled="{Binding !Working}">
+        <RadioButton GroupName="natmusmode" IsChecked="{Binding CreateMode}" Content="Create a new station" />
+        <RadioButton GroupName="natmusmode" IsChecked="{Binding UpdateMode}" Content="Update an existing station from a newer backup" />
+      </StackPanel>
+      <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8" IsEnabled="{Binding !Working}">
         <TextBlock Grid.Row="0" Text="Backup" VerticalAlignment="Center" />
         <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding FilePath}" Watermark="C:\...\backup.zip or the .NMD database" />
         <Button Grid.Row="0" Grid.Column="2" Content="Browse…" Command="{Binding BrowseCommand}" IsEnabled="{Binding !Working}" />
-        <TextBlock Grid.Row="1" Text="Station name" VerticalAlignment="Center" />
-        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding StationName}" Watermark="Empty = the station's call letters in the backup" />
-        <TextBlock Grid.Row="2" Text="Library" VerticalAlignment="Center" />
-        <StackPanel Grid.Row="2" Grid.Column="1" Spacing="4">
+        <TextBlock Grid.Row="1" Text="Station name" VerticalAlignment="Center" IsVisible="{Binding CreateMode}" />
+        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding StationName}" Watermark="Empty = the station's call letters in the backup" IsVisible="{Binding CreateMode}" />
+        <TextBlock Grid.Row="1" Text="Station" VerticalAlignment="Center" IsVisible="{Binding UpdateMode}" />
+        <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding UpdateStations}" SelectedItem="{Binding UpdateStation}" HorizontalAlignment="Stretch" IsVisible="{Binding UpdateMode}">
+          <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:UpdateStationChoice"><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Grid.Row="2" Text="Library" VerticalAlignment="Center" IsVisible="{Binding CreateMode}" />
+        <StackPanel Grid.Row="2" Grid.Column="1" Spacing="4" IsVisible="{Binding CreateMode}">
           <RadioButton GroupName="natmuslib" IsChecked="{Binding OwnLibrary}" Content="Its own library (a new group; nothing is shared with other stations)" />
           <RadioButton GroupName="natmuslib" IsChecked="{Binding ShareLibrary}" Content="Share the current group's library (its songs, artists and categories are added to it)" />
         </StackPanel>
@@ -25,11 +33,19 @@
           <TextBlock Text="days before the newest play in the backup (0 = none)" VerticalAlignment="Center" Classes="muted" />
         </StackPanel>
       </Grid>
+      <StackPanel Spacing="4" IsVisible="{Binding UpdateMode}" IsEnabled="{Binding !Working}">
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="Adds new songs, artists and categories and the plays since the last import. A song field changes only if you have not changed it in the app; files, deleted-in-the-backup songs and everything else of yours stay. Clocks, week grids and rules are not touched unless you tick them." />
+        <CheckBox IsChecked="{Binding UpdateClocks}" Content="Also re-import clocks and week grids (REPLACES the station's own)" />
+        <CheckBox IsChecked="{Binding UpdateRules}" Content="Also re-import rules (replaces the imported rules; rules you added are kept)" />
+        <CheckBox IsChecked="{Binding SwitchOffMissing}" Content="Switch off songs that are not in the newer backup (only ones this import made that nothing else uses)" />
+        <CheckBox IsChecked="{Binding AllowDifferentStation}" Content="This backup is from a different station: update anyway" />
+      </StackPanel>
       <StackPanel Orientation="Horizontal" Spacing="10">
         <Button Content="Preview" Command="{Binding PreviewCommand}" IsEnabled="{Binding CanRun}" />
-        <Button Classes="primary" Content="Import as a new station…" Command="{Binding ImportCommand}" IsEnabled="{Binding CanImport}" />
+        <Button Classes="primary" Content="{Binding RunLabel}" Command="{Binding ImportCommand}" IsEnabled="{Binding CanImport}" />
         <Button Content="Stop" Command="{Binding CancelRunCommand}" IsEnabled="{Binding CanCancel}" />
       </StackPanel>
+      <TextBlock Classes="danger" FontWeight="SemiBold" Text="{Binding Alert}" TextWrapping="Wrap" IsVisible="{Binding Alert, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <TextBox Text="{Binding Report}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" MaxHeight="360" FontFamily="Consolas" IsVisible="{Binding Report, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
