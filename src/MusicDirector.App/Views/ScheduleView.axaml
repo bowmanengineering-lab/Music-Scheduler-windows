@@ -42,7 +42,7 @@
             <StackPanel>
               <!-- Schedule tab -->
               <StackPanel Spacing="10">
-                <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,Auto,Auto">
+                <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,Auto,Auto,Auto">
                   <StackPanel Grid.Row="0" Grid.Column="0"><TextBlock Classes="label" Text="Start Date" /><CalendarDatePicker SelectedDate="{Binding StartDate, Converter={StaticResource Day}}" HorizontalAlignment="Stretch" Watermark="m/d/yyyy" />
                     <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,4,0,0"><Button Classes="xs" Content="Today" Command="{Binding StartTodayCommand}" /><Button Classes="xs" Content="Tomorrow" Command="{Binding StartTomorrowCommand}" /></StackPanel></StackPanel>
                   <StackPanel Grid.Row="0" Grid.Column="2"><TextBlock Classes="label" Text="Start Time" /><TextBox x:Name="StartTimeBox" Text="{Binding StartTime, Converter={StaticResource TimeText}, UpdateSourceTrigger=LostFocus}" Watermark="HH:mm" LostFocus="TimeBox_LostFocus" /></StackPanel>
@@ -51,6 +51,11 @@
                   <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,8,0,0"><TextBlock Classes="label" Text="End Time" /><TextBox x:Name="EndTimeBox" Text="{Binding EndTime, Converter={StaticResource TimeText}, UpdateSourceTrigger=LostFocus}" Watermark="HH:mm" LostFocus="TimeBox_LostFocus" /></StackPanel>
                   <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,8,0,0"><TextBlock Classes="label" Text="Clock" />
                     <ComboBox ItemsSource="{Binding Clocks}" SelectedItem="{Binding Clock}" HorizontalAlignment="Stretch">
+                      <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+                    </ComboBox>
+                  </StackPanel>
+                  <StackPanel Grid.Row="3" Grid.Column="0" Margin="0,8,0,0"><TextBlock Classes="label" Text="Grid" />
+                    <ComboBox ItemsSource="{Binding GridChoices}" SelectedItem="{Binding GridChoice}" HorizontalAlignment="Stretch" ToolTip.Tip="Automatic uses the grid assigned to each date (Log Grid page), else the default grid. Pick one to use it for every day of this run. A fixed Clock above overrides the grid.">
                       <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
                     </ComboBox>
                   </StackPanel>

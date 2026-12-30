@@ -204,8 +204,8 @@ public sealed class ScheduleService
 
     // ── Clock selection from the week grid ────────────────────────────────────
 
-    /// <summary>(main clock id, {hour: clock id}) from the default non-holiday grid; falls back to the
-    /// station's first clock. The main clock is the day's most common one.</summary>
+    /// <summary>(main clock id, {hour: clock id}) from the week grid that applies to the date: the one assigned to it (shortest range wins) or else the default non-holiday grid;
+    /// falls back to the station's first clock. The main clock is the day's most common one.</summary>
     public (string? MainClockId, Dictionary<int, string> HourMap) ClockMapForDate(Tenant t, DateOnly d)
     {
         using var c = _db.Open();
@@ -214,29 +214,62 @@ public sealed class ScheduleService
 
     public static (string?, Dictionary<int, string>) ClockMapForDate(SqliteConnection c, Tenant t, DateOnly d)
     {
-        var grid = Db.QueryOne<WeekGrid>(c, "SELECT * FROM week_grids WHERE station_id = @s AND is_default = 1 AND is_holiday = 0 LIMIT 1", new { s = t.StationId });
-        if (grid is not null && grid.Slots.Count == 168)
+        var p = ClockPlanForDate(c, t, d);
+        return (p.MainClockId, p.HourMap);
+    }
+
+    /// <summary>What a date's clocks are decided by: the main clock, the hour map, the grid used (null when the station has no usable grid) and the sentence for the result
+    /// ("" when the default grid was used in the ordinary way).</summary>
+    public sealed record ClockPlan(string? MainClockId, Dictionary<int, string> HourMap, GridChoice Choice);
+
+    /// <summary>The week grid for a date: gridIdOverride (a one-off choice of the person generating) if given, else the assignment that covers the date, else the default non-holiday grid.
+    /// A chosen grid with no usable clock falls back to the default grid, and that to the station's first clock.</summary>
+    public static GridChoice GridFor(SqliteConnection c, Tenant t, DateOnly d, string? gridIdOverride = null)
+    {
+        var def = Db.QueryOne<WeekGrid>(c, "SELECT * FROM week_grids WHERE station_id = @s AND is_default = 1 AND is_holiday = 0 LIMIT 1", new { s = t.StationId });
+        WeekGrid? want = null; GridAssignment? asg = null;
+        bool over = !string.IsNullOrEmpty(gridIdOverride);
+        if (over) want = Db.QueryOne<WeekGrid>(c, "SELECT * FROM week_grids WHERE id = @id AND station_id = @s", new { id = gridIdOverride, s = t.StationId }) ?? throw new NotFoundException("Grid not found");
+        else
         {
-            int dayIdx = RuleChecks.Weekday(d.ToDateTime(TimeOnly.MinValue));
-            var hourMap = new Dictionary<int, string>();
-            for (int h = 0; h < 24; h++)
-            {
-                var cid = grid.Slots[dayIdx * 24 + h];
-                if (!string.IsNullOrEmpty(cid)) hourMap[h] = cid;
-            }
-            if (hourMap.Count > 0)
-            {
-                var known = Db.QueryIn<Clock>(c, "SELECT id FROM clocks WHERE station_id = @s AND id IN ({IN})", hourMap.Values.Distinct(), new { s = t.StationId }).Select(x => x.Id).ToHashSet();
-                hourMap = hourMap.Where(kv => known.Contains(kv.Value)).ToDictionary(kv => kv.Key, kv => kv.Value);
-            }
+            asg = GridAssignments.Resolve(Db.Query<GridAssignment>(c, "SELECT * FROM grid_assignments WHERE station_id = @s", new { s = t.StationId }), d);
+            if (asg is not null) want = Db.QueryOne<WeekGrid>(c, "SELECT * FROM week_grids WHERE id = @id AND station_id = @s", new { id = asg.GridId, s = t.StationId });
+        }
+        if (want is null || (def is not null && want.Id == def.Id && !over)) return new GridChoice(def, want is null ? null : asg, false);   // the default grid assigned to a date: the date check says so, the generate message does not
+        if (HourMapOf(c, t, want, d).Count > 0) return new GridChoice(want, asg, over);
+        return new GridChoice(def, null, false, want.Name);
+    }
+
+    public static ClockPlan ClockPlanForDate(SqliteConnection c, Tenant t, DateOnly d, string? gridIdOverride = null)
+    {
+        var choice = GridFor(c, t, d, gridIdOverride);
+        if (choice.Grid is not null)
+        {
+            var hourMap = HourMapOf(c, t, choice.Grid, d);
             if (hourMap.Count > 0)
             {
                 var main = hourMap.Values.GroupBy(x => x).OrderByDescending(g => g.Count()).ThenBy(g => hourMap.First(kv => kv.Value == g.Key).Key).First().Key;
-                return (main, hourMap);
+                return new ClockPlan(main, hourMap, choice);
             }
         }
         var clock = Db.QueryOne<Clock>(c, "SELECT * FROM clocks WHERE station_id = @s ORDER BY rowid LIMIT 1", new { s = t.StationId });
-        return (clock?.Id, new Dictionary<int, string>());
+        return new ClockPlan(clock?.Id, new Dictionary<int, string>(), new GridChoice(null, null, false));
+    }
+
+    /// <summary>The grid's clock for each hour of the date's weekday, leaving out empty hours and clocks the station does not have.</summary>
+    private static Dictionary<int, string> HourMapOf(SqliteConnection c, Tenant t, WeekGrid grid, DateOnly d)
+    {
+        var hourMap = new Dictionary<int, string>();
+        if (grid.Slots.Count != 168) return hourMap;
+        int dayIdx = RuleChecks.Weekday(d.ToDateTime(TimeOnly.MinValue));
+        for (int h = 0; h < 24; h++)
+        {
+            var cid = grid.Slots[dayIdx * 24 + h];
+            if (!string.IsNullOrEmpty(cid)) hourMap[h] = cid;
+        }
+        if (hourMap.Count == 0) return hourMap;
+        var known = Db.QueryIn<Clock>(c, "SELECT id FROM clocks WHERE station_id = @s AND id IN ({IN})", hourMap.Values.Distinct(), new { s = t.StationId }).Select(x => x.Id).ToHashSet();
+        return hourMap.Where(kv => known.Contains(kv.Value)).ToDictionary(kv => kv.Key, kv => kv.Value);
     }
 
     // ── Generation ────────────────────────────────────────────────────────────
@@ -248,6 +281,8 @@ public sealed class ScheduleService
         public DateOnly? EndDate { get; set; }
         public TimeOnly EndTime { get; set; } = new(23, 59);
         public string ClockId { get; set; } = "";
+        /// <summary>A one-off choice of week grid for every day of this run (empty = automatic: the grid assigned to each date, else the default). A ClockId, when given, still wins.</summary>
+        public string GridId { get; set; } = "";
         /// <summary>Only create a log for a day that has none: a day that already has one is skipped and never extended or re-exported (used by automatic scheduling).</summary>
         public bool CreateOnly { get; set; }
         /// <summary>After generating, fill every position the rules left empty with the song that fits best (fewest broken rules), before exporting.</summary>
@@ -286,6 +321,12 @@ public sealed class ScheduleService
             if (Db.Scalar(c0, "SELECT 1 FROM clocks WHERE id = @id AND station_id = @s", new { id = req.ClockId, s = t.StationId }) is null)
                 throw new NotFoundException("Clock not found");
         }
+        if (!string.IsNullOrEmpty(req.GridId))
+        {
+            using var c1 = _db.Open();
+            if (Db.Scalar(c1, "SELECT 1 FROM week_grids WHERE id = @id AND station_id = @s", new { id = req.GridId, s = t.StationId }) is null)
+                throw new NotFoundException("Grid not found");
+        }
         var rangeStart = req.ScheduleDate.ToDateTime(req.StartTime);
         var rangeEnd = end.ToDateTime(req.EndTime).AddMinutes(1);   // end time covers its whole minute; the engine's end is exclusive
         int total = end.DayNumber - req.ScheduleDate.DayNumber + 1;
@@ -295,7 +336,7 @@ public sealed class ScheduleService
         {
             ct.ThrowIfCancellationRequested();
             var day = d;
-            var result = await Task.Run(() => GenerateOneDay(t, day, req.ClockId, rangeStart, rangeEnd, req.CreateOnly, req.FillBestFit), ct);
+            var result = await Task.Run(() => GenerateOneDay(t, day, req.ClockId, rangeStart, rangeEnd, req.CreateOnly, req.FillBestFit, req.GridId), ct);
             results.Add(result);
             done++;
             onDay?.Invoke(result);
@@ -304,7 +345,7 @@ public sealed class ScheduleService
         return results;
     }
 
-    private DayResult GenerateOneDay(Tenant t, DateOnly d, string clockIdOverride, DateTime rangeStart, DateTime rangeEnd, bool createOnly = false, bool fillBestFit = false)
+    private DayResult GenerateOneDay(Tenant t, DateOnly d, string clockIdOverride, DateTime rangeStart, DateTime rangeEnd, bool createOnly = false, bool fillBestFit = false, string? gridId = null)
     {
         try
         {
@@ -315,13 +356,14 @@ public sealed class ScheduleService
                 if (Db.Scalar(cc, "SELECT 1 FROM schedule_logs WHERE station_id = @s AND schedule_date = @d", new { s = t.StationId, d = Db.FormatDate(d) }) is not null)
                     return new DayResult { Date = d, Status = "skipped", Message = "already scheduled" };
             }
-            string? clockId; Dictionary<int, string> hourMap;
+            string? clockId; Dictionary<int, string> hourMap; var gridNote = "";
             if (!string.IsNullOrEmpty(clockIdOverride)) { clockId = clockIdOverride; hourMap = new(); }
             else
             {
                 using var c = _db.Open();
                 Schema.EnsureScheduleLogUniqueIndex(c);
-                (clockId, hourMap) = ClockMapForDate(c, t, d);
+                var plan = ClockPlanForDate(c, t, d, gridId);
+                (clockId, hourMap, gridNote) = (plan.MainClockId, plan.HourMap, plan.Choice.Note);
             }
             if (clockId is null)
                 return new DayResult { Date = d, Status = "error", Error = "No clocks exist — create a Format Clock first" };
@@ -346,7 +388,7 @@ public sealed class ScheduleService
                 audit = Scheduler.Audit.TrySummary(ac, t, ScopedLog(ac, t, log.Id), (rangeStart, rangeEnd), line => System.Diagnostics.Trace.TraceWarning(line));
             }
             catch (Exception ae) { System.Diagnostics.Trace.TraceWarning("Rules audit failed: " + ae.Message); }
-            return new DayResult { Date = d, Status = "created", LogId = log.Id, Message = info.Message, Songs = songs, Exports = exports, Unscheduled = empty, BestFit = bestFit, BestFitBroken = bestFitBroken, Audit = audit };
+            return new DayResult { Date = d, Status = "created", LogId = log.Id, Message = gridNote.Length > 0 ? info.Message + " " + gridNote : info.Message, Songs = songs, Exports = exports, Unscheduled = empty, BestFit = bestFit, BestFitBroken = bestFitBroken, Audit = audit };
         }
         catch (DomainException e) { return new DayResult { Date = d, Status = "error", Error = e.Message }; }
         catch (Exception e) { return new DayResult { Date = d, Status = "error", Error = "Schedule generation failed: " + e.Message }; }

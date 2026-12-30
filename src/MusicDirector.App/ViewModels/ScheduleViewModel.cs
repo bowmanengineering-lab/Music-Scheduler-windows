@@ -51,6 +51,7 @@ public sealed partial class DayResultRow : ObservableObject
 
 public sealed record SongLine(string Time, string Category, string Title, string Artist);
 public sealed record ClockChoice(string Id, string Name);
+public sealed record GridChoiceItem(string Id, string Name);
 
 public sealed class UnscheduledGroup
 {
@@ -81,6 +82,8 @@ public sealed partial class ScheduleViewModel : ViewModelBase
 
     public ObservableCollection<LogRow> Logs { get; } = new();
     public ObservableCollection<ClockChoice> Clocks { get; } = new();
+    /// <summary>"Automatic (by date)" then every week grid: a one-off grid for every day of the run.</summary>
+    public ObservableCollection<GridChoiceItem> GridChoices { get; } = new();
     public ObservableCollection<DayResultRow> Results { get; } = new();
     public ObservableCollection<string> ExportFailures { get; } = new();
     public ObservableCollection<string> DayErrors { get; } = new();
@@ -93,6 +96,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
     [ObservableProperty] private DateTimeOffset? _endDate = DateTimeOffset.Now;
     [ObservableProperty] private TimeSpan? _endTime = new TimeSpan(23, 59, 0);
     [ObservableProperty] private ClockChoice? _clock;
+    [ObservableProperty] private GridChoiceItem? _gridChoice;
     [ObservableProperty] private bool _generating;
     [ObservableProperty] private string _progressText = "";
     [ObservableProperty] private double _progressPct;
@@ -136,6 +140,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
     {
         var t = _main.Tenant;
         var clocks = _main.State.Clocks.ListClocks(t);
+        var grids = _main.State.Clocks.ListGrids(t);
         var logs = _main.State.Schedule.ListVisibleLogs(t);
         var block = _main.State.Schedule.IsLicensed(t) ? "" : StationService.NotLicensedMessage;   // read now, not remembered from an earlier check
         OnUi(() =>
@@ -144,6 +149,9 @@ public sealed partial class ScheduleViewModel : ViewModelBase
             Clocks.Clear(); Clocks.Add(new ClockChoice("", "Use Clock Grid"));
             foreach (var c in clocks) Clocks.Add(new ClockChoice(c.Id, c.Name));
             if (Clock is null || Clocks.All(c => c.Id != Clock.Id)) Clock = Clocks[0];
+            GridChoices.Clear(); GridChoices.Add(new GridChoiceItem("", "Automatic (by date)"));
+            foreach (var g in grids) GridChoices.Add(new GridChoiceItem(g.Id, g.Name));
+            if (GridChoice is null || GridChoices.All(g => g.Id != GridChoice.Id)) GridChoice = GridChoices[0];
             FillLogs(logs);
             // first date from tomorrow without a log
             var have = logs.Select(l => l.ScheduleDate).ToHashSet();
@@ -302,6 +310,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
             ScheduleDate = DateOnly.FromDateTime(StartDate.Value.Date), EndDate = DateOnly.FromDateTime(EndDate.Value.Date),
             StartTime = TimeOnly.FromTimeSpan(StartTime ?? TimeSpan.Zero), EndTime = TimeOnly.FromTimeSpan(EndTime ?? new TimeSpan(23, 59, 0)),
             ClockId = Clock?.Id ?? "",
+            GridId = GridChoice?.Id ?? "",
         };
         if (req.EndDate < req.ScheduleDate) { Error = "end_date must be >= schedule_date"; return; }
         Tenant t;
@@ -315,7 +324,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
             await _main.State.Schedule.GenerateAsync(t, req, r => OnUi(() => AddResult(r, all)), progress, _cts.Token);
         }
         catch (Exception e) { Error = e.Message.Length > 0 ? e.Message : "Generation failed."; }
-        finally { Generating = false; }
+        finally { Generating = false; if (GridChoices.Count > 0) GridChoice = GridChoices[0]; }   // a one-off grid choice does not stick to the next run
         // unscheduled report for created logs
         var created = all.Where(r => r.Status == "created" && r.LogId is not null).ToList();
         var groups = await Task.Run(() => created.Select(r =>

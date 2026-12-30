@@ -45,6 +45,12 @@
           <Button Content="Preview lengths" Command="{Binding PreviewLengthsCommand}" IsEnabled="{Binding CanLengths}" />
           <Button Content="Apply planned break/news lengths to the imported clocks…" Command="{Binding ApplyLengthsCommand}" IsEnabled="{Binding CanLengthsApply}" />
         </StackPanel>
+        <TextBlock Classes="label" Text="ONE-TIME: GRID DATES" Margin="0,8,0,0" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="Reads the backup again and assigns each setup that carries a date range to the station's imported week grid of that name (a one-time range; ranges already over are kept as history). Only dates are added; dates made in the app are never touched." />
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Button Content="Preview grid dates" Command="{Binding PreviewGridDatesCommand}" IsEnabled="{Binding CanLengths}" />
+          <Button Content="Import grid dates from the backup…" Command="{Binding ApplyGridDatesCommand}" IsEnabled="{Binding CanGridDatesApply}" />
+        </StackPanel>
       </StackPanel>
       <StackPanel Orientation="Horizontal" Spacing="10">
         <Button Content="Preview" Command="{Binding PreviewCommand}" IsEnabled="{Binding CanRun}" />

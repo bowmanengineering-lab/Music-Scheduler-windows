@@ -49,7 +49,7 @@ public sealed partial class NatMusImportViewModel : ViewModelBase
         OnPropertyChanged(nameof(CreateMode)); OnPropertyChanged(nameof(RunLabel));
         if (value) LoadUpdateStations();
     }
-    partial void OnUpdateStationChanged(UpdateStationChoice? value) { Previewed = false; LengthsReady = false; OnPropertyChanged(nameof(CanLengths)); OnPropertyChanged(nameof(CanLengthsApply)); }
+    partial void OnUpdateStationChanged(UpdateStationChoice? value) { Previewed = false; LengthsReady = false; GridDatesReady = false; OnPropertyChanged(nameof(CanLengths)); OnPropertyChanged(nameof(CanLengthsApply)); OnPropertyChanged(nameof(CanGridDatesApply)); }
     partial void OnUpdateClocksChanged(bool value) => Previewed = false;
     partial void OnUpdateRulesChanged(bool value) => Previewed = false;
     partial void OnSwitchOffMissingChanged(bool value) => Previewed = false;
@@ -95,13 +95,13 @@ public sealed partial class NatMusImportViewModel : ViewModelBase
     public bool CanImport => CanRun && Previewed && (!UpdateMode || UpdateStation is not null);
     public bool CanCancel => Working;
 
-    partial void OnFilePathChanged(string value) { Previewed = false; LengthsReady = false; Notify(); OnPropertyChanged(nameof(CanLengths)); }
+    partial void OnFilePathChanged(string value) { Previewed = false; LengthsReady = false; GridDatesReady = false; Notify(); OnPropertyChanged(nameof(CanLengths)); }
     partial void OnStationNameChanged(string value) => Previewed = false;
     partial void OnOwnLibraryChanged(bool value) { Previewed = false; OnPropertyChanged(nameof(ShareLibrary)); }
     partial void OnHistoryDaysChanged(decimal value) => Previewed = false;
     partial void OnWorkingChanged(bool value) => Notify();
     partial void OnPreviewedChanged(bool value) => Notify();
-    private void Notify() { foreach (var p in new[] { nameof(CanRun), nameof(CanImport), nameof(CanCancel), nameof(CanLink), nameof(CanLengths), nameof(CanLengthsApply) }) OnPropertyChanged(p); }
+    private void Notify() { foreach (var p in new[] { nameof(CanRun), nameof(CanImport), nameof(CanCancel), nameof(CanLink), nameof(CanLengths), nameof(CanLengthsApply), nameof(CanGridDatesApply) }) OnPropertyChanged(p); }
 
     private NatMusOptions Options() => new() { StationName = StationName, OwnLibrary = OwnLibrary, HistoryDays = (int)Math.Clamp(HistoryDays, 0, 3650) };
 
@@ -244,6 +244,60 @@ public sealed partial class NatMusImportViewModel : ViewModelBase
             var p = await Task.Run(() => { using var src = NatMusFileSource.Open(path); return new NatMusImporter(db).ApplyLengths(src, target, ct); }, ct);
             Report = p.Summary(); Status = Notice = $"Set {p.PositionsGivenLength} planned lengths in {p.ClocksUpdated} clocks of {target.StationName}.";
             LengthsReady = false;
+        }
+        catch (NatMusException e) { Error = e.Message; Status = ""; }
+        catch (DomainException e) { Error = e.Message; Status = ""; }
+        catch (OperationCanceledException) { Status = "Stopped; nothing was changed."; }
+        catch (Exception e) { Error = "Nothing was changed: " + e.Message; Status = ""; }
+        finally { Working = false; }
+    }
+
+    // ── one-time: the backup's dated setups assigned to the imported week grids ──
+    [ObservableProperty] private bool _gridDatesReady;
+    partial void OnGridDatesReadyChanged(bool value) => OnPropertyChanged(nameof(CanGridDatesApply));
+    public bool CanGridDatesApply => CanLengths && GridDatesReady;
+
+    [RelayCommand]
+    private async Task PreviewGridDates()
+    {
+        if (!CanLengths) return;
+        var target = UpdateTarget();
+        if (target is null) { Error = "Pick the station."; return; }
+        Error = null; Report = ""; Alert = ""; GridDatesReady = false; Working = true; Status = "Reading the backup…";
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token; var path = FilePath.Trim(); var db = _main.State.Db;
+        try
+        {
+            var p = await Task.Run(() => { using var src = NatMusFileSource.Open(path); return new NatMusImporter(db).PreviewGridDates(src, target, ct); }, ct);
+            var sb = new System.Text.StringBuilder(p.Summary());
+            if (p.Lines.Count > 0) { sb.AppendLine().AppendLine().AppendLine("DATES"); foreach (var e in p.Lines.Take(60)) sb.AppendLine("  • " + e); }
+            if (p.Skipped.Count > 0) { sb.AppendLine().AppendLine().AppendLine("LEFT OUT"); foreach (var e in p.Skipped.Take(40)) sb.AppendLine("  • " + e); }
+            Report = sb.ToString().TrimEnd();
+            Status = p.AnyChange ? "Preview done. Nothing has been changed." : "Preview done: there are no dates to assign.";
+            GridDatesReady = p.AnyChange;
+        }
+        catch (NatMusException e) { Error = e.Message; Status = ""; }
+        catch (DomainException e) { Error = e.Message; Status = ""; }
+        catch (OperationCanceledException) { Status = "Stopped."; }
+        catch (Exception e) { Error = e.Message; Status = ""; }
+        finally { Working = false; }
+    }
+
+    [RelayCommand]
+    private async Task ApplyGridDates()
+    {
+        if (!CanGridDatesApply) return;
+        var target = UpdateTarget();
+        if (target is null) { Error = "Pick the station."; return; }
+        if (!await Dialogs.ConfirmAsync($"Assign the backup's dated setups to the imported week grids of \"{target.StationName}\"?\n\nOnly dates are added (see the Log Grid page); dates you entered yourself are never touched, and it can be run again safely.", "Grid dates", "Assign")) return;
+        Error = null; Working = true; Status = "Reading the backup…";
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token; var path = FilePath.Trim(); var db = _main.State.Db;
+        try
+        {
+            var p = await Task.Run(() => { using var src = NatMusFileSource.Open(path); return new NatMusImporter(db).ApplyGridDates(src, target, ct); }, ct);
+            Report = p.Summary(); Status = Notice = $"Assigned {p.Added} dated setups on {target.StationName}.";
+            GridDatesReady = false;
         }
         catch (NatMusException e) { Error = e.Message; Status = ""; }
         catch (DomainException e) { Error = e.Message; Status = ""; }

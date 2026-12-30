@@ -257,6 +257,7 @@ public sealed class StationService
         if (used.Count > 0)
             throw new DomainException("Cannot delete this station: still used by " + string.Join(", ", used.Select(kv => $"{kv.Value} {kv.Key}")) + ". Move or delete those first.");
         using var tx = c.BeginTransaction();
+        Db.Execute(c, "DELETE FROM grid_assignments WHERE station_id = @s", new { s = stationId }, tx);
         Db.Execute(c, "DELETE FROM air_extras WHERE station_id = @s", new { s = stationId }, tx);
         Db.Execute(c, "DELETE FROM station_rules WHERE station_id = @s", new { s = stationId }, tx);
         Db.Execute(c, "DELETE FROM import_keys WHERE station_id = @s", new { s = stationId }, tx);

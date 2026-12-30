@@ -64,6 +64,9 @@ public sealed class NatMusUpdatePreview
     public bool ClocksReplaced { get; set; }
     public int ClocksNew { get; set; }
     public int WeekGridsNew { get; set; }
+    /// <summary>Dated assignments added for the backup's dated setups (already-present ones are not counted), and how many of those are already over.</summary>
+    public int GridDatesNew { get; set; }
+    public int GridDatesPast { get; set; }
     public bool ClocksSame { get; set; }
     public List<string> ClocksKept { get; } = new();
     public int LogEntriesUnlinked { get; set; }
@@ -77,7 +80,7 @@ public sealed class NatMusUpdatePreview
 
     /// <summary>Whether anything of the station's data changes (the bookkeeping of import keys alone does not count).</summary>
     public bool AnyChange => SongsAdded + SongsChanged + SongsSwitchedOff + ArtistsAdded + ArtistsChanged + ArtistLinksAdded + CategoriesAdded + CategoriesChanged + PlaysToAdd > 0
-                             || ClocksReplaced || RulesReplaced;
+                             || ClocksReplaced || RulesReplaced || GridDatesNew > 0;
 
     public string Summary()
     {
@@ -92,7 +95,7 @@ public sealed class NatMusUpdatePreview
         if (FieldsKept.Count > 0) sb.AppendLine("Fields kept: " + string.Join(", ", FieldsKept.Select(kv => $"{kv.Key} {kv.Value}")));
         sb.AppendLine($"Artists: {ArtistsAdded} added, {ArtistsChanged} changed, {ArtistLinksAdded} links added. Categories: {CategoriesAdded} added, {CategoriesChanged} changed");
         sb.AppendLine($"Plays to add: {PlaysToAdd}" + (PlaysSkipped > 0 ? $" ({PlaysSkipped} already recorded, older than the newest recorded play, or for songs that are not in the library)" : ""));
-        sb.AppendLine("Clocks and week grids: " + (ClocksReplaced ? $"updated ({ClocksNew} clocks, {WeekGridsNew} grids); {LogEntriesUnlinked} existing log entries lose their clock link" : ClocksSame ? "the same as the backup's" : "not touched") + (ClocksKept.Count > 0 ? $"; {ClocksKept.Count} kept as they are (see below)" : ""));
+        sb.AppendLine("Clocks and week grids: " + (ClocksReplaced ? $"updated ({ClocksNew} clocks, {WeekGridsNew} grids); {LogEntriesUnlinked} existing log entries lose their clock link" : ClocksSame ? "the same as the backup's" : "not touched") + (ClocksKept.Count > 0 ? $"; {ClocksKept.Count} kept as they are (see below)" : "") + (GridDatesNew > 0 ? $"; {GridDatesNew} dated assignments added ({GridDatesPast} already over)" : ""));
         sb.AppendLine("Rules: " + (RulesReplaced ? $"imported rules replaced ({RulesNew} from the backup, {RulesKept} of your own kept)" : RulesSame ? "the same as the backup's" : "not touched") + (RulesKeptEdited.Count > 0 ? $"; {RulesKeptEdited.Count} imported rules kept because they were changed in the app" : ""));
         return sb.ToString().TrimEnd();
     }
@@ -632,6 +635,7 @@ public sealed partial class NatMusImporter
         var finalClocks = ClockService.LoadClocks(c, sid, null, tx).ToDictionary(x => x.Id, x => x.Name);
         string ClockName(string? id) => id is not null && finalClocks.TryGetValue(id, out var n) ? n : "";
         var gridKeys = keysOf("grid");
+        var localGrid = new Dictionary<string, string>();   // plan grid id -> the station's grid it stands for
         foreach (var pg in plan.Grids)
         {
             pg.Slots = pg.Slots.Select(s => s is not null && clockMap.TryGetValue(s, out var l) ? l : null).ToList();
@@ -643,8 +647,10 @@ public sealed partial class NatMusImporter
                 if (k is not null) { rep.ClocksKept.Add($"{pg.Name} (week grid): deleted in the app, not restored"); continue; }
                 pg.StationId = sid; if (pg.IsDefault && existingGrids.Any(x => x.IsDefault && x.IsHoliday == pg.IsHoliday)) pg.IsDefault = false;
                 Db.Insert(c, pg, tx); upsert("grid", pg.Name, pg.Id, Hash(GridSig(pg, ClockName))); rep.WeekGridsNew++; touched = true;
+                localGrid[pg.Id] = pg.Id;
                 continue;
             }
+            localGrid[pg.Id] = old.Id;
             var curSig = Hash(GridSig(old, ClockName));
             if (curSig == newSig) { upsert("grid", pg.Name, old.Id, newSig, "match"); continue; }
             var snap = k is not null && k.Local == old.Id ? k.Snapshot : null;
@@ -654,6 +660,9 @@ public sealed partial class NatMusImporter
             upsert("grid", pg.Name, old.Id, newSig, "match"); rep.WeekGridsNew++; touched = true;
         }
         rep.ClocksReplaced = touched; rep.ClocksSame = !touched && rep.ClocksKept.Count == 0;
+        foreach (var why in plan.GridDateRejects) rep.Warnings.Add(why);
+        var added = AddGridDates(c, tx, sid, plan, localGrid, null);
+        rep.GridDatesNew = added.Count; rep.GridDatesPast = added.Count(a => a.EndDate < DateOnly.FromDateTime(DateTime.Today));
     }
 
     /// <summary>A rule the import made: it carries the origin tag, has a record of its imported form, or (made before the tag existed) has one of the importer's "nm_" ids.</summary>

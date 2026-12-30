@@ -105,6 +105,22 @@
           </StackPanel>
         </DockPanel>
         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,0,0,1" Padding="0,0,0,8" Margin="0,0,0,8">
+          <StackPanel Spacing="6">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="Tool / clock" VerticalAlignment="Center" Classes="label" />
+            <ComboBox ItemsSource="{Binding Brushes}" SelectedItem="{Binding SelectedBrush}" MinWidth="260">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:BrushChoice">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Border Width="14" Height="14" CornerRadius="3" Background="{Binding Color, Converter={StaticResource HexBrush}}" VerticalAlignment="Center">
+                      <TextBlock Text="✕" FontSize="9" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsErase}" />
+                    </Border>
+                    <TextBlock Text="{Binding Name}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
           <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
           <ItemsControl ItemsSource="{Binding Brushes}">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -123,7 +139,62 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           </ScrollViewer>
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Select tool: click an hour to select (Shift+click extends, Shift+drag selects a rectangle even from a filled hour), drag a clock to copy it (Esc cancels), right-click to pick a clock, Delete clears. Pick a clock swatch (or the dropdown) to paint." />
+          <TextBlock Text="{Binding CopyNotice}" TextWrapping="Wrap" IsVisible="{Binding CopyNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
         </Border>
+        <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
+          <TextBlock Classes="label" Text="DATES FOR THIS GRID" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Assign this grid to a date or a range of dates (for example Dec 24-26, or a game day): schedules for those days use it, every other day uses the default grid. Each date is saved as soon as you add it; the Save button above is only for the hours." />
+          <ItemsControl ItemsSource="{Binding Assignments}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:AssignmentRow">
+                <DockPanel Margin="0,0,0,4">
+                  <Button DockPanel.Dock="Right" Classes="sm danger" Content="Remove" Command="{Binding $parent[ItemsControl].DataContext.RemoveAssignmentCommand}" CommandParameter="{Binding}" />
+                  <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Start}" /><TextBlock Text="to" Classes="muted" /><TextBlock Text="{Binding End}" />
+                    <TextBlock Text="{Binding Every}" Foreground="{DynamicResource MdAccent}" />
+                    <TextBlock Text="{Binding Note}" Classes="muted" />
+                    <TextBlock Text="{Binding Tag}" Classes="muted" FontStyle="Italic" />
+                    <TextBlock Text="{Binding Warning}" Classes="warning" IsVisible="{Binding HasWarning}" />
+                  </StackPanel>
+                </DockPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="muted" Text="No dates assigned to this grid." IsVisible="{Binding !HasAssignments}" />
+          <WrapPanel>
+            <StackPanel Margin="0,0,12,6"><TextBlock Classes="label" Text="From" /><CalendarDatePicker SelectedDate="{Binding NewStart}" /></StackPanel>
+            <StackPanel Margin="0,0,12,6"><TextBlock Classes="label" Text="To (blank = one day)" /><CalendarDatePicker SelectedDate="{Binding NewEnd}" /></StackPanel>
+            <StackPanel Width="240" Margin="0,0,12,6"><TextBlock Classes="label" Text="Note" /><TextBox Text="{Binding NewNote}" MaxLength="200" Watermark="e.g. Christmas" /></StackPanel>
+            <CheckBox Content="Repeats every year" IsChecked="{Binding NewYearly}" Margin="0,18,12,0" />
+            <Button Classes="primary" Content="Add" Command="{Binding AddAssignmentCommand}" Margin="0,18,0,0" VerticalAlignment="Top" />
+          </WrapPanel>
+          <TextBlock Classes="danger" Text="{Binding AssignError}" TextWrapping="Wrap" IsVisible="{Binding AssignError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Text="{Binding AssignOk}" TextWrapping="Wrap" IsVisible="{Binding AssignOk, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+          <TextBlock Classes="label" Text="CHECK A DATE" Margin="0,8,0,0" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <CalendarDatePicker SelectedDate="{Binding CheckDate}" />
+            <TextBlock Text="{Binding CheckResult}" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </StackPanel>
+
+          <TextBlock Classes="label" Text="ALL ASSIGNMENTS (SOONEST FIRST)" Margin="0,8,0,0" />
+          <ItemsControl ItemsSource="{Binding AllAssignments}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:AssignmentRow">
+                <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,0,3">
+                  <TextBlock Text="{Binding GridName}" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding Dates}" />
+                  <TextBlock Text="{Binding Note}" Classes="muted" />
+                  <TextBlock Text="{Binding Tag}" Classes="muted" FontStyle="Italic" />
+                  <TextBlock Text="{Binding Warning}" Classes="warning" IsVisible="{Binding HasWarning}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="muted" Text="Nothing assigned yet." IsVisible="{Binding !HasAllAssignments}" />
+        </StackPanel>
         <ctl:WeekGridControl x:Name="Grid" Height="720" MinHeight="300" EmptyBrush="{DynamicResource MdSurface2}" LabelBrush="{DynamicResource MdTextMuted}" />
       </DockPanel>
     </Border>

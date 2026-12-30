@@ -42,6 +42,10 @@ public sealed class NatMusPreview
     public SortedDictionary<int, int> LengthCounts { get; } = new();
     public int WeekGrids { get; set; }
     public int GridSlots { get; set; }
+    /// <summary>Grid setups that carry a date range in the backup (they become dated assignments), how many of those ranges are already over, and one line for each.</summary>
+    public int GridDates { get; set; }
+    public int GridDatesPast { get; set; }
+    public List<string> GridDateLines { get; } = new();
     public int RulesMapped { get; set; }
     public int RulesUnmapped { get; set; }
     public int HistoryRowsRead { get; set; }
@@ -61,6 +65,8 @@ public sealed class NatMusPreview
         sb.AppendLine($"Categories {Categories}, artists {Artists} ({ArtistLinks} linked), songs {Songs} ({SongsSkipped} skipped)");
         sb.AppendLine($"Planned lengths: {TimedBreaks} breaks and {TimedNews} news positions timed" + (UntimedPositions > 0 ? $", {UntimedPositions} without a gap to measure" : "") + (LengthCounts.Count > 0 ? " (" + string.Join(", ", LengthCounts.OrderByDescending(kv => kv.Value).Take(6).Select(kv => $"{kv.Key / 60}:{kv.Key % 60:00} x{kv.Value}")) + ")" : ""));
         sb.AppendLine($"Clocks {Clocks} ({ClockPositions} positions), week grids {WeekGrids} (default grid: {GridSlots} of 168 hours set)");
+        sb.AppendLine(GridDates == 0 ? "Grid dates: no setup carries a date range" : $"Grid dates: {GridDates} setups carry dates and become assigned dates ({GridDatesPast} of them already over: history, flagged old)");
+        foreach (var l in GridDateLines.Take(40)) sb.AppendLine("  " + l);
         sb.AppendLine($"Rules: {RulesMapped} mapped, {RulesUnmapped} not mapped");
         sb.AppendLine($"Play history: {HistoryRows} plays to seed" + (HistoryRowsRead != HistoryRows ? $" ({HistoryRowsRead} read, {HistoryUnmatched} for songs that are not in the library)" : ""));
         return sb.ToString().TrimEnd();
@@ -99,6 +105,8 @@ public sealed partial class NatMusImporter
 
     // ── Plan ──────────────────────────────────────────────────────────────────
 
+    private sealed record GridDate(WeekGrid Grid, DateOnly Start, DateOnly End);
+
     private sealed class Plan
     {
         public string StationCall = "";
@@ -108,6 +116,10 @@ public sealed partial class NatMusImporter
         public readonly List<Song> Songs = new();
         public readonly List<Clock> Clocks = new();
         public readonly List<WeekGrid> Grids = new();
+        /// <summary>The dated setups of the backup: the grid made from the setup and the dates it was set for (one-time; the backup never says "every year").</summary>
+        public readonly List<GridDate> GridDates = new();
+        /// <summary>Setups whose dates were refused (a sentinel, garbage or an absurd span), each with the reason: never assignments.</summary>
+        public readonly List<string> GridDateRejects = new();
         public JsonArray Rules = new();
         public readonly List<(string SongId, DateTime At)> History = new();
         public readonly NatMusPreview Report = new();
@@ -541,17 +553,66 @@ public sealed partial class NatMusImporter
             }
             grid.Slots = slots;
             plan.Grids.Add(grid);
+            // a setup that carries dates (the setup's own rows, or a ClockGrid row naming it) was made for those days
+            var dated = g.Concat(source.Table("HourSettings").Where(r => r.S("SettingType").Equals("ClockGrid", StringComparison.OrdinalIgnoreCase) && r.S("SettingName").Equals(g.Key, StringComparison.OrdinalIgnoreCase)));
+            var span = SetupDates(dated, out var why);
+            if (span is { } sp) plan.GridDates.Add(new GridDate(grid, sp.Start, sp.End));
+            else if (why is not null) { plan.GridDateRejects.Add($"{g.Key}: dates not used ({why})"); rep.Skipped.Add($"Grid dates of \"{g.Key}\" not used: {why}"); }
         }
         if (!plan.Grids.Any(x => x.IsDefault) && plan.Grids.Count > 0) { plan.Grids[0].IsDefault = true; plan.Grids[0].IsHoliday = false; rep.Warnings.Add($"No \"Normal\" grid; \"{plan.Grids[0].Name}\" is the default."); }
         else if (plan.Grids.Count == 0) rep.Warnings.Add("The backup has no clock grid (HourSettings); no week grid was made.");
         if (plan.Grids.Count > 0) rep.Warnings.Add("Days 1-7 of the grids are read as Monday to Sunday (the weekend clocks sit on days 6 and 7).");
         if (plan.Grids.Count(x => x.IsHoliday) > 0)
             rep.Warnings.Add($"{plan.Grids.Count(x => x.IsHoliday)} named setups (holidays, specials) are imported as holiday week grids; none is switched on for any date.");
-        if (source.Table("HourSettings").Any(r => r.S("SettingType").Equals("ClockGrid", StringComparison.OrdinalIgnoreCase)))
-            rep.Skipped.Add("The ClockGrid setting (which setup applies on which date) is not imported; assign holiday grids to dates in the app.");
+        foreach (var r in source.Table("HourSettings").Where(r => r.S("SettingType").Equals("ClockGrid", StringComparison.OrdinalIgnoreCase) && r.S("SettingName").Length > 0))
+        {
+            if (SetupDates(new[] { r }, out _) is not null) continue;   // dated: it is an assignment above
+            var def = plan.Grids.FirstOrDefault(x => x.IsDefault);
+            if (def is null || !def.Name.Equals(r.S("SettingName"), StringComparison.OrdinalIgnoreCase))
+                rep.Warnings.Add($"The backup's ClockGrid setting names \"{r.S("SettingName")}\" as the grid in use (it carries no dates); the default grid here is \"{def?.Name}\". Make \"{r.S("SettingName")}\" the default on the Log Grid page if that is the one on air.");
+        }
+        foreach (var gd in plan.GridDates)
+        {
+            bool past = gd.End < DateOnly.FromDateTime(DateTime.Today);
+            rep.GridDates++; if (past) rep.GridDatesPast++;
+            rep.GridDateLines.Add($"{gd.Grid.Name}: {gd.Start.ToString("MMM d, yyyy", Inv)}" + (gd.End != gd.Start ? $" - {gd.End.ToString("MMM d, yyyy", Inv)}" : "") + (past ? "  (over: history)" : ""));
+        }
         if (source.Table("HourSettings").Any(r => r.S("SettingType").Equals("No-Repeat", StringComparison.OrdinalIgnoreCase) && Hours.Any(h => r.S(h).Length > 0)))
             rep.Skipped.Add("No-Repeat hour settings are not imported.");
     }
+
+    /// <summary>The date range a setup was made for: the earliest start and the latest end over its rows (a row with only one of the two dates is that single day). Null when no row has a
+    /// usable date; rejected says why when a date was refused: before 2000 or after 2100 (a sentinel such as Access's 1899-12-30 zero date, or garbage), an end before its start, or a
+    /// span over 370 days (a one-time range that long is not a special day; the backup never says "yearly"). One bad row refuses the whole setup.</summary>
+    private static (DateOnly Start, DateOnly End)? SetupDates(IEnumerable<NatMusRow> rows, out string? rejected)
+    {
+        rejected = null;
+        DateOnly? lo = null, hi = null;
+        foreach (var r in rows)
+        {
+            var a = Date(r.S("SettingStartDate")); var b = Date(r.S("SettingEndDate"));
+            if (a is null && b is null) continue;
+            foreach (var x in new[] { a, b })
+                if (x is { } v && (v.Year < 2000 || v.Year > 2100)) { rejected = $"{v:yyyy-MM-dd} is outside 2000-2100 (a placeholder date)"; return null; }
+            var s = DateOnly.FromDateTime((a ?? b)!.Value); var e = DateOnly.FromDateTime((b ?? a)!.Value);
+            if (e < s) { rejected = $"the end {e:yyyy-MM-dd} is before the start {s:yyyy-MM-dd}"; return null; }
+            if (e.DayNumber - s.DayNumber + 1 > 370) { rejected = $"{s:yyyy-MM-dd} to {e:yyyy-MM-dd} is longer than 370 days"; return null; }
+            if (lo is null || s < lo) lo = s;
+            if (hi is null || e > hi) hi = e;
+        }
+        if (lo is { } l && hi is { } h && h.DayNumber - l.DayNumber + 1 > 370) { rejected = $"{l:yyyy-MM-dd} to {h:yyyy-MM-dd} is longer than 370 days"; return null; }
+        return lo is { } l2 && hi is { } h2 ? (l2, h2) : null;
+    }
+
+    /// <summary>The import_keys key of an imported assignment: the setup name and its dates. Once recorded it is never imported again, even if the person removed the assignment.</summary>
+    private static string GridDateKey(GridDate gd) => $"{gd.Grid.Name}|{gd.Start:yyyy-MM-dd}|{gd.End:yyyy-MM-dd}";
+
+    /// <summary>The assignment the import makes for a dated setup (one-time, tagged so only imports ever touch it).</summary>
+    private static GridAssignment NewAssignment(string stationId, string gridId, GridDate gd) => new()
+    {
+        StationId = stationId, GridId = gridId, StartDate = gd.Start, EndDate = gd.End, RepeatYearly = false,
+        Note = "Natural Music setup \"" + gd.Grid.Name + "\"", Origin = GridAssignment.NaturalMusicOrigin,
+    };
 
     // ── Planned lengths of breaks and news ───────────────────────────────────
 
@@ -866,6 +927,7 @@ public sealed partial class NatMusImporter
         }
         Checkpoint?.Invoke("clocks");
         foreach (var g in plan.Grids) { g.StationId = station.Id; Db.Insert(c, g, tx); }
+        AddGridDates(c, tx, station.Id, plan, plan.Grids.ToDictionary(g => g.Id, g => g.Id), null);
         Checkpoint?.Invoke("grid");
         Db.Insert(c, new StationRules { StationId = station.Id, StationName = station.Id, Rules = plan.Rules }, tx);
         Checkpoint?.Invoke("rules");

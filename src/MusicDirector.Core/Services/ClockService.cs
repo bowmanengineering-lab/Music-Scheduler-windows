@@ -319,7 +319,61 @@ public sealed class ClockService
     {
         using var c = _db.Open();
         _ = Db.QueryOne<WeekGrid>(c, "SELECT id FROM week_grids WHERE id = @id AND station_id = @s", new { id = gridId, s = t.StationId }) ?? throw new NotFoundException("Grid not found");
-        Db.Execute(c, "DELETE FROM week_grids WHERE id = @id", new { id = gridId });
+        using var tx = c.BeginTransaction();
+        Db.Execute(c, "DELETE FROM grid_assignments WHERE grid_id = @id", new { id = gridId }, tx);   // dates assigned to a grid that is gone would point at nothing
+        Db.Execute(c, "DELETE FROM week_grids WHERE id = @id", new { id = gridId }, tx);
+        tx.Commit();
+    }
+
+    // ── Grids assigned to dates ───────────────────────────────────────────────
+
+    /// <summary>The station's assignments (of one grid when given), earliest start first.</summary>
+    public List<GridAssignment> ListAssignments(Tenant t, string? gridId = null)
+    {
+        using var c = _db.Open();
+        var all = string.IsNullOrEmpty(gridId)
+            ? Db.Query<GridAssignment>(c, "SELECT * FROM grid_assignments WHERE station_id = @s", new { s = t.StationId })
+            : Db.Query<GridAssignment>(c, "SELECT * FROM grid_assignments WHERE station_id = @s AND grid_id = @g", new { s = t.StationId, g = gridId });
+        return all.OrderBy(a => a.StartDate).ThenBy(a => a.CreatedAt).ToList();
+    }
+
+    /// <summary>Assign the grid to the dates (end inclusive); saved at once. A yearly range must be shorter than a year.</summary>
+    public GridAssignment AddAssignment(Tenant t, string gridId, DateOnly start, DateOnly end, bool repeatYearly, string? note)
+    {
+        if (end < start) throw new DomainException("The end date must be on or after the start date.");
+        var a = new GridAssignment { StationId = t.StationId, GridId = gridId, StartDate = start, EndDate = end, RepeatYearly = repeatYearly, Note = (note ?? "").Trim() };
+        if (a.Note.Length > 200) throw new DomainException("The note is too long (200 characters at most).");
+        if (repeatYearly && GridAssignments.SpanDays(a) >= 365) throw new DomainException("A range that repeats every year must be shorter than a year.");
+        using var c = _db.Open();
+        if (Db.Scalar(c, "SELECT 1 FROM week_grids WHERE id = @id AND station_id = @s", new { id = gridId, s = t.StationId }) is null) throw new NotFoundException("Grid not found");
+        if (Db.Scalar(c, "SELECT 1 FROM grid_assignments WHERE station_id = @s AND grid_id = @g AND start_date = @a AND end_date = @b AND repeat_yearly = @y",
+                new { s = t.StationId, g = gridId, a = Db.FormatDate(start), b = Db.FormatDate(end), y = repeatYearly ? 1 : 0 }) is not null)
+            throw new DomainException("That grid is already assigned to exactly those dates.");
+        Db.Insert(c, a);
+        return a;
+    }
+
+    public void RemoveAssignment(Tenant t, string assignmentId)
+    {
+        using var c = _db.Open();
+        if (Db.Scalar(c, "SELECT 1 FROM grid_assignments WHERE id = @id AND station_id = @s", new { id = assignmentId, s = t.StationId }) is null) throw new NotFoundException("Assignment not found");
+        Db.Execute(c, "DELETE FROM grid_assignments WHERE id = @id", new { id = assignmentId });
+    }
+
+    /// <summary>Which grid the date uses (an assigned one, else the default) and why: what a person checks before trusting the dates.</summary>
+    public GridChoice GridFor(Tenant t, DateOnly d)
+    {
+        using var c = _db.Open();
+        return ScheduleService.GridFor(c, t, d);
+    }
+
+    /// <summary>Overlap warnings for the station's assignments, by assignment id ("overlaps 'Normal MORE MUSIC' Dec 20-31: the shorter range wins").</summary>
+    public Dictionary<string, List<string>> AssignmentWarnings(Tenant t, DateOnly today)
+    {
+        using var c = _db.Open();
+        var names = Db.Query<WeekGrid>(c, "SELECT * FROM week_grids WHERE station_id = @s", new { s = t.StationId }).ToDictionary(g => g.Id, g => g.Name);
+        var list = Db.Query<GridAssignment>(c, "SELECT * FROM grid_assignments WHERE station_id = @s", new { s = t.StationId });
+        return GridAssignments.OverlapWarnings(list, id => names.GetValueOrDefault(id, "?"), today);
     }
 
     // ── Station rules ─────────────────────────────────────────────────────────

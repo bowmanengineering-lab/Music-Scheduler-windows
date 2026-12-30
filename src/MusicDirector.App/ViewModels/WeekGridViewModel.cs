@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MusicDirector.App.Controls;
 using MusicDirector.Core.Models;
+using MusicDirector.Core.Services;
 
 namespace MusicDirector.App.ViewModels;
 
@@ -28,6 +29,23 @@ public sealed partial class BrushChoice : ObservableObject
     public bool IsErase => Clock is null && !IsSelectTool;
 }
 
+/// <summary>One line of the Dates lists: a grid assigned to a date range.</summary>
+public sealed class AssignmentRow
+{
+    public GridAssignment Assignment { get; }
+    public string GridName { get; }
+    public string Warning { get; }
+    public AssignmentRow(GridAssignment a, string gridName, string warning) { Assignment = a; GridName = gridName; Warning = warning; }
+    public string Dates => GridAssignments.Label(Assignment);
+    public string Start => Assignment.StartDate.ToString("yyyy-MM-dd");
+    public string End => Assignment.EndDate.ToString("yyyy-MM-dd");
+    public string Every => Assignment.RepeatYearly ? "every year" : "";
+    public string Note => Assignment.Note;
+    public bool HasWarning => Warning.Length > 0;
+    /// <summary>A one-time range that is over: kept as history (an imported one says so).</summary>
+    public string Tag => (Assignment.Origin == GridAssignment.NaturalMusicOrigin ? "imported" : "") + (!Assignment.RepeatYearly && Assignment.EndDate < DateOnly.FromDateTime(DateTime.Today) ? (Assignment.Origin == GridAssignment.NaturalMusicOrigin ? ", " : "") + "over" : "");
+}
+
 public sealed partial class WeekGridViewModel : ViewModelBase
 {
     private readonly MainViewModel _main;
@@ -38,6 +56,8 @@ public sealed partial class WeekGridViewModel : ViewModelBase
     public List<ClockSwatch> Clocks { get; private set; } = new();
 
     [ObservableProperty] private WeekGrid? _active;
+    /// <summary>The Tool / clock dropdown's choice: always the same one as the selected swatch (Select, Erase or a clock).</summary>
+    [ObservableProperty] private BrushChoice? _selectedBrush;
     [ObservableProperty] private List<string?> _slots = Enumerable.Repeat<string?>(null, 168).ToList();
     [ObservableProperty] private bool _dirty;
     [ObservableProperty] private string? _brushClockId;
@@ -49,6 +69,23 @@ public sealed partial class WeekGridViewModel : ViewModelBase
     [ObservableProperty] private bool _formDefault;
     [ObservableProperty] private string? _formError;
     [ObservableProperty] private int _slotsVersion;
+
+    // ── dates: grids assigned to days (each row is saved at once, apart from the grid's own Save) ──
+    public ObservableCollection<AssignmentRow> Assignments { get; } = new();
+    public ObservableCollection<AssignmentRow> AllAssignments { get; } = new();
+    [ObservableProperty] private DateTime? _newStart;
+    [ObservableProperty] private DateTime? _newEnd;
+    [ObservableProperty] private bool _newYearly;
+    [ObservableProperty] private string _newNote = "";
+    /// <summary>"Copied X to N hours (Discard undoes)": shown under the hint after a clock was dragged over other hours.</summary>
+    [ObservableProperty] private string _copyNotice = "";
+    [ObservableProperty] private string? _assignError;
+    [ObservableProperty] private string? _assignOk;
+    [ObservableProperty] private DateTime? _checkDate = DateTime.Today;
+    [ObservableProperty] private string _checkResult = "";
+    public bool HasAssignments => Assignments.Count > 0;
+    public bool HasAllAssignments => AllAssignments.Count > 0;
+    partial void OnCheckDateChanged(DateTime? value) => RunCheck();
 
     public bool HasGrids => Grids.Count > 0;
     public bool HasActive => Active is not null;
@@ -62,7 +99,8 @@ public sealed partial class WeekGridViewModel : ViewModelBase
 
     public WeekGridViewModel(MainViewModel main) => _main = main;
 
-    partial void OnActiveChanged(WeekGrid? value) { foreach (var p in new[] { nameof(HasActive), nameof(ActiveNotDefault), nameof(ActiveName), nameof(ActiveIsDefault), nameof(ActiveIsHoliday) }) OnPropertyChanged(p); }
+    partial void OnActiveChanged(WeekGrid? value) { AssignError = AssignOk = null; LoadAssignments(); foreach (var p in new[] { nameof(HasActive), nameof(ActiveNotDefault), nameof(ActiveName), nameof(ActiveIsDefault), nameof(ActiveIsHoliday) }) OnPropertyChanged(p); }
+    partial void OnSelectedBrushChanged(BrushChoice? value) { if (value is not null && !value.IsSelected) SelectBrush(value); }
     partial void OnFormIsNewChanged(bool value) { OnPropertyChanged(nameof(FormTitle)); OnPropertyChanged(nameof(FormSaveLabel)); }
 
     public override Task OnActivatedAsync() => RunAsync(() => Load(selectDefault: Active is null));
@@ -80,6 +118,7 @@ public sealed partial class WeekGridViewModel : ViewModelBase
             Brushes.Add(new BrushChoice(null) { IsSelected = !SelectMode && BrushClockId is null });
             foreach (var c in Clocks) Brushes.Add(new BrushChoice(c) { IsSelected = !SelectMode && c.Id == BrushClockId });
             if (!SelectMode && BrushClockId is not null && Clocks.All(c => c.Id != BrushClockId)) { BrushClockId = null; SelectMode = true; Brushes[0].IsSelected = true; }
+            SelectedBrush = Brushes.FirstOrDefault(b => b.IsSelected);
             Grids.Clear();
             foreach (var g in grids) Grids.Add(new GridTab(g) { IsActive = g.Id == Active?.Id });
             OnPropertyChanged(nameof(HasGrids));
@@ -95,12 +134,76 @@ public sealed partial class WeekGridViewModel : ViewModelBase
                 if (def is not null) Activate(def);
             }
             SlotsReplaced?.Invoke();
+            LoadAssignments();
         });
+    }
+
+    /// <summary>Reads the station's assignments again: the active grid's own list, the list of all of them (soonest first, with overlap warnings), and the checked date's result.</summary>
+    private void LoadAssignments()
+    {
+        try
+        {
+            var t = _main.Tenant;
+            var all = _main.State.Clocks.ListAssignments(t);
+            var warnings = _main.State.Clocks.AssignmentWarnings(t, DateOnly.FromDateTime(DateTime.Today));
+            var names = Grids.ToDictionary(g => g.Grid.Id, g => g.Grid.Name);
+            AssignmentRow Row(GridAssignment a) => new(a, names.GetValueOrDefault(a.GridId, "?"), warnings.TryGetValue(a.Id, out var w) ? string.Join("; ", w) : "");
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            Assignments.Clear();
+            foreach (var a in all.Where(a => a.GridId == Active?.Id)) Assignments.Add(Row(a));
+            AllAssignments.Clear();
+            foreach (var a in all.OrderBy(a => GridAssignments.NextOccurrence(a, today) ?? DateOnly.MaxValue).ThenBy(a => a.StartDate)) AllAssignments.Add(Row(a));
+            OnPropertyChanged(nameof(HasAssignments)); OnPropertyChanged(nameof(HasAllAssignments));
+            RunCheck();
+        }
+        catch (Exception e) { AssignError = e.Message; }
+    }
+
+    private void RunCheck()
+    {
+        if (CheckDate is not { } d) { CheckResult = ""; return; }
+        try
+        {
+            var day = DateOnly.FromDateTime(d);
+            var ch = _main.State.Clocks.GridFor(_main.Tenant, day);
+            var shown = day.ToString("ddd MMM d, yyyy");
+            CheckResult = ch.Grid is null ? $"{shown}: no grid (the station has no default grid; the first clock is used)."
+                : ch.Assignment is not null ? $"{shown}: grid '{ch.Grid.Name}' (assigned {GridAssignments.Label(ch.Assignment)})."
+                : ch.FellBackFrom is not null ? $"{shown}: {ch.Note}"
+                : $"{shown}: the default grid '{ch.Grid.Name}' (no grid is assigned to this date).";
+        }
+        catch (Exception e) { CheckResult = e.Message; }
+    }
+
+    [RelayCommand]
+    private void AddAssignment()
+    {
+        AssignError = AssignOk = null;
+        if (Active is null) return;
+        if (NewStart is not { } s) { AssignError = "Pick the first date."; return; }
+        var e = NewEnd ?? s;
+        try
+        {
+            _main.State.Clocks.AddAssignment(_main.Tenant, Active.Id, DateOnly.FromDateTime(s), DateOnly.FromDateTime(e), NewYearly, NewNote);
+            AssignOk = $"Added: '{Active.Name}' on {GridAssignments.Label(new GridAssignment { StartDate = DateOnly.FromDateTime(s), EndDate = DateOnly.FromDateTime(e), RepeatYearly = NewYearly })}.";
+            NewNote = "";
+            LoadAssignments();
+        }
+        catch (Exception ex) { AssignError = ex.Message; }
+    }
+
+    [RelayCommand]
+    private async Task RemoveAssignment(AssignmentRow row)
+    {
+        AssignError = AssignOk = null;
+        if (!await Dialogs.ConfirmAsync($"Remove '{row.GridName}' from {row.Dates}?\n\nThose days will use the default grid (or another assigned grid) again.", "Remove dates", "Remove")) return;
+        try { _main.State.Clocks.RemoveAssignment(_main.Tenant, row.Assignment.Id); AssignOk = "Removed."; LoadAssignments(); }
+        catch (Exception ex) { AssignError = ex.Message; }
     }
 
     private void Activate(WeekGrid g)
     {
-        Active = g;
+        Active = g; CopyNotice = "";
         Slots = g.Slots.Count == 168 ? g.Slots.ToList() : Enumerable.Repeat<string?>(null, 168).ToList();
         Dirty = false;
         foreach (var tab in Grids) tab.IsActive = tab.Grid.Id == g.Id;
@@ -125,7 +228,7 @@ public sealed partial class WeekGridViewModel : ViewModelBase
     private void Discard()
     {
         if (Active is not null) Activate(Active);
-        Error = null;
+        Error = null; CopyNotice = "";
     }
 
     [RelayCommand]
@@ -143,6 +246,7 @@ public sealed partial class WeekGridViewModel : ViewModelBase
         foreach (var x in Brushes) x.IsSelected = ReferenceEquals(x, b);
         SelectMode = b.IsSelectTool;
         BrushClockId = b.Clock?.Id;
+        SelectedBrush = b;   // the dropdown follows a click on a swatch
     }
 
     /// <summary>True while the Select tool is active: clicks select hours and paint nothing (the default, so a stray click never changes the grid).</summary>
@@ -154,6 +258,22 @@ public sealed partial class WeekGridViewModel : ViewModelBase
         if (Active is null) return;
         for (int d = d0; d <= d1; d++) for (int h = h0; h <= h1; h++) Slots[d * 24 + h] = null;
         Dirty = true; SlotsVersion++;
+    }
+
+    /// <summary>Set a clock (null clears) on the whole range as one change: the right-click menu and a clock dragged over other hours.</summary>
+    public void ApplyClockToRange(int d0, int d1, int h0, int h1, string? clockId)
+    {
+        if (Active is null) return;
+        if (WeekGridEdit.Apply(Slots, (d0, d1, h0, h1), clockId) > 0) { Dirty = true; SlotsVersion++; }
+    }
+
+    public void CopyClockToRange(int d0, int d1, int h0, int h1, string clockId)
+    {
+        int before = Slots.Count(x => x == clockId);
+        ApplyClockToRange(d0, d1, h0, h1, clockId);
+        int n = Slots.Count(x => x == clockId) - before;
+        var name = Clocks.FirstOrDefault(c => c.Id == clockId)?.Name ?? clockId;
+        CopyNotice = n > 0 ? $"Copied {name} to {n} hours (Discard undoes)." : $"{name} was already on those hours; nothing changed.";
     }
 
     public void PaintRange(int d0, int d1, int h0, int h1)
@@ -233,7 +353,10 @@ public sealed partial class WeekGridViewModel : ViewModelBase
     private async Task Delete()
     {
         if (Active is null) return;
-        var warn = $"Delete the whole grid \"{Active.Name}\"?\n\nThis removes the grid and all its hour assignments for the week. It cannot be undone."
+        int dates = 0;
+        try { dates = _main.State.Clocks.ListAssignments(_main.Tenant, Active.Id).Count; } catch { /* the count is for the warning only */ }
+        var warn = $"Delete the whole grid \"{Active.Name}\"?\n\nThis removes the grid and all its hour assignments for the week"
+                   + (dates > 0 ? $", and its {dates} date assignment{(dates == 1 ? "" : "s")} (days assigned to it go back to the default grid)" : "") + ". It cannot be undone."
                    + (Active.IsDefault ? "\n\nThis is the DEFAULT grid: days without a special grid have no clock assignments until another grid is made the default." : "")
                    + "\n\nTo take one clock out of the week, use the Erase swatch and click the hours instead.";
         if (!await Dialogs.ConfirmAsync(warn, "Delete grid", "Delete the whole grid")) return;

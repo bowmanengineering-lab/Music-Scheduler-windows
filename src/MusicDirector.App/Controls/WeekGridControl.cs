@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using MusicDirector.Core.Services;
 
 namespace MusicDirector.App.Controls;
 
@@ -34,6 +35,10 @@ public sealed class WeekGridControl : Control
     public event Action<int, int, int, int>? RangePainted;
     /// <summary>The Delete key was pressed over a selection: (day0, day1, hour0, hour1) inclusive.</summary>
     public event Action<int, int, int, int>? RangeErased;
+    /// <summary>With the Select tool, a clock was grabbed and dragged over other hours: (day0, day1, hour0, hour1) inclusive and the grabbed clock's id.</summary>
+    public event Action<int, int, int, int, string>? RangeCopied;
+    /// <summary>The pick-a-clock menu was asked for (right click on an hour, the menu key, Shift+F10): the selected range and where to open it: the pointer for a right click (fromKeyboard false), just below the range's first hour for the menu key.</summary>
+    public event Action<int, int, int, int, Point, bool>? CellMenuRequested;
     public event Action<int>? DayClicked;
     public event Action<int>? HourClicked;
     /// <summary>The pointer is above (negative) or below (positive) the control while painting: the host scrolls.</summary>
@@ -44,7 +49,28 @@ public sealed class WeekGridControl : Control
     private (int Day, int Hour)? _anchor, _corner;
     private bool _painting;
     private (int D0, int D1, int H0, int H1)? _selected;
-    public void ClearSelection() { _selected = null; InvalidateVisual(); }
+    /// <summary>The clock grabbed by pressing (Select tool) on an hour that has one: dragging copies it. Null for an empty hour (rubber-band selection) and for the brush tools.</summary>
+    private string? _grabId;
+    /// <summary>The cell last selected by a plain click or drag: Shift+click extends from it.</summary>
+    private (int Day, int Hour)? _lastCell;
+    private bool _extending;
+    /// <summary>For a Shift press: the cell a plain Shift+click extends from (the last selected one).</summary>
+    private (int Day, int Hour)? _extendFrom;
+    private Point _lastPoint;
+    private IPointer? _pointer;
+    /// <summary>A copy that was dragged: the hours it would paint (the source not counted).</summary>
+    private int CopyCount => _grabId is not null && _anchor is { } a && _corner is { } c ? (Math.Abs(a.Day - c.Day) + 1) * (Math.Abs(a.Hour - c.Hour) + 1) - 1 : 0;
+
+    /// <summary>Stop a drag in progress with no change at all (Escape, or capture lost during a copy).</summary>
+    private void CancelDrag()
+    {
+        _painting = false; _grabId = null; _extending = false; _anchor = _corner = null;
+        InvalidateVisual();
+    }
+    public void ClearSelection() { _selected = null; _lastCell = null; InvalidateVisual(); }
+    /// <summary>The selected hours (day0, day1, hour0, hour1), or null.</summary>
+    public (int D0, int D1, int H0, int H1)? Selection => _selected;
+    private string? SlotAt((int Day, int Hour) c) => Slots is { Count: WeekGridEdit.SlotCount } sl ? sl[c.Day * 24 + c.Hour] : null;
 
     static WeekGridControl()
     {
@@ -74,7 +100,19 @@ public sealed class WeekGridControl : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         var p = e.GetPosition(this);
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        var props = e.GetCurrentPoint(this).Properties;
+        if (props.IsRightButtonPressed)
+        {
+            // right click on an hour: select it (unless it is in the selection already) and ask for the clock menu; day headers and hour labels ignore it; nothing is painted
+            if (_painting || HitCell(p) is not { } rc) return;
+            if (_selected is not { } cur || !WeekGridEdit.Inside(cur, rc.Day, rc.Hour)) { _selected = (rc.Day, rc.Day, rc.Hour, rc.Hour); _lastCell = rc; }
+            Focus(); InvalidateVisual();
+            var sel = _selected!.Value;
+            CellMenuRequested?.Invoke(sel.D0, sel.D1, sel.H0, sel.H1, p, false);
+            e.Handled = true;
+            return;
+        }
+        if (!props.IsLeftButtonPressed) return;
         if (p.Y < HeaderH && p.X >= LabelW)
         {
             int d = (int)((p.X - LabelW) / CellW);
@@ -89,7 +127,13 @@ public sealed class WeekGridControl : Control
         }
         var cell = HitCell(p);
         if (cell is null) return;
-        _anchor = _corner = cell; _painting = true;
+        _anchor = _corner = cell; _painting = true; _grabId = null; _extending = false; _extendFrom = null; _lastPoint = p; _pointer = e.Pointer;
+        if (SelectMode)
+        {
+            // Shift: a click extends the selection from the last selected hour, a drag (also from a filled hour) rubber-bands from the pressed one
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) { _extending = true; _extendFrom = _lastCell; }
+            else if (SlotAt(cell.Value) is { } grab) _grabId = grab;   // pressing a clock: dragging copies it
+        }
         Focus();
         e.Pointer.Capture(this);
         e.Handled = true;
@@ -100,8 +144,10 @@ public sealed class WeekGridControl : Control
     {
         if (!_painting) { ToolTip.SetTip(this, NameAt(e.GetPosition(this))); return; }
         var p = e.GetPosition(this);
+        _lastPoint = p;
         var c = ClampCell(p);
         if (_corner != c) { _corner = c; InvalidateVisual(); }
+        else if (_grabId is not null) InvalidateVisual();   // the badge follows the pointer
         if (p.Y < 0) AutoScrollRequested?.Invoke(p.Y);
         else if (p.Y > Bounds.Height) AutoScrollRequested?.Invoke(p.Y - Bounds.Height);
     }
@@ -115,27 +161,44 @@ public sealed class WeekGridControl : Control
         e.Handled = true;
     }
 
-    /// <summary>Capture can drop when the pointer leaves the window; keep what was painted so far.</summary>
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { if (_painting) Commit(); }
+    /// <summary>Capture can drop when the pointer leaves the window (or the window is deactivated). A brush paint keeps what was painted so far; a pending copy is cancelled, never committed by accident.</summary>
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        if (!_painting) return;
+        if (_grabId is not null) CancelDrag(); else Commit();
+    }
 
     private void Commit()
     {
         _painting = false;
         if (_anchor is { } a && _corner is { } c)
         {
-            var r = (Math.Min(a.Day, c.Day), Math.Max(a.Day, c.Day), Math.Min(a.Hour, c.Hour), Math.Max(a.Hour, c.Hour));
+            bool extendClick = _extending && a == c && _extendFrom is not null;
+            var r = WeekGridEdit.Rect(extendClick ? _extendFrom!.Value : a, c);
             _selected = r;   // the hours just painted or selected are the selection the Delete key acts on
-            if (!SelectMode) RangePainted?.Invoke(r.Item1, r.Item2, r.Item3, r.Item4);
+            if (_grabId is { } grab)
+            {
+                if (a != c) RangeCopied?.Invoke(r.D0, r.D1, r.H0, r.H1, grab);   // a drag from a clock copies it; no drag is a plain click that selects the hour
+            }
+            else if (!SelectMode) RangePainted?.Invoke(r.D0, r.D1, r.H0, r.H1);
+            if (SelectMode && !extendClick) _lastCell = a;
         }
+        _grabId = null; _extending = false; _extendFrom = null;
         _anchor = _corner = null;
         InvalidateVisual();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (e.Key is Key.Delete or Key.Back && _selected is { } s)
+        if (e.Key == Key.Escape && _painting) { CancelDrag(); _pointer?.Capture(null); e.Handled = true; return; }   // a drag in progress is cancelled with no change
+        if (e.Key is Key.Delete or Key.Back && _selected is { } s && IsFocused && ReferenceEquals(e.Source, this))   // only when this control itself has the keyboard
         {
             RangeErased?.Invoke(s.D0, s.D1, s.H0, s.H1);
+            e.Handled = true;
+        }
+        else if ((e.Key == Key.Apps || (e.Key == Key.F10 && e.KeyModifiers.HasFlag(KeyModifiers.Shift))) && _selected is { } m)
+        {
+            CellMenuRequested?.Invoke(m.D0, m.D1, m.H0, m.H1, new Point(LabelW + m.D0 * CellW, HeaderH + (m.H0 + 1) * CellH), true);
             e.Handled = true;
         }
         else if (e.Key == Key.Escape && _selected is not null) { ClearSelection(); e.Handled = true; }
@@ -166,8 +229,9 @@ public sealed class WeekGridControl : Control
         }
 
         (int d0, int d1, int h0, int h1)? sel = null;
-        if (_painting && _anchor is { } a && _corner is { } c) sel = (Math.Min(a.Day, c.Day), Math.Max(a.Day, c.Day), Math.Min(a.Hour, c.Hour), Math.Max(a.Hour, c.Hour));
+        if (_painting && _anchor is { } a && _corner is { } c) sel = WeekGridEdit.Rect(a, c);
         var brushClock = BrushClockId is not null ? clocks.GetValueOrDefault(BrushClockId) : null;
+        var grabClock = _grabId is not null ? clocks.GetValueOrDefault(_grabId) : null;
         var accent = ThemeColors.Brush(this, "MdAccent", "#F26B4B");
         var white = ThemeColors.Brush(this, "MdBadgeText", "#FFFFFF");
 
@@ -189,7 +253,18 @@ public sealed class WeekGridControl : Control
                     ctx.DrawRectangle(new Pen(accent, 2), rect.Deflate(1), 2);
                 if (inSel)
                 {
-                    if (SelectMode)
+                    if (_grabId is not null)
+                    {
+                        // the grabbed clock shown dashed on every hour it would be copied to; the hour it came from stays as it is
+                        if (_anchor != (d, h))
+                        {
+                            var col = grabClock is not null ? ParseColor(grabClock.Color) : Color.Parse("#555555");
+                            ctx.FillRectangle(new SolidColorBrush(col, 0.75), rect, 2);
+                            ctx.DrawRectangle(new Pen(new SolidColorBrush(Colors.White, 0.6), 1, new DashStyle(new double[] { 2, 2 }, 0)), rect, 2);
+                            label = Fit(grabClock?.Name ?? _grabId, cw);
+                        }
+                    }
+                    else if (SelectMode)
                     {
                         ctx.DrawRectangle(new Pen(accent, 2, new DashStyle(new double[] { 2, 2 }, 0)), rect.Deflate(1), 2);
                         label = "";
@@ -214,6 +289,14 @@ public sealed class WeekGridControl : Control
                     ctx.DrawText(t, new Point(rect.X + (rect.Width - t.Width) / 2, rect.Y + (rect.Height - t.Height) / 2));
                 }
             }
+
+        if (_painting && CopyCount > 0)
+        {
+            var text = new FormattedText($"copy {grabClock?.Name ?? _grabId} to {CopyCount} hours — Esc cancels", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tfBold, 11, Brushes.White);
+            double bx = Math.Clamp(_lastPoint.X + 14, 0, Math.Max(0, Bounds.Width - text.Width - 12)), by = Math.Clamp(_lastPoint.Y + 16, 0, Math.Max(0, Bounds.Height - text.Height - 8));
+            ctx.DrawRectangle(new SolidColorBrush(Color.FromArgb(220, 30, 30, 30)), null, new Rect(bx, by, text.Width + 12, text.Height + 6), 4);
+            ctx.DrawText(text, new Point(bx + 6, by + 3));
+        }
     }
 
     /// <summary>The clock's name cut to what the cell can show (about 5.5 px a character at 9 pt bold). When it will not fit, the code in the name's last

@@ -143,6 +143,12 @@ public static class Schema
             PRIMARY KEY (id))
         """,
         """
+        CREATE TABLE IF NOT EXISTS grid_assignments (
+            id VARCHAR NOT NULL, station_id VARCHAR NOT NULL, grid_id VARCHAR NOT NULL, start_date DATE NOT NULL, end_date DATE NOT NULL,
+            repeat_yearly BOOLEAN DEFAULT 0, note VARCHAR DEFAULT '', created_at DATETIME, origin VARCHAR DEFAULT '',
+            PRIMARY KEY (id))
+        """,
+        """
         CREATE TABLE IF NOT EXISTS station_rules (
             id VARCHAR NOT NULL, station_id VARCHAR, station_name VARCHAR, max_gender_row INTEGER, max_tempo_row INTEGER,
             max_mood_row INTEGER, max_energy_row INTEGER, max_key_row INTEGER, max_bpm_change_pct INTEGER,
@@ -290,6 +296,8 @@ public static class Schema
         ("ix_air_extras_station_played", "air_extras", "station_id, played_at", false),
         ("ix_air_extras_song_id", "air_extras", "song_id", false),
         ("ix_week_grids_station_id", "week_grids", "station_id", false),
+        ("ix_grid_assignments_station_start", "grid_assignments", "station_id, start_date", false),
+        ("ix_grid_assignments_grid_id", "grid_assignments", "grid_id", false),
         ("ix_station_rules_station_id", "station_rules", "station_id", false),
         ("ix_schedule_logs_station_id", "schedule_logs", "station_id", false),
         ("uq_events_group_event_id", "events", "group_id, event_id", true),
