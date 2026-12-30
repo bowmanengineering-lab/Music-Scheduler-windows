@@ -55,7 +55,7 @@
                     </ComboBox>
                   </StackPanel>
                   <StackPanel Grid.Row="3" Grid.Column="0" Margin="0,8,0,0"><TextBlock Classes="label" Text="Grid" />
-                    <ComboBox ItemsSource="{Binding GridChoices}" SelectedItem="{Binding GridChoice}" HorizontalAlignment="Stretch" ToolTip.Tip="Automatic uses the grid assigned to each date (Log Grid page), else the default grid. Pick one to use it for every day of this run. A fixed Clock above overrides the grid.">
+                    <ComboBox ItemsSource="{Binding GridChoices}" SelectedItem="{Binding GridChoice}" HorizontalAlignment="Stretch" ToolTip.Tip="The default grid is used for each day, except dates that have a grid assigned to them (Log Grid page > Dates). Pick another grid to use it for every day of this run. A fixed Clock above overrides the grid.">
                       <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
                     </ComboBox>
                   </StackPanel>

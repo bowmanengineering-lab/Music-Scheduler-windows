@@ -82,7 +82,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
 
     public ObservableCollection<LogRow> Logs { get; } = new();
     public ObservableCollection<ClockChoice> Clocks { get; } = new();
-    /// <summary>"Automatic (by date)" then every week grid: a one-off grid for every day of the run.</summary>
+    /// <summary>The default grid first (it also covers dates that have a grid assigned), then every other week grid: a one-off grid for every day of the run.</summary>
     public ObservableCollection<GridChoiceItem> GridChoices { get; } = new();
     public ObservableCollection<DayResultRow> Results { get; } = new();
     public ObservableCollection<string> ExportFailures { get; } = new();
@@ -149,8 +149,11 @@ public sealed partial class ScheduleViewModel : ViewModelBase
             Clocks.Clear(); Clocks.Add(new ClockChoice("", "Use Clock Grid"));
             foreach (var c in clocks) Clocks.Add(new ClockChoice(c.Id, c.Name));
             if (Clock is null || Clocks.All(c => c.Id != Clock.Id)) Clock = Clocks[0];
-            GridChoices.Clear(); GridChoices.Add(new GridChoiceItem("", "Automatic (by date)"));
-            foreach (var g in grids) GridChoices.Add(new GridChoiceItem(g.Id, g.Name));
+            // the first item is the station's default grid (marked); it stands for "the default, plus any grid assigned to a date": the one-off choices follow
+            var def = grids.FirstOrDefault(g => g.IsDefault && !g.IsHoliday);
+            GridChoices.Clear(); GridChoices.Add(new GridChoiceItem("", def is null ? "Default grid" : def.Name + " (default)"));
+            foreach (var g in grids.Where(g => g.Id != def?.Id).OrderBy(g => g.IsHoliday).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase))
+                GridChoices.Add(new GridChoiceItem(g.Id, g.IsHoliday ? g.Name + " (holiday)" : g.Name));
             if (GridChoice is null || GridChoices.All(g => g.Id != GridChoice.Id)) GridChoice = GridChoices[0];
             FillLogs(logs);
             // first date from tomorrow without a log
