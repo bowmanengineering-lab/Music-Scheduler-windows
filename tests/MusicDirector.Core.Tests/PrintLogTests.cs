@@ -182,6 +182,14 @@ public class PrintLogTests
     }
 
     [Fact]
+    public void The_printed_log_export_format_lists_non_music_lines_too()
+    {
+        var entries = new List<ExportEntry> { Song(1), new() { Title = "Spot Break", Kind = ExportKind.SpotBreak, Hour = 6, ScheduledTime = "06:10:00", Position = 2 } };
+        var html = ExportEngines.Generate(entries, D, "KFOX", "print_html", fullLog: true).Content;
+        Assert.Contains("Spot Break", html); Assert.Contains("kind-", html);
+    }
+
+    [Fact]
     public void Empty_log_still_prints_a_page_with_its_header()
     {
         var r = PrintLayout.Layout(Job(new[] { 0 }), Page, new FixedMeasurer());

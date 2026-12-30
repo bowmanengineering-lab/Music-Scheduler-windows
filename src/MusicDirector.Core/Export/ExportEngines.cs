@@ -617,7 +617,7 @@ public static class ExportEngines
     public static ExportResult Generate(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station, string fmt,
         JsonNode? customFields = null, string? delimiter = null, bool? includeHeader = null,
         string printHeader = "", JsonNode? printColumns = null, bool printPageNumbers = true, int printEntriesPerPage = 0,
-        string audioId = "cart", string musicFolder = "")
+        string audioId = "cart", string musicFolder = "", bool fullLog = false)
     {
         if (!FormatTypes.TryGetValue(fmt, out var info)) throw new ArgumentException($"Unknown export format: {fmt}");
         string content;
@@ -633,7 +633,7 @@ public static class ExportEngines
             case "natural_log": content = EngineNaturalLog(entries, logDate, station); break;
             case "enco": content = EngineEnco(entries, logDate, station); break;
             case "simian": content = EngineSimian(entries, logDate, station); break;
-            case "print_html": content = EnginePrintHtml(entries, logDate, station, printHeader, printColumns, printPageNumbers, printEntriesPerPage); break;
+            case "print_html": content = EnginePrintHtml(entries, logDate, station, printHeader, printColumns, printPageNumbers, printEntriesPerPage, fullLog: fullLog); break;
             case "custom":
             {
                 JsonNode? fields = customFields;

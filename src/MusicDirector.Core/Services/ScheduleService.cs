@@ -907,10 +907,10 @@ public sealed class ScheduleService
         try
         {
             var view = GetLog(t, logId);
-            var entries = BuildExportEntries(view, includeBreaknotes: fmt == "faai");
+            var entries = fmt == "print_html" ? BuildPrintEntries(view) : BuildExportEntries(view, includeBreaknotes: fmt == "faai");   // the human-readable log lists every line; automation formats stay songs only
             var result = ExportEngines.Generate(entries, view.Log.ScheduleDate, view.Log.StationName ?? "", fmt, customFields,
                 printHeader: s.PrintHeader ?? "", printColumns: s.PrintColumns, printPageNumbers: s.PrintPageNumbersBool, printEntriesPerPage: s.PrintEntriesPerPageInt,
-                audioId: s.ExportAudioId ?? "cart", musicFolder: s.MusicFolder ?? "");
+                audioId: s.ExportAudioId ?? "cart", musicFolder: s.MusicFolder ?? "", fullLog: fmt == "print_html");
             fileName = result.FileName;
             var full = ExportPaths.ResolveExportTarget(StationOutputPath(outputPath, t), result.FileName, _db.Path);
             ExportPaths.AtomicWriteText(full, result.Content, ExportEngines.EncodingFor(fmt));
@@ -945,10 +945,10 @@ public sealed class ScheduleService
         if (outputPath.Length == 0) throw new DomainException("Export output path not configured in Settings.");
         if (!ExportEngines.FormatTypes.ContainsKey(fmt)) throw new DomainException($"Unknown export format '{fmt}'.");
         var view = GetLog(t, logId);
-        var entries = BuildExportEntries(view, includeBreaknotes: fmt == "faai");
+        var entries = fmt == "print_html" ? BuildPrintEntries(view) : BuildExportEntries(view, includeBreaknotes: fmt == "faai");
         var result = ExportEngines.Generate(entries, view.Log.ScheduleDate, view.Log.StationName ?? "", fmt, s.ExportCustomFields,
             printHeader: s.PrintHeader ?? "", printColumns: s.PrintColumns, printPageNumbers: s.PrintPageNumbersBool, printEntriesPerPage: s.PrintEntriesPerPageInt,
-            audioId: s.ExportAudioId ?? "cart", musicFolder: s.MusicFolder ?? "");
+            audioId: s.ExportAudioId ?? "cart", musicFolder: s.MusicFolder ?? "", fullLog: fmt == "print_html");
         var full = ExportPaths.ResolveExportTarget(StationOutputPath(outputPath, t), result.FileName, _db.Path);
         try { ExportPaths.AtomicWriteText(full, result.Content, ExportEngines.EncodingFor(fmt)); }
         catch (IOException e) { throw new DomainException("Export failed: could not write the file (" + e.Message + ")."); }
