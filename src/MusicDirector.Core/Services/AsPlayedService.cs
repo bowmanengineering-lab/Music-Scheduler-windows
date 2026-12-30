@@ -653,6 +653,7 @@ public sealed class AsPlayedService
     /// <summary>What a set of air rows means for the log, without changing anything.</summary>
     public ReconcilePlan Plan(Tenant t, DateOnly date, IReadOnlyList<AirRow> rows, string source = "")
     {
+        StationService.RequireLicensed(_db, t.StationId);
         var plan = new ReconcilePlan
         {
             Source = NormalizeSource(source),
@@ -782,6 +783,7 @@ public sealed class AsPlayedService
     /// <summary>Read the file and plan from it. Lines that could not be read are on the plan.</summary>
     public ReconcilePlan PlanFromFile(Tenant t, DateOnly date, string path)
     {
+        StationService.RequireLicensed(_db, t.StationId);
         var profile = AsPlayedProfile.From(_settings.Get());
         var parsed = ParseFile(path, profile, date);
         var plan = Plan(t, date, parsed.Rows, path);
@@ -818,6 +820,7 @@ public sealed class AsPlayedService
     /// set (the person confirmed the warning).</summary>
     public ApplyResult Apply(ReconcilePlan plan, bool force = false)
     {
+        StationService.RequireLicensed(_db, plan.Tenant.StationId);
         lock (Gate)
         {
             using var c = _db.Open();
@@ -871,6 +874,7 @@ public sealed class AsPlayedService
     /// reconcile will not change it.</summary>
     public void SetAir(Tenant t, string entryId, string status, DateTime? playedAt)
     {
+        StationService.RequireLicensed(_db, t.StationId);
         if (status is not ("played" or "missed")) throw new DomainException("The status must be played or missed.");
         lock (Gate)
         {
@@ -890,6 +894,7 @@ public sealed class AsPlayedService
     /// <summary>A play that aired without being scheduled, put in by hand: it counts against the song like a scheduled play and the as-played reconcile never touches it.</summary>
     public AirExtra AddExtraPlay(Tenant t, string songId, DateTime playedAt)
     {
+        StationService.RequireLicensed(_db, t.StationId);
         lock (Gate)
         {
             using var c = _db.Open();
@@ -907,6 +912,7 @@ public sealed class AsPlayedService
 
     public void RemoveExtraPlay(Tenant t, string id)
     {
+        StationService.RequireLicensed(_db, t.StationId);
         lock (Gate)
         {
             using var c = _db.Open();
@@ -936,6 +942,7 @@ public sealed class AsPlayedService
     /// <summary>Back to as scheduled: nothing known about whether it aired.</summary>
     public void ClearAir(Tenant t, string entryId)
     {
+        StationService.RequireLicensed(_db, t.StationId);
         lock (Gate)
         {
             using var c = _db.Open();

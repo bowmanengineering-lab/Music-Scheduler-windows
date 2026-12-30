@@ -23,7 +23,11 @@ public sealed class AutoScheduler
         {
             ct.ThrowIfCancellationRequested();
             HashSet<DateOnly> have;
-            try { have = _schedule.ListLogs(t).Select(l => l.ScheduleDate).ToHashSet(); }
+            try
+            {
+                if (!_schedule.IsLicensed(t)) { outcomes.Add(new(t.StationName, today, "skipped", StationService.NotLicensedMessage)); continue; }   // read inside the try: a database error costs this station only
+                have = _schedule.ListLogs(t).Select(l => l.ScheduleDate).ToHashSet();
+            }
             catch (Exception e) { outcomes.Add(new(t.StationName, today, "error", e.Message)); continue; }
             for (int i = 1; i <= daysAhead; i++)
             {

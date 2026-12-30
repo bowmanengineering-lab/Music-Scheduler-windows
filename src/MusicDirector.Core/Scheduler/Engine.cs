@@ -630,6 +630,7 @@ public static class Engine
     {
         if (string.IsNullOrEmpty(station.StationId) || string.IsNullOrEmpty(station.GroupId))
             throw new ArgumentException("GenerateDay needs a station with an id and a group");
+        StationService.RequireLicensed(db, station.StationId);
         lock (DayLock(station.StationId, scheduleDate))
         {
             using var c = db.Open();
@@ -948,6 +949,7 @@ public static class Engine
     public static int FillMusicSlots(Db db, Tenant station, ScheduleLog log)
     {
         if (log.StationId != station.StationId) throw new DomainException("Log belongs to another station");
+        StationService.RequireLicensed(db, station.StationId);
         lock (DayLock(station.StationId, log.ScheduleDate))
         {
             using var c = db.Open();

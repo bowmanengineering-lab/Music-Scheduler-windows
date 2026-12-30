@@ -141,7 +141,7 @@ public sealed partial class AdminViewModel : ViewModelBase
     private Task SaveGroup() => RunAsync(() =>
     {
         var svc = _main.State.Stations;
-        int? license = int.TryParse(GroupLicense.Trim(), out var n) ? n : null;
+        if (!StationService.TryParseLicensedStations(GroupLicense, out var license)) { OnUi(() => Error = "Licensed stations must be empty (unlimited) or a whole number, 0 or more."); return; }
         if (EditingGroupId is null)
         {
             var g = svc.CreateGroup(GroupName, GroupCode);

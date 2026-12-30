@@ -213,6 +213,8 @@
         </StackPanel>
       </Border>
 
+      <ContentControl Content="{Binding NatMus}" />
+
       <Border Classes="card">
         <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Cloud backup" />

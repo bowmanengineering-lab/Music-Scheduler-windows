@@ -22,6 +22,9 @@ public sealed class ScheduleService
 
     // ── Logs ──────────────────────────────────────────────────────────────────
 
+    /// <summary>Whether this station may be scheduled, printed and exported (see <see cref="StationService.IsStationLicensed(SqliteConnection, string)"/>); read live.</summary>
+    public bool IsLicensed(Tenant t) => StationService.IsStationLicensed(_db, t.StationId);
+
     public List<ScheduleLog> ListLogs(Tenant t)
     {
         using var c = _db.Open();
@@ -274,6 +277,7 @@ public sealed class ScheduleService
     /// <summary>Generate one day at a time. Each finished day is reported through onDay.</summary>
     public async Task<List<DayResult>> GenerateAsync(Tenant t, GenerateRequest req, Action<DayResult>? onDay, IProgress<(int Done, int Total)>? progress, CancellationToken ct)
     {
+        StationService.RequireLicensed(_db, t.StationId);
         var end = req.EndDate ?? req.ScheduleDate;
         if (end < req.ScheduleDate) throw new DomainException("End date must be on or after the start date");
         if (!string.IsNullOrEmpty(req.ClockId))
@@ -361,6 +365,7 @@ public sealed class ScheduleService
 
     public void ReplaceEntry(Tenant t, string logId, string entryId, string songId)
     {
+        StationService.RequireLicensed(_db, t.StationId);
         using var c = _db.Open();
         using var tx = c.BeginTransaction();
         var entry = ScopedEntry(c, t, logId, entryId);
@@ -376,6 +381,7 @@ public sealed class ScheduleService
 
     public void SetLocked(Tenant t, string logId, string entryId, bool locked)
     {
+        StationService.RequireLicensed(_db, t.StationId);
         using var c = _db.Open();
         var entry = ScopedEntry(c, t, logId, entryId);
         entry.IsLocked = locked;
@@ -515,6 +521,7 @@ public sealed class ScheduleService
     /// number of empty slots. Returns how many were filled; the second number is always 0 (nothing placed here breaks a hard rule).</summary>
     public (int Filled, int Broken) FillBestFit(Tenant t, string logId)
     {
+        StationService.RequireLicensed(_db, t.StationId);
         var plan = new List<(string EntryId, Song Song, double Score, List<Violation> Violations)>();
         using (var c = _db.Open())
         {
@@ -557,6 +564,7 @@ public sealed class ScheduleService
     /// <summary>Fill every empty music slot in the log.</summary>
     public (int Filled, List<ExportOutcome> Exports) ScheduleMusic(Tenant t, string logId)
     {
+        StationService.RequireLicensed(_db, t.StationId);
         ScheduleLog log;
         using (var c = _db.Open()) log = ScopedLog(c, t, logId);
         var filled = Engine.FillMusicSlots(_db, t, log);
@@ -566,6 +574,7 @@ public sealed class ScheduleService
     /// <summary>Save a new entry order (full ordered id list). Times and hours stay as they were.</summary>
     public void Reorder(Tenant t, string logId, IReadOnlyList<string> entryIds)
     {
+        StationService.RequireLicensed(_db, t.StationId);
         using var c = _db.Open();
         using var tx = c.BeginTransaction();
         ScopedLog(c, t, logId);
@@ -820,6 +829,9 @@ public sealed class ScheduleService
     public List<ExportOutcome> AutoExport(Tenant t, string logId)
     {
         var s = _settings.Get();
+        if (!StationService.IsStationLicensed(_db, t.StationId))   // reported like any other export failure, never thrown
+            return new[] { ((s.ExportFormat ?? "csv").Trim(), (s.ExportOutputPath ?? "").Trim()), ((s.Export2Format ?? "print_html").Trim(), (s.Export2OutputPath ?? "").Trim()) }
+                .Where(x => x.Item2.Length > 0 && ExportEngines.FormatTypes.ContainsKey(x.Item1)).Select(x => new ExportOutcome(x.Item1, false, "", StationService.NotLicensedMessage)).ToList();
         var results = new List<ExportOutcome?>
         {
             WriteExport(t, logId, (s.ExportFormat ?? "csv").Trim(), (s.ExportOutputPath ?? "").Trim(), s.ExportCustomFields, s),
@@ -831,6 +843,7 @@ public sealed class ScheduleService
     /// <summary>Export Output 1 for a log on demand. Returns the file written.</summary>
     public string ExportLog(Tenant t, string logId)
     {
+        StationService.RequireLicensed(_db, t.StationId);
         var s = _settings.Get();
         var fmt = (s.ExportFormat ?? "csv").Trim();
         var outputPath = (s.ExportOutputPath ?? "").Trim();
@@ -852,6 +865,7 @@ public sealed class ScheduleService
     /// <summary>Several logs as one printable document, each starting on a new page (the first log's page set-up is used).</summary>
     public string PrintHtmlMany(Tenant t, IReadOnlyList<string> logIds)
     {
+        StationService.RequireLicensed(_db, t.StationId);
         if (logIds.Count == 0) throw new DomainException("No logs to print");
         var docs = logIds.Select(id => PrintHtml(t, id)).ToList();
         if (docs.Count == 1) return docs[0];
@@ -865,6 +879,7 @@ public sealed class ScheduleService
 
     public string PrintHtml(Tenant t, string logId)
     {
+        StationService.RequireLicensed(_db, t.StationId);
         var s = _settings.Get();
         var view = GetLog(t, logId);
         return ExportEngines.EnginePrintHtml(BuildExportEntries(view), view.Log.ScheduleDate, view.Log.StationName ?? "",

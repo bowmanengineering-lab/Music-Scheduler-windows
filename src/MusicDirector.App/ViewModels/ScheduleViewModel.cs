@@ -96,7 +96,10 @@ public sealed partial class ScheduleViewModel : ViewModelBase
 
     public string StationName => _main.State.Tenant?.StationName ?? "";
     public bool HasLogs => Logs.Count > 0;
-    public bool CanGenerate => StartDate is not null && EndDate is not null && !Generating;
+    /// <summary>Not empty while the station has no license: it cannot be scheduled (the Core refuses too; this only says so up front).</summary>
+    [ObservableProperty] private string _licenseBlock = "";
+    partial void OnLicenseBlockChanged(string value) => Recalc();
+    public bool CanGenerate => StartDate is not null && EndDate is not null && !Generating && LicenseBlock.Length == 0;
     public int DayCount => StartDate is null || EndDate is null ? 1 : Math.Max(1, (EndDate.Value.Date - StartDate.Value.Date).Days + 1);
     public string GenerateLabel => Generating ? "Generating…" : DayCount == 1 ? "Generate" : $"Generate {DayCount} days";
     public int SelectedLogCount => Logs.Count(l => l.IsSelected);
@@ -120,8 +123,10 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         var t = _main.Tenant;
         var clocks = _main.State.Clocks.ListClocks(t);
         var logs = _main.State.Schedule.ListVisibleLogs(t);
+        var block = _main.State.Schedule.IsLicensed(t) ? "" : StationService.NotLicensedMessage;   // read now, not remembered from an earlier check
         OnUi(() =>
         {
+            LicenseBlock = block;
             Clocks.Clear(); Clocks.Add(new ClockChoice("", "Use Clock Grid"));
             foreach (var c in clocks) Clocks.Add(new ClockChoice(c.Id, c.Name));
             if (Clock is null || Clocks.All(c => c.Id != Clock.Id)) Clock = Clocks[0];

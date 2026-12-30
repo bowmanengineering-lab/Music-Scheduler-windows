@@ -554,9 +554,13 @@ public sealed partial class UtilsViewModel : ViewModelBase
         finally { AsPlayedBusy = false; }
     }
 
+    /// <summary>The "Import from Natural Music" section.</summary>
+    public NatMusImportViewModel NatMus { get; }
+
     public UtilsViewModel(MainViewModel main)
     {
         _main = main;
+        NatMus = new NatMusImportViewModel(main);
         Cloud.Changed += OnCloudChanged;
         _main.FolderWatch.Changed += () => OnUi(RefreshWatch);
         _main.AutoSchedule.Changed += () => OnUi(() => { OnPropertyChanged(nameof(AutoStatus)); OnPropertyChanged(nameof(AutoBusy)); });

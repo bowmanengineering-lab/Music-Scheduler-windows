@@ -1,0 +1,51 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicDirector.App.ViewModels"
+             x:Class="MusicDirector.App.Views.NatMusImportView"
+             x:DataType="vm:NatMusImportViewModel">
+  <Border Classes="card">
+    <StackPanel Spacing="8">
+      <TextBlock Classes="h2" Text="Import from Natural Music" />
+      <TextBlock Classes="muted" TextWrapping="Wrap" Text="Builds a new station from a Natural Music backup (the .zip, or its main .NMD database): categories, artists, songs (without audio files), clocks, week grids, the main rules and, if you like, the recent play history. Existing stations are not changed. Reading these old Access files needs the 32-bit Jet provider that comes with Windows." />
+      <Border Classes="banner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="danger" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+      <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+        <TextBlock Grid.Row="0" Text="Backup" VerticalAlignment="Center" />
+        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding FilePath}" Watermark="C:\...\backup.zip or the .NMD database" />
+        <Button Grid.Row="0" Grid.Column="2" Content="Browse…" Command="{Binding BrowseCommand}" IsEnabled="{Binding !Working}" />
+        <TextBlock Grid.Row="1" Text="Station name" VerticalAlignment="Center" />
+        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding StationName}" Watermark="Empty = the station's call letters in the backup" />
+        <TextBlock Grid.Row="2" Text="Library" VerticalAlignment="Center" />
+        <StackPanel Grid.Row="2" Grid.Column="1" Spacing="4">
+          <RadioButton GroupName="natmuslib" IsChecked="{Binding OwnLibrary}" Content="Its own library (a new group; nothing is shared with other stations)" />
+          <RadioButton GroupName="natmuslib" IsChecked="{Binding ShareLibrary}" Content="Share the current group's library (its songs, artists and categories are added to it)" />
+        </StackPanel>
+        <TextBlock Grid.Row="3" Text="Play history" VerticalAlignment="Center" />
+        <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+          <NumericUpDown Value="{Binding HistoryDays}" Minimum="0" Maximum="3650" Increment="30" FormatString="0" Width="120" />
+          <TextBlock Text="days before the newest play in the backup (0 = none)" VerticalAlignment="Center" Classes="muted" />
+        </StackPanel>
+      </Grid>
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <Button Content="Preview" Command="{Binding PreviewCommand}" IsEnabled="{Binding CanRun}" />
+        <Button Classes="primary" Content="Import as a new station…" Command="{Binding ImportCommand}" IsEnabled="{Binding CanImport}" />
+        <Button Content="Stop" Command="{Binding CancelRunCommand}" IsEnabled="{Binding CanCancel}" />
+      </StackPanel>
+      <TextBlock Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBox Text="{Binding Report}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" MaxHeight="360" FontFamily="Consolas" IsVisible="{Binding Report, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+      <TextBlock Classes="label" Text="STEP 2: LINK AUDIO FILES BY CUT ID" Margin="0,12,0,0" />
+      <TextBlock Classes="muted" TextWrapping="Wrap" Text="For the current station's library: finds each song's file in a folder by its cut id (the file name, or the cut id inside a WAV's CART data), else by an exact 'Artist - Title' file name. Only unambiguous matches are linked, and a song that already has a file is never changed. Switch to the new station first." />
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+        <TextBlock Text="Folder" VerticalAlignment="Center" />
+        <TextBox Grid.Column="1" Text="{Binding AudioFolder}" />
+        <Button Grid.Column="2" Content="Browse…" Command="{Binding BrowseAudioCommand}" IsEnabled="{Binding !Working}" />
+      </Grid>
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <Button Content="Preview matches" Command="{Binding PreviewLinkCommand}" IsEnabled="{Binding CanLink}" />
+        <Button Classes="primary" Content="Link audio files…" Command="{Binding ApplyLinkCommand}" IsEnabled="{Binding LinkReady}" />
+        <CheckBox IsChecked="{Binding LinkReview}" Content="Also link the matches that need review" VerticalAlignment="Center" />
+      </StackPanel>
+      <TextBox Text="{Binding LinkReport}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" MaxHeight="360" FontFamily="Consolas" IsVisible="{Binding LinkReport, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    </StackPanel>
+  </Border>
+</UserControl>

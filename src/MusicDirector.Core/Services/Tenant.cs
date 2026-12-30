@@ -58,6 +58,56 @@ public sealed class StationService
         return list;
     }
 
+    /// <summary>What a station without a licence is told whenever it is asked to schedule, print or export.</summary>
+    public const string NotLicensedMessage = "This station needs a license before it can be scheduled, printed or exported. It is reported to the licensing server with the next license check-in; ask for a license for it.";
+
+    /// <summary>The licensed-stations box of the Admin page: empty = unlimited (null), otherwise a whole number of 0 or more. Anything else is an error, never "unlimited".</summary>
+    public static bool TryParseLicensedStations(string? text, out int? value)
+    {
+        value = null;
+        var t = (text ?? "").Trim();
+        if (t.Length == 0) return true;
+        if (int.TryParse(t, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)) { value = n; return true; }
+        return false;
+    }
+
+    /// <summary>A station is licensed when its group has no limit (NULL), or when its place among the group's stations (oldest first, by creation order)
+    /// is within the group's licensed count. Always read live from the database, never cached: a license check-in or a manual authorization that
+    /// raises the group's count lifts the gate at once. A station that belongs to no group is not held back.</summary>
+    public static bool IsStationLicensed(SqliteConnection c, string stationId)
+    {
+        var group = GroupOf(c, stationId);
+        if (group is null) return true;
+        var limit = Db.Scalar(c, "SELECT licensed_stations FROM broadcast_groups WHERE id = @g", new { g = group });
+        if (limit is null) return true;
+        var n = Convert.ToInt64(limit, System.Globalization.CultureInfo.InvariantCulture);
+        // oldest first by creation time, then rowid: the same order the tenancy migration uses
+        var order = Db.Rows(c, "SELECT s.id FROM stations s JOIN markets m ON m.id = s.market_id JOIN regions r ON r.id = m.region_id WHERE r.group_id = @g ORDER BY s.created_at IS NULL, s.created_at, s.rowid",
+            new { g = group }).Select(r => r[0]!.ToString()!).ToList();
+        var rank = order.IndexOf(stationId);
+        return rank >= 0 && rank < n;
+    }
+
+    public static bool IsStationLicensed(Db db, string stationId)
+    {
+        using var c = db.Open();
+        return IsStationLicensed(c, stationId);
+    }
+
+    public bool IsStationLicensed(string stationId) => IsStationLicensed(_db, stationId);
+
+    /// <summary>Refuses (a DomainException with <see cref="NotLicensedMessage"/>) when the station is not licensed.</summary>
+    public static void RequireLicensed(SqliteConnection c, string stationId)
+    {
+        if (!IsStationLicensed(c, stationId)) throw new DomainException(NotLicensedMessage);
+    }
+
+    public static void RequireLicensed(Db db, string stationId)
+    {
+        using var c = db.Open();
+        RequireLicensed(c, stationId);
+    }
+
     public Tenant? TenantFor(string stationId)
     {
         using var c = _db.Open();

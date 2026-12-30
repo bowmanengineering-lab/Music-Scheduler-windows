@@ -31,11 +31,13 @@ public static class PrintSend
         var print = new CheckBox { Content = "Print", IsChecked = prefs.PrintDoPrint };
         var err = new TextBlock { Foreground = Brushes.IndianRed, FontSize = 12, TextWrapping = TextWrapping.Wrap, IsVisible = false };
         var go = new Button { Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var blocked = !state.Stations.IsStationLicensed(tenant.StationId);   // read now, not remembered: it lifts as soon as a license is entered for the group in Admin
+        if (blocked) { err.Text = StationService.NotLicensedMessage; err.IsVisible = true; }
         void Relabel()
         {
             bool s = send.IsChecked == true, p = print.IsChecked == true;
             var n = many ? $" {logIds.Count} logs" : ""; go.Content = s && p ? "Send & Print" + n : s ? "Send to File" + n : p ? "Print" + n : "Select an option";
-            go.IsEnabled = s || p;
+            go.IsEnabled = (s || p) && !blocked;
             prefs.PrintSendFile = s; prefs.PrintDoPrint = p; state.SavePrefs();
         }
         send.IsCheckedChanged += (_, _) => Relabel();
