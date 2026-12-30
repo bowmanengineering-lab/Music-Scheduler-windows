@@ -12,6 +12,10 @@ public sealed partial class GridTab : ObservableObject
     public WeekGrid Grid { get; }
     [ObservableProperty] private bool _isActive;
     public GridTab(WeekGrid g) => Grid = g;
+    /// <summary>A heading line of the Grid dropdown ("Holiday grids"): not a grid, never selected.</summary>
+    public static GridTab Heading(string text) => new(new WeekGrid { Name = text }) { IsHeading = true };
+    public bool IsHeading { get; private init; }
+    public string Label => IsHeading ? Grid.Name : Grid.Name + (Grid.IsDefault ? " (default)" : "") + (Grid.IsHoliday ? "  ·  Holiday" : "");
     public string Name => Grid.Name;
     public bool IsDefault => Grid.IsDefault;
     public bool IsHoliday => Grid.IsHoliday;
@@ -23,10 +27,12 @@ public sealed partial class BrushChoice : ObservableObject
     [ObservableProperty] private bool _isSelected;
     /// <summary>The Select tool: clicking or dragging selects hours (nothing is painted); Delete then clears the selected hours.</summary>
     public bool IsSelectTool { get; }
-    public BrushChoice(ClockSwatch? c, bool selectTool = false) { Clock = c; IsSelectTool = selectTool; }
-    public string Name => IsSelectTool ? "Select" : Clock?.Name ?? "Erase";
-    public string Color => IsSelectTool ? "#2c7be5" : Clock?.Color ?? "#3a3f4a";
-    public bool IsErase => Clock is null && !IsSelectTool;
+    /// <summary>The first item of the Tool / clock dropdown: not a tool, it opens the New Clock dialog.</summary>
+    public bool IsAddClock { get; }
+    public BrushChoice(ClockSwatch? c, bool selectTool = false, bool addClock = false) { Clock = c; IsSelectTool = selectTool; IsAddClock = addClock; }
+    public string Name => IsAddClock ? "Add Clock…" : IsSelectTool ? "Select" : Clock?.Name ?? "Erase";
+    public string Color => IsAddClock ? "#27ae60" : IsSelectTool ? "#2c7be5" : Clock?.Color ?? "#3a3f4a";
+    public bool IsErase => Clock is null && !IsSelectTool && !IsAddClock;
 }
 
 /// <summary>One line of the Dates lists: a grid assigned to a date range.</summary>
@@ -52,7 +58,15 @@ public sealed partial class WeekGridViewModel : ViewModelBase
     public static readonly string[] Palette = { "#4f8ef7", "#e05c5c", "#3dbf7d", "#e0a43c", "#9b59b6", "#1abc9c", "#e67e22", "#e74c3c", "#2980b9", "#8e44ad", "#27ae60", "#f39c12", "#16a085", "#c0392b", "#7f8c8d" };
 
     public ObservableCollection<GridTab> Grids { get; } = new();
+    /// <summary>The Tool / clock dropdown: Add Clock…, Select, Erase, then the clocks by name.</summary>
     public ObservableCollection<BrushChoice> Brushes { get; } = new();
+    /// <summary>The same choices without Add Clock…: the swatch palette.</summary>
+    public ObservableCollection<BrushChoice> Swatches { get; } = new();
+    /// <summary>The Grid dropdown: default first, regular grids, then a "Holiday grids" heading and the holiday ones.</summary>
+    public ObservableCollection<GridTab> GridItems { get; } = new();
+    [ObservableProperty] private GridTab? _selectedGridTab;
+    private bool _syncingTab;
+    private string? _pendingBrushClockId;
     public List<ClockSwatch> Clocks { get; private set; } = new();
 
     [ObservableProperty] private WeekGrid? _active;
@@ -100,7 +114,55 @@ public sealed partial class WeekGridViewModel : ViewModelBase
     public WeekGridViewModel(MainViewModel main) => _main = main;
 
     partial void OnActiveChanged(WeekGrid? value) { AssignError = AssignOk = null; LoadAssignments(); foreach (var p in new[] { nameof(HasActive), nameof(ActiveNotDefault), nameof(ActiveName), nameof(ActiveIsDefault), nameof(ActiveIsHoliday) }) OnPropertyChanged(p); }
-    partial void OnSelectedBrushChanged(BrushChoice? value) { if (value is not null && !value.IsSelected) SelectBrush(value); }
+    partial void OnSelectedBrushChanged(BrushChoice? value)
+    {
+        if (value is null) return;
+        if (value.IsAddClock)
+        {
+            // not a tool: the dropdown goes back to what was selected, and the New Clock dialog opens
+            SelectedBrush = Brushes.FirstOrDefault(b => b.IsSelected);
+            _ = AddClockFlow();
+            return;
+        }
+        if (!value.IsSelected) SelectBrush(value);
+    }
+
+    partial void OnSelectedGridTabChanged(GridTab? value)
+    {
+        if (_syncingTab) return;
+        if (value is null || value.IsHeading || value.Grid.Id == Active?.Id) { SyncSelectedTab(); return; }
+        _ = SwitchGrid(value);
+    }
+
+    private void SyncSelectedTab()
+    {
+        _syncingTab = true;
+        try { SelectedGridTab = GridItems.FirstOrDefault(t => !t.IsHeading && t.Grid.Id == Active?.Id); }
+        finally { _syncingTab = false; }
+    }
+
+    private async Task SwitchGrid(GridTab tab)
+    {
+        if (!await ConfirmDiscard()) { SyncSelectedTab(); return; }   // cancelled: the dropdown snaps back to the active grid
+        Error = null;
+        Activate(tab.Grid);
+    }
+
+    /// <summary>The New Clock dialog (name, optional copy of an existing clock); the new clock becomes the paint tool.</summary>
+    private async Task AddClockFlow()
+    {
+        var existing = Clocks.Select(c => (c.Id, c.Name)).ToList();
+        var r = await Dialogs.NewClockAsync(existing);
+        if (r is null) return;
+        try
+        {
+            var t = _main.Tenant;
+            var clock = await Task.Run(() => _main.State.Clocks.AddClock(t, r.Value.Name, r.Value.CopyFromId));
+            _pendingBrushClockId = clock.Id;
+            Load(selectDefault: false);
+        }
+        catch (Exception e) { await Dialogs.AlertAsync(e.Message, "New clock"); }
+    }
     partial void OnFormIsNewChanged(bool value) { OnPropertyChanged(nameof(FormTitle)); OnPropertyChanged(nameof(FormSaveLabel)); }
 
     public override Task OnActivatedAsync() => RunAsync(() => Load(selectDefault: Active is null));
@@ -113,14 +175,27 @@ public sealed partial class WeekGridViewModel : ViewModelBase
         OnUi(() =>
         {
             Clocks = clocks.Select((c, i) => new ClockSwatch(c.Id, c.Name, Palette[i % Palette.Length])).ToList();
-            Brushes.Clear();
-            Brushes.Add(new BrushChoice(null, selectTool: true) { IsSelected = SelectMode });
-            Brushes.Add(new BrushChoice(null) { IsSelected = !SelectMode && BrushClockId is null });
-            foreach (var c in Clocks) Brushes.Add(new BrushChoice(c) { IsSelected = !SelectMode && c.Id == BrushClockId });
-            if (!SelectMode && BrushClockId is not null && Clocks.All(c => c.Id != BrushClockId)) { BrushClockId = null; SelectMode = true; Brushes[0].IsSelected = true; }
+            if (_pendingBrushClockId is not null && Clocks.Any(c => c.Id == _pendingBrushClockId)) { SelectMode = false; BrushClockId = _pendingBrushClockId; }
+            _pendingBrushClockId = null;
+            Brushes.Clear(); Swatches.Clear();
+            var tools = new List<BrushChoice>
+            {
+                new BrushChoice(null, selectTool: true) { IsSelected = SelectMode },
+                new BrushChoice(null) { IsSelected = !SelectMode && BrushClockId is null },
+            };
+            foreach (var c in WeekGridEdit.OrderClocks(Clocks, x => x.Name)) tools.Add(new BrushChoice(c) { IsSelected = !SelectMode && c.Id == BrushClockId });
+            if (!SelectMode && BrushClockId is not null && Clocks.All(c => c.Id != BrushClockId)) { BrushClockId = null; SelectMode = true; tools[0].IsSelected = true; }
+            Brushes.Add(new BrushChoice(null, addClock: true));
+            foreach (var b in tools) { Brushes.Add(b); Swatches.Add(b); }
             SelectedBrush = Brushes.FirstOrDefault(b => b.IsSelected);
-            Grids.Clear();
-            foreach (var g in grids) Grids.Add(new GridTab(g) { IsActive = g.Id == Active?.Id });
+            Grids.Clear(); GridItems.Clear();
+            foreach (var g in WeekGridEdit.OrderGrids(grids, x => x.Name, x => x.IsDefault, x => x.IsHoliday)) Grids.Add(new GridTab(g) { IsActive = g.Id == Active?.Id });
+            bool headed = false;
+            foreach (var tab in Grids)
+            {
+                if (tab.IsHoliday && !headed) { GridItems.Add(GridTab.Heading("— Holiday grids —")); headed = true; }
+                GridItems.Add(tab);
+            }
             OnPropertyChanged(nameof(HasGrids));
             if (Active is not null)
             {
@@ -135,6 +210,7 @@ public sealed partial class WeekGridViewModel : ViewModelBase
             }
             SlotsReplaced?.Invoke();
             LoadAssignments();
+            SyncSelectedTab();
         });
     }
 
@@ -207,6 +283,7 @@ public sealed partial class WeekGridViewModel : ViewModelBase
         Slots = g.Slots.Count == 168 ? g.Slots.ToList() : Enumerable.Repeat<string?>(null, 168).ToList();
         Dirty = false;
         foreach (var tab in Grids) tab.IsActive = tab.Grid.Id == g.Id;
+        SyncSelectedTab();
         SlotsReplaced?.Invoke();
     }
 
@@ -243,6 +320,7 @@ public sealed partial class WeekGridViewModel : ViewModelBase
     [RelayCommand]
     private void SelectBrush(BrushChoice b)
     {
+        if (b.IsAddClock) return;
         foreach (var x in Brushes) x.IsSelected = ReferenceEquals(x, b);
         SelectMode = b.IsSelectTool;
         BrushClockId = b.Clock?.Id;

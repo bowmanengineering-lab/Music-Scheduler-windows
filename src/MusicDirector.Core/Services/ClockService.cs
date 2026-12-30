@@ -124,6 +124,21 @@ public sealed class ClockService
         return LoadClocks(c, t.StationId, new[] { clock.Id }).First();
     }
 
+    /// <summary>Why a new clock cannot have this name (blank, or one of the station's clocks has it, any case), or null.</summary>
+    public static string? CheckNewClockName(IEnumerable<string> existingNames, string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "Clock name is required.";
+        return existingNames.Any(n => string.Equals(n.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)) ? $"A clock named '{name.Trim()}' already exists." : null;
+    }
+
+    /// <summary>A new clock with a name no other clock of the station has: empty, or a full copy of another clock when copyFromId is given.</summary>
+    public Clock AddClock(Tenant t, string name, string? copyFromId = null)
+    {
+        using (var c = _db.Open())
+            if (CheckNewClockName(Db.Query<Clock>(c, "SELECT * FROM clocks WHERE station_id = @s", new { s = t.StationId }).Select(x => x.Name), name) is { } why) throw new DomainException(why);
+        return string.IsNullOrEmpty(copyFromId) ? CreateClock(t, name, "") : CopyClock(t, copyFromId, name);
+    }
+
     public sealed class ClockUpdate
     {
         public string? Name { get; set; }

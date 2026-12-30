@@ -28,6 +28,10 @@
       <Setter Property="Background" Value="#1fe0a43c" />
       <Setter Property="Foreground" Value="#e0a43c" />
     </Style>
+    <Style Selector="TextBlock.heading">
+      <Setter Property="FontStyle" Value="Italic" />
+      <Setter Property="Opacity" Value="0.6" />
+    </Style>
     <Style Selector="Border.swatchitem">
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="BorderThickness" Value="1" />
@@ -46,23 +50,16 @@
       <Button DockPanel.Dock="Right" Content="+ New Grid" Command="{Binding NewGridCommand}" />
       <TextBlock Classes="h1" Text="Week Program Grid" VerticalAlignment="Center" />
     </DockPanel>
-    <ScrollViewer DockPanel.Dock="Top" MaxHeight="120" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10">
-    <ItemsControl ItemsSource="{Binding Grids}">
-      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-      <ItemsControl.ItemTemplate>
-        <DataTemplate x:DataType="vm:GridTab">
-          <Button Classes="gridtab" Classes.active="{Binding IsActive}" Classes.holiday="{Binding IsHoliday}" Margin="0,0,6,6"
-                  Command="{Binding $parent[ItemsControl].DataContext.SelectGridCommand}" CommandParameter="{Binding}">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <TextBlock Text="{Binding Name}" />
-              <Border Classes="badge" Background="{DynamicResource MdAccent}" IsVisible="{Binding IsDefault}" VerticalAlignment="Center"><TextBlock Text="DEFAULT" /></Border>
-              <Border Classes="badge" Background="#e0a43c" IsVisible="{Binding IsHoliday}" VerticalAlignment="Center"><TextBlock Text="HOLIDAY" /></Border>
-            </StackPanel>
-          </Button>
-        </DataTemplate>
-      </ItemsControl.ItemTemplate>
-    </ItemsControl>
-    </ScrollViewer>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10" IsVisible="{Binding HasGrids}">
+      <TextBlock Text="Grid" Classes="label" VerticalAlignment="Center" />
+      <ComboBox ItemsSource="{Binding GridItems}" SelectedItem="{Binding SelectedGridTab}" MinWidth="320">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:GridTab">
+            <TextBlock Text="{Binding Label}" Classes.heading="{Binding IsHeading}" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+    </StackPanel>
     <TextBlock DockPanel.Dock="Top" Classes="muted" Text="No grids yet — create one to get started." IsVisible="{Binding !HasGrids}" Margin="0,0,0,10" />
 
     <Border DockPanel.Dock="Top" Classes="card" IsVisible="{Binding ShowForm}" Margin="0,0,0,10">
@@ -113,7 +110,10 @@
                 <DataTemplate x:DataType="vm:BrushChoice">
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <Border Width="14" Height="14" CornerRadius="3" Background="{Binding Color, Converter={StaticResource HexBrush}}" VerticalAlignment="Center">
+                      <Grid>
                       <TextBlock Text="✕" FontSize="9" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsErase}" />
+                      <TextBlock Text="+" FontSize="11" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsAddClock}" />
+                      </Grid>
                     </Border>
                     <TextBlock Text="{Binding Name}" />
                   </StackPanel>
@@ -121,8 +121,9 @@
               </ComboBox.ItemTemplate>
             </ComboBox>
           </StackPanel>
+          <Expander Header="Clock swatches" IsExpanded="False">
           <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
-          <ItemsControl ItemsSource="{Binding Brushes}">
+          <ItemsControl ItemsSource="{Binding Swatches}">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:BrushChoice">
@@ -139,6 +140,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           </ScrollViewer>
+          </Expander>
           <TextBlock Classes="muted" TextWrapping="Wrap" Text="Select tool: click an hour to select (Shift+click extends, Shift+drag selects a rectangle even from a filled hour), drag a clock to copy it (Esc cancels), right-click to pick a clock, Delete clears. Pick a clock swatch (or the dropdown) to paint." />
           <TextBlock Text="{Binding CopyNotice}" TextWrapping="Wrap" IsVisible="{Binding CopyNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>

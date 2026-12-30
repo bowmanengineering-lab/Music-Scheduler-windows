@@ -119,6 +119,49 @@ public static class Dialogs
         return result;
     }
 
+    /// <summary>The New Clock dialog of the Log Grid page: a name (required, not one a clock of the station has) and optionally an existing clock to copy. Null when cancelled.</summary>
+    public static async Task<(string Name, string? CopyFromId)?> NewClockAsync(IReadOnlyList<(string Id, string Name)> existing)
+    {
+        var owner = Owner;
+        if (owner is null) return null;
+        (string, string?)? result = null;
+        var dlg = new Window
+        {
+            Title = "New clock", Width = 440, SizeToContent = SizeToContent.Height, CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
+        };
+        var name = new TextBox { Watermark = "Clock name" };
+        var copyItems = new List<(string? Id, string Label)> { (null, "(none: an empty clock)") };
+        copyItems.AddRange(MusicDirector.Core.Services.WeekGridEdit.OrderClocks(existing, x => x.Name).Select(x => ((string?)x.Id, x.Name)));
+        var copy = new ComboBox { ItemsSource = copyItems.Select(x => x.Label).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var error = new TextBlock { Classes = { "danger" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        var ok = new Button { Content = "Create", Classes = { "primary" }, MinWidth = 80, IsDefault = true };
+        var cancel = new Button { Content = "Cancel", MinWidth = 80, IsCancel = true };
+        ok.Click += (_, _) =>
+        {
+            var why = MusicDirector.Core.Services.ClockService.CheckNewClockName(existing.Select(x => x.Name), name.Text);
+            if (why is not null) { error.Text = why; error.IsVisible = true; return; }
+            result = (name.Text!.Trim(), copyItems[Math.Max(0, copy.SelectedIndex)].Id);
+            dlg.Close();
+        };
+        cancel.Click += (_, _) => dlg.Close();
+        dlg.Content = new StackPanel
+        {
+            Margin = new Thickness(20), Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = "Name", FontWeight = FontWeight.SemiBold }, name,
+                new TextBlock { Text = "Copy from", FontWeight = FontWeight.SemiBold }, copy,
+                new TextBlock { Text = "Edit its minutes and categories on the Clocks page.", Opacity = 0.7, FontSize = 12, TextWrapping = TextWrapping.Wrap },
+                error,
+                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children = { cancel, ok } },
+            },
+        };
+        dlg.Opened += (_, _) => name.Focus();
+        await dlg.ShowDialog(owner);
+        return result is { } r ? (r.Item1, r.Item2) : null;
+    }
+
     public static async Task<string?> PickFolderAsync(string title, string? initial = null)
     {
         var owner = Owner;

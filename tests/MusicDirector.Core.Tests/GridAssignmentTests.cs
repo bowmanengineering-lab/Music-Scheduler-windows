@@ -373,4 +373,34 @@ public class GridAssignmentTests
         var ch = w.Clocks.GridFor(w.Env.T, D("2026-12-25"));
         Assert.Equal("Normal", ch.Grid!.Name); Assert.NotNull(ch.Assignment); Assert.Equal("", ch.Note);   // the generate message stays quiet about the default grid
     }
+
+    private sealed record G(string Name, bool Default = false, bool Holiday = false);
+
+    [Fact]
+    public void The_grid_dropdown_lists_the_default_first_regular_grids_by_name_and_holidays_last()
+    {
+        var all = new[] { new G("zeta"), new G("Xmas", Holiday: true), new G("Normal", Default: true), new G("alpha"), new G("Labor Day", Default: true, Holiday: true), new G("Beta") };
+        var o = WeekGridEdit.OrderGrids(all, g => g.Name, g => g.Default, g => g.Holiday).Select(g => g.Name).ToList();
+        Assert.Equal(new[] { "Normal", "alpha", "Beta", "zeta", "Labor Day", "Xmas" }, o);   // the holiday default stays in the holiday group
+        Assert.Equal(new[] { "a", "b" }, WeekGridEdit.OrderGrids(new[] { new G("b"), new G("a") }, g => g.Name, g => g.Default, g => g.Holiday).Select(g => g.Name));   // no default: just by name
+        Assert.Equal(new[] { "alpha", "Beta", "zeta" }, WeekGridEdit.OrderClocks(new[] { "zeta", "Beta", "alpha" }, n => n));
+    }
+
+    [Fact]
+    public void A_new_clock_needs_a_name_no_clock_of_the_station_has_and_can_copy_another()
+    {
+        using var w = new World();
+        Assert.NotNull(ClockService.CheckNewClockName(new[] { "Normal clock" }, "  "));
+        Assert.Contains("already exists", ClockService.CheckNewClockName(new[] { "Normal clock" }, " normal CLOCK "));
+        Assert.Null(ClockService.CheckNewClockName(new[] { "Normal clock" }, "Other"));
+        Assert.Throws<DomainException>(() => w.Clocks.AddClock(w.Env.T, "xmas CLOCK"));
+        var empty = w.Clocks.AddClock(w.Env.T, " Fresh ");
+        Assert.Equal("Fresh", empty.Name); Assert.Empty(empty.Positions);
+        var copy = w.Clocks.AddClock(w.Env.T, "Xmas copy", w.B.Id);
+        Assert.Equal(2, copy.Positions.Count); Assert.NotEqual(w.B.Id, copy.Id);
+        Assert.Equal(2, w.Clocks.ListClocks(w.Env.T).Count(c => c.Id == copy.Id || c.Id == empty.Id));
+        var other = w.Env.OtherStation("Other", "OTH");
+        Assert.Throws<NotFoundException>(() => w.Clocks.AddClock(other, "Stolen", w.B.Id));   // another station's clock cannot be copied
+        Assert.Equal("Fresh", w.Clocks.AddClock(other, "Fresh").Name);   // names are per station
+    }
 }

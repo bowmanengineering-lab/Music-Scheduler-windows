@@ -22,6 +22,19 @@ public static class WeekGridEdit
         return changed;
     }
 
+    /// <summary>The Grid dropdown's order: the default (non-holiday) grid first, the other regular grids alphabetically, then the holiday grids alphabetically (a default holiday grid stays among them).</summary>
+    public static List<T> OrderGrids<T>(IEnumerable<T> grids, Func<T, string> name, Func<T, bool> isDefault, Func<T, bool> isHoliday)
+    {
+        var list = grids.ToList();
+        var top = list.Where(g => !isHoliday(g) && isDefault(g)).OrderBy(name, StringComparer.OrdinalIgnoreCase).Take(1).ToList();
+        var regular = list.Where(g => !isHoliday(g) && !top.Contains(g)).OrderBy(name, StringComparer.OrdinalIgnoreCase);
+        var holidays = list.Where(isHoliday).OrderBy(name, StringComparer.OrdinalIgnoreCase);
+        return top.Concat(regular).Concat(holidays).ToList();
+    }
+
+    /// <summary>Clocks by name, any case.</summary>
+    public static List<T> OrderClocks<T>(IEnumerable<T> clocks, Func<T, string> name) => clocks.OrderBy(name, StringComparer.OrdinalIgnoreCase).ToList();
+
     /// <summary>The clocks whose name contains the filter text (any case, whitespace trimmed); all of them when it is empty. Order is kept.</summary>
     public static List<T> FilterClocks<T>(IEnumerable<T> clocks, Func<T, string> name, string? filter)
     {
