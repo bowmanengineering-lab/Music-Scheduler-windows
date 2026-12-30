@@ -39,6 +39,12 @@
         <CheckBox IsChecked="{Binding UpdateRules}" Content="Also re-import rules (replaces the imported rules; rules you added are kept)" />
         <CheckBox IsChecked="{Binding SwitchOffMissing}" Content="Switch off songs that are not in the newer backup (only ones this import made that nothing else uses)" />
         <CheckBox IsChecked="{Binding AllowDifferentStation}" Content="This backup is from a different station: update anyway" />
+        <TextBlock Classes="label" Text="ONE-TIME: PLANNED BREAK AND NEWS LENGTHS" Margin="0,8,0,0" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="For a station imported before the clocks carried them: reads the backup again and sets the planned length of each break and news position that came from the import (the gap to the next position in the clock). Only clocks still as the import made them are touched." />
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Button Content="Preview lengths" Command="{Binding PreviewLengthsCommand}" IsEnabled="{Binding CanLengths}" />
+          <Button Content="Apply planned break/news lengths to the imported clocks…" Command="{Binding ApplyLengthsCommand}" IsEnabled="{Binding CanLengthsApply}" />
+        </StackPanel>
       </StackPanel>
       <StackPanel Orientation="Horizontal" Spacing="10">
         <Button Content="Preview" Command="{Binding PreviewCommand}" IsEnabled="{Binding CanRun}" />

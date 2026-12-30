@@ -49,7 +49,7 @@ public sealed partial class NatMusImportViewModel : ViewModelBase
         OnPropertyChanged(nameof(CreateMode)); OnPropertyChanged(nameof(RunLabel));
         if (value) LoadUpdateStations();
     }
-    partial void OnUpdateStationChanged(UpdateStationChoice? value) => Previewed = false;
+    partial void OnUpdateStationChanged(UpdateStationChoice? value) { Previewed = false; LengthsReady = false; OnPropertyChanged(nameof(CanLengths)); OnPropertyChanged(nameof(CanLengthsApply)); }
     partial void OnUpdateClocksChanged(bool value) => Previewed = false;
     partial void OnUpdateRulesChanged(bool value) => Previewed = false;
     partial void OnSwitchOffMissingChanged(bool value) => Previewed = false;
@@ -95,13 +95,13 @@ public sealed partial class NatMusImportViewModel : ViewModelBase
     public bool CanImport => CanRun && Previewed && (!UpdateMode || UpdateStation is not null);
     public bool CanCancel => Working;
 
-    partial void OnFilePathChanged(string value) { Previewed = false; Notify(); }
+    partial void OnFilePathChanged(string value) { Previewed = false; LengthsReady = false; Notify(); OnPropertyChanged(nameof(CanLengths)); }
     partial void OnStationNameChanged(string value) => Previewed = false;
     partial void OnOwnLibraryChanged(bool value) { Previewed = false; OnPropertyChanged(nameof(ShareLibrary)); }
     partial void OnHistoryDaysChanged(decimal value) => Previewed = false;
     partial void OnWorkingChanged(bool value) => Notify();
     partial void OnPreviewedChanged(bool value) => Notify();
-    private void Notify() { foreach (var p in new[] { nameof(CanRun), nameof(CanImport), nameof(CanCancel), nameof(CanLink) }) OnPropertyChanged(p); }
+    private void Notify() { foreach (var p in new[] { nameof(CanRun), nameof(CanImport), nameof(CanCancel), nameof(CanLink), nameof(CanLengths), nameof(CanLengthsApply) }) OnPropertyChanged(p); }
 
     private NatMusOptions Options() => new() { StationName = StationName, OwnLibrary = OwnLibrary, HistoryDays = (int)Math.Clamp(HistoryDays, 0, 3650) };
 
@@ -194,6 +194,61 @@ public sealed partial class NatMusImportViewModel : ViewModelBase
         catch (DomainException e) { Error = e.Message; Status = ""; }
         catch (OperationCanceledException) { Status = "Stopped; nothing was created."; }
         catch (Exception e) { Error = "Import failed, nothing was created: " + e.Message; Status = ""; }
+        finally { Working = false; }
+    }
+
+    // ── one-time: planned break and news lengths for clocks imported before they carried them ──
+    [ObservableProperty] private bool _lengthsReady;
+    public bool CanLengths => !Working && UpdateStation is not null && FilePath.Trim().Length > 0;
+    partial void OnLengthsReadyChanged(bool value) => OnPropertyChanged(nameof(CanLengthsApply));
+    public bool CanLengthsApply => CanLengths && LengthsReady;
+
+    [RelayCommand]
+    private async Task PreviewLengths()
+    {
+        if (!CanLengths) return;
+        var target = UpdateTarget();
+        if (target is null) { Error = "Pick the station."; return; }
+        Error = null; Report = ""; Alert = ""; LengthsReady = false; Working = true; Status = "Reading the backup…";
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token; var path = FilePath.Trim(); var db = _main.State.Db;
+        try
+        {
+            var p = await Task.Run(() => { using var src = NatMusFileSource.Open(path); return new NatMusImporter(db).PreviewLengths(src, target, ct); }, ct);
+            var sb = new System.Text.StringBuilder(p.Summary());
+            if (p.Examples.Count > 0) { sb.AppendLine().AppendLine().AppendLine("EXAMPLES"); foreach (var e in p.Examples) sb.AppendLine("  • " + e); }
+            if (p.Skipped.Count > 0) { sb.AppendLine().AppendLine().AppendLine("LEFT ALONE"); foreach (var e in p.Skipped.Take(40)) sb.AppendLine("  • " + e); }
+            Report = sb.ToString().TrimEnd();
+            Status = p.AnyChange ? "Preview done. Nothing has been changed." : "Preview done: there is nothing to set (the clocks already have their lengths, or none came from the import).";
+            LengthsReady = p.AnyChange;
+        }
+        catch (NatMusException e) { Error = e.Message; Status = ""; }
+        catch (DomainException e) { Error = e.Message; Status = ""; }
+        catch (OperationCanceledException) { Status = "Stopped."; }
+        catch (Exception e) { Error = e.Message; Status = ""; }
+        finally { Working = false; }
+    }
+
+    [RelayCommand]
+    private async Task ApplyLengths()
+    {
+        if (!CanLengthsApply) return;
+        var target = UpdateTarget();
+        if (target is null) { Error = "Pick the station."; return; }
+        if (!await Dialogs.ConfirmAsync($"Set the planned break and news lengths on the imported clocks of \"{target.StationName}\"?\n\nOnly clocks still as the import made them are touched; nothing else changes. It can be run again safely.", "Planned lengths", "Apply")) return;
+        Error = null; Working = true; Status = "Reading the backup…";
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token; var path = FilePath.Trim(); var db = _main.State.Db;
+        try
+        {
+            var p = await Task.Run(() => { using var src = NatMusFileSource.Open(path); return new NatMusImporter(db).ApplyLengths(src, target, ct); }, ct);
+            Report = p.Summary(); Status = Notice = $"Set {p.PositionsGivenLength} planned lengths in {p.ClocksUpdated} clocks of {target.StationName}.";
+            LengthsReady = false;
+        }
+        catch (NatMusException e) { Error = e.Message; Status = ""; }
+        catch (DomainException e) { Error = e.Message; Status = ""; }
+        catch (OperationCanceledException) { Status = "Stopped; nothing was changed."; }
+        catch (Exception e) { Error = "Nothing was changed: " + e.Message; Status = ""; }
         finally { Working = false; }
     }
 

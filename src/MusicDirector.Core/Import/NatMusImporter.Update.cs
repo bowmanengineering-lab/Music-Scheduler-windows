@@ -124,7 +124,7 @@ public sealed partial class NatMusImporter
 
     private static string J(object v) => JsonSerializer.Serialize(v, v.GetType(), Db.JsonOptions);
 
-    private static string Hash(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)))[..32];
+    internal static string Hash(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)))[..32];
 
     private static readonly (string Name, Func<Song, string> Get, Action<Song, Song> Set)[] SongFields =
     {
@@ -186,8 +186,8 @@ public sealed partial class NatMusImporter
         return dst;
     }
 
-    private static string ClockSig(Clock c, Func<string?, string> code)
-        => c.Name + ":" + string.Join(",", c.Positions.OrderBy(p => p.OrderIndex).Select(p => $"{p.PositionType}/{code(p.CategoryId)}/{p.OffsetSeconds}"));
+    internal static string ClockSig(Clock c, Func<string?, string> code)
+        => c.Name + ":" + string.Join(",", c.Positions.OrderBy(p => p.OrderIndex).Select(p => $"{p.PositionType}/{code(p.CategoryId)}/{p.OffsetSeconds}" + (p.BreakDurationMs > 0 ? "/d" + p.BreakDurationMs : "")));   // a duration is part of the signature only when there is one, so the signature of a clock imported before durations existed is unchanged and still matches the record of what was imported
 
     private static string GridSig(WeekGrid g, Func<string?, string> clockName)
         => $"{g.Name}:{g.IsDefault}:{g.IsHoliday}:{string.Join(",", g.Slots.Select(clockName))}";

@@ -34,6 +34,12 @@ public sealed class NatMusPreview
     public int SongsWithDayparts { get; set; }
     public int Clocks { get; set; }
     public int ClockPositions { get; set; }
+    /// <summary>Breaks and news positions that got a planned length from the clock, and how many positions could not (no gap to measure).</summary>
+    public int TimedBreaks { get; set; }
+    public int TimedNews { get; set; }
+    public int UntimedPositions { get; set; }
+    /// <summary>Planned length in seconds -> number of positions.</summary>
+    public SortedDictionary<int, int> LengthCounts { get; } = new();
     public int WeekGrids { get; set; }
     public int GridSlots { get; set; }
     public int RulesMapped { get; set; }
@@ -53,6 +59,7 @@ public sealed class NatMusPreview
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"Station \"{PlannedStationName}\" (call letters {StationCall})" + (NameTaken ? "  - THAT NAME IS ALREADY USED" : ""));
         sb.AppendLine($"Categories {Categories}, artists {Artists} ({ArtistLinks} linked), songs {Songs} ({SongsSkipped} skipped)");
+        sb.AppendLine($"Planned lengths: {TimedBreaks} breaks and {TimedNews} news positions timed" + (UntimedPositions > 0 ? $", {UntimedPositions} without a gap to measure" : "") + (LengthCounts.Count > 0 ? " (" + string.Join(", ", LengthCounts.OrderByDescending(kv => kv.Value).Take(6).Select(kv => $"{kv.Key / 60}:{kv.Key % 60:00} x{kv.Value}")) + ")" : ""));
         sb.AppendLine($"Clocks {Clocks} ({ClockPositions} positions), week grids {WeekGrids} (default grid: {GridSlots} of 168 hours set)");
         sb.AppendLine($"Rules: {RulesMapped} mapped, {RulesUnmapped} not mapped");
         sb.AppendLine($"Play history: {HistoryRows} plays to seed" + (HistoryRowsRead != HistoryRows ? $" ({HistoryRowsRead} read, {HistoryUnmatched} for songs that are not in the library)" : ""));
@@ -113,6 +120,8 @@ public sealed partial class NatMusImporter
         public readonly Dictionary<Song, string> SongKey = new();
         public readonly Dictionary<Clock, string> ClockKey = new();
         public string BackupDate = "";
+        public int TimedBreaks, TimedNews, UntimedPositions;
+        public readonly SortedDictionary<int, int> LengthCounts = new();
     }
 
     private static readonly string[] Palette =
@@ -196,6 +205,8 @@ public sealed partial class NatMusImporter
         MapHistory(source, plan, options, songMap);
 
         rep.Categories = plan.Categories.Count; rep.Artists = plan.Artists.Count; rep.Songs = plan.Songs.Count;
+        rep.TimedBreaks = plan.TimedBreaks; rep.TimedNews = plan.TimedNews; rep.UntimedPositions = plan.UntimedPositions;
+        foreach (var (sec, n) in plan.LengthCounts) rep.LengthCounts[sec] = n;
         rep.Clocks = plan.Clocks.Count; rep.ClockPositions = plan.Clocks.Sum(x => x.Positions.Count); rep.WeekGrids = plan.Grids.Count;
         rep.GridSlots = plan.Grids.FirstOrDefault(g => g.IsDefault)?.Slots.Count(s => s is not null) ?? 0;
         rep.ArtistLinks = plan.Artists.Sum(a => a.LinkedArtistIds.Count);
@@ -496,6 +507,7 @@ public sealed partial class NatMusImporter
                 pos.ClockId = clock.Id; pos.OrderIndex = order++; pos.OffsetSeconds = offset;
                 clock.Positions.Add(pos);
             }
+            ApplyPlannedLengths(clock, plan);
             clockMap[g.Key] = clock; plan.ClockKey[clock] = g.Key;
             plan.Clocks.Add(clock);
         }
@@ -539,6 +551,48 @@ public sealed partial class NatMusImporter
             rep.Skipped.Add("The ClockGrid setting (which setup applies on which date) is not imported; assign holiday grids to dates in the app.");
         if (source.Table("HourSettings").Any(r => r.S("SettingType").Equals("No-Repeat", StringComparison.OrdinalIgnoreCase) && Hours.Any(h => r.S(h).Length > 0)))
             rep.Skipped.Add("No-Repeat hour settings are not imported.");
+    }
+
+    // ── Planned lengths of breaks and news ───────────────────────────────────
+
+    /// <summary>The caps an earlier build put on derived lengths (10 minutes, 5 for the last position). Lengths now are the full planned gap; a length equal to what the old cap would have
+    /// made is still the import's own state and is corrected by a retrofit or a clocks update.</summary>
+    internal const int OldMaxPlannedSeconds = 600, OldMaxLastPlannedSeconds = 300;
+
+    /// <summary>The planned length of the position at <paramref name="i"/> (a break or news) in seconds, from the clock itself: the start of the next position in play order (EventID order)
+    /// minus its own, in full; the last position runs to the end of the hour. Never past the end of the hour, never negative. Null when there is no length to derive: the next position starts
+    /// at the same time or earlier (a break followed by music at the same minute and second has no gap to measure), or the position is at or past the end of the hour.</summary>
+    internal static int? PlannedSeconds(IReadOnlyList<ClockPosition> ps, int i)
+    {
+        var own = ps[i].OffsetSeconds;
+        var rest = 3600 - own;
+        if (rest <= 0) return null;
+        if (i + 1 < ps.Count)
+        {
+            var gap = ps[i + 1].OffsetSeconds - own;
+            return gap > 0 ? Math.Min(gap, rest) : null;
+        }
+        return rest;
+    }
+
+    /// <summary>What an earlier build derived for the same position (the gap capped at 10 minutes, the last one at 5).</summary>
+    internal static int? OldCappedSeconds(IReadOnlyList<ClockPosition> ps, int i)
+        => PlannedSeconds(ps, i) is { } full ? Math.Min(full, i + 1 < ps.Count ? OldMaxPlannedSeconds : OldMaxLastPlannedSeconds) : null;
+
+    /// <summary>Gives each break and news position of the clock its planned length (the app's own duration field, <c>break_duration_ms</c>; news is also flagged as a break so the clock's
+    /// timing counts it). The scheduler itself places every slot at its clock offset, so the logs already advance by these lengths; the field is what the clock's timing, its dial and the
+    /// FAAI breaknote length use.</summary>
+    private static void ApplyPlannedLengths(Clock clock, Plan plan)
+    {
+        var ps = clock.Positions.OrderBy(p => p.OrderIndex).ToList();
+        for (int i = 0; i < ps.Count; i++)
+        {
+            if (ps[i].PositionType is not ("spot_break" or "news")) continue;
+            if (PlannedSeconds(ps, i) is not { } sec) { plan.UntimedPositions++; continue; }
+            ps[i].BreakDurationMs = sec * 1000;
+            if (ps[i].PositionType == "news") { ps[i].IsBreak = true; plan.TimedNews++; } else plan.TimedBreaks++;
+            plan.LengthCounts[sec] = plan.LengthCounts.GetValueOrDefault(sec) + 1;
+        }
     }
 
     // ── Rules ─────────────────────────────────────────────────────────────────
