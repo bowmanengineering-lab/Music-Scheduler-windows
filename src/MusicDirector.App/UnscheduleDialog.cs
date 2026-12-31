@@ -19,7 +19,9 @@ public static class UnscheduleDialog
         return $"This will {verb} {first:ddd d MMM yyyy} and every day after it: {daysFromChosen.Count} days, through {last:ddd d MMM yyyy}. A day in the middle cannot be {verb}d on its own.{Stay}";
     }
 
-    public static async Task<DateOnly?> PickAsync(IReadOnlyList<DateOnly> scheduledDays)
+    public sealed record Pick(DateOnly From, bool Delete);
+
+    public static async Task<Pick?> PickAsync(IReadOnlyList<DateOnly> scheduledDays)
     {
         var owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
         if (owner is null || scheduledDays.Count == 0) return null;
@@ -29,17 +31,20 @@ public static class UnscheduleDialog
         var what = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brushes.IndianRed };
         var go = new Button { Classes = { "primary" }, HorizontalContentAlignment = HorizontalAlignment.Center, MinWidth = 150 };
         var cancel = new Button { Content = "Cancel", MinWidth = 90 };
-        DateOnly? result = null;
+        var del = new CheckBox { Content = "Delete the days instead (also removes their spots, liners and manual edits)", FontSize = 12 };
+        Pick? result = null;
         void Refresh()
         {
             var from = days[Math.Max(0, pick.SelectedIndex)];
             var run = days.Where(d => d >= from).ToList();
-            what.Text = Describe(run);
-            go.Content = run.Count == 1 ? "Unschedule 1 day" : $"Unschedule {run.Count} days";
+            var verb = del.IsChecked == true ? "delete" : "unschedule";
+            what.Text = Describe(run, verb);
+            go.Content = run.Count == 1 ? $"{(verb == "delete" ? "Delete" : "Unschedule")} 1 day" : $"{(verb == "delete" ? "Delete" : "Unschedule")} {run.Count} days";
         }
         pick.SelectionChanged += (_, _) => Refresh();
+        del.IsCheckedChanged += (_, _) => Refresh();
         Refresh();
-        go.Click += (_, _) => { result = days[Math.Max(0, pick.SelectedIndex)]; dlg.Close(); };
+        go.Click += (_, _) => { result = new Pick(days[Math.Max(0, pick.SelectedIndex)], del.IsChecked == true); dlg.Close(); };
         cancel.Click += (_, _) => dlg.Close();
         dlg.Content = new StackPanel
         {
@@ -47,7 +52,7 @@ public static class UnscheduleDialog
             Children =
             {
                 new TextBlock { Text = "SCHEDULED DAYS: PICK THE FIRST DAY TO UNSCHEDULE", FontSize = 10, Foreground = Brushes.Gray, FontWeight = FontWeight.SemiBold },
-                pick, what,
+                pick, del, what,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel, go } },
             },
         };

@@ -555,7 +555,10 @@ public sealed partial class UtilsViewModel : ViewModelBase
     }
 
     /// <summary>The "Import from Natural Music" section.</summary>
-    public NatMusImportViewModel NatMus { get; }
+    private NatMusImportViewModel? _natMus;
+    public NatMusImportViewModel NatMus => _natMus ??= new NatMusImportViewModel(_main);
+    /// <summary>What the Station backup tab shows; null on the other tabs, so they never build it.</summary>
+    public NatMusImportViewModel? NatMusForView => ShowSecStation ? NatMus : null;
 
     /// <summary>Which part of this page is on screen: auto, asplayed, files, watched, station or backup (each is its own entry under Automation, Add Music or Settings).</summary>
     public string Section { get; }
@@ -569,7 +572,6 @@ public sealed partial class UtilsViewModel : ViewModelBase
     public UtilsViewModel(MainViewModel main, string section = "auto")
     {
         _main = main; Section = section;
-        NatMus = new NatMusImportViewModel(main);
         Cloud.Changed += OnCloudChanged;
         _main.FolderWatch.Changed += () => OnUi(RefreshWatch);
         _main.AutoSchedule.Changed += () => OnUi(() => { OnPropertyChanged(nameof(AutoStatus)); OnPropertyChanged(nameof(AutoBusy)); });
@@ -597,7 +599,7 @@ public sealed partial class UtilsViewModel : ViewModelBase
     {
         RefreshTexts(); RefreshWatch(); LoadChunkCategories();
         await Task.Run(LoadAsPlayed);
-        await RefreshListAsync();
+        if (ShowSecBackup) await RefreshListAsync();   // the cloud list is a network call: only the Backup tab needs it
     }
 
     [RelayCommand]

@@ -352,7 +352,7 @@ public static class Schema
                 ("artists", "notes", "Natural Music artist separation:", "Artist separation:"),
                 ("artists", "notes", "Made from the Natural Music protection group", "Made from the protection group"),
                 ("songs", "notes", "Natural Music song ", "Imported song "),
-                ("songs", "notes", "Imported from Natural Music", "Imported"),
+                ("categories", "notes", "Imported from Natural Music", "Imported"),
                 ("clocks", "description", "Natural Music clock ", "Imported clock "),
                 ("week_grids", "description", "Natural Music setup ", "Imported setup "),
                 ("grid_assignments", "note", "Natural Music setup ", "Imported setup "),

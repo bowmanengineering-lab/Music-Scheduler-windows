@@ -28,6 +28,6 @@ public partial class ArtistsView : UserControl
             _dialog.Closed += (_, _) => _dialog = null;
             _ = _dialog.ShowDialog(owner);
         }
-        else if (!vm.ShowForm && _dialog is not null) { var d = _dialog; _dialog = null; d.Close(); }
+        else if (!vm.ShowForm && _dialog is not null) { var d = _dialog; _dialog = null; if (!d.IsClosing) d.Close(); }
     }
 }

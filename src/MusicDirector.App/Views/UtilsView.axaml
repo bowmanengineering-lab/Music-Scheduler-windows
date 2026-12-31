@@ -234,7 +234,7 @@
         </StackPanel>
       </Border>
 
-      <ContentControl Content="{Binding NatMus}" IsVisible="{Binding ShowSecStation}" />
+      <ContentControl Content="{Binding NatMusForView}" IsVisible="{Binding ShowSecStation}" />
 
       <Border Classes="card" IsVisible="{Binding ShowSecBackup}">
         <StackPanel Spacing="8">

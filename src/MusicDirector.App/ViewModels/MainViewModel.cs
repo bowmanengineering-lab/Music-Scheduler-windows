@@ -262,7 +262,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (Current is SettingsViewModel s && !s.UpdateBusy) { s.AvailableUpdate = u; s.UpdateStatus = msg; }
         if (u is null) return;
         AvailableUpdate = u;
-        if (Current is SettingsViewModel) return;   // the page shows it itself
+        if (Current is SettingsViewModel { Section: "general" }) return;   // the General tab shows it itself
         AddNotice($"Music Director {u.VersionText} is available. Open Settings to download and install it.");
     }
 

@@ -301,22 +301,14 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         return ids.Count == 0 ? Task.CompletedTask : PrintSend.ShowAsync(_main.State, _main.Tenant, ids, null);
     }
 
-    /// <summary>Right-click → Unschedule: this day and every day after it (never one day in the middle).</summary>
-    [RelayCommand]
-    private Task UnscheduleLog(LogRow r) => UnscheduleForward(r.Log.ScheduleDate, delete: false);
-
-    /// <summary>Right-click → Delete: the same rule as Unschedule, so a day in the middle cannot be cut out.</summary>
-    [RelayCommand]
-    private Task DeleteLog(LogRow r) => UnscheduleForward(r.Log.ScheduleDate, delete: true);
-
     /// <summary>The Schedule menu's "Unschedule…": pick the first day, see what goes with it, confirm.</summary>
     [RelayCommand]
     public async Task UnscheduleFromDay()
     {
         var t = _main.State.Tenant; if (t is null) return;
         var days = (await Task.Run(() => _main.State.Schedule.ListVisibleLogs(t))).Select(l => l.ScheduleDate).OrderBy(d => d).ToList();
-        if (days.Count == 0) { _main.AddNotice("Nothing is scheduled."); return; }
-        if (await UnscheduleDialog.PickAsync(days) is { } from) await UnscheduleForward(from, delete: false, alreadyConfirmed: true);
+        if (days.Count == 0) { _main.ShowTransient("Nothing is scheduled."); return; }
+        if (await UnscheduleDialog.PickAsync(days) is { } pick) await UnscheduleForward(pick.From, delete: pick.Delete, alreadyConfirmed: true);
     }
 
     private async Task UnscheduleForward(DateOnly from, bool delete, bool alreadyConfirmed = false)
@@ -332,9 +324,9 @@ public sealed partial class ScheduleViewModel : ViewModelBase
             var done = await Task.Run(() => _main.State.Schedule.UnscheduleFrom(t, from, null, true, delete));
             var fresh = await Task.Run(() => _main.State.Schedule.ListVisibleLogs(t));
             FillLogs(fresh); PruneResults(fresh);
-            _main.AddNotice($"{(delete ? "Deleted" : "Unscheduled")} {string.Join(", ", done.OrderBy(d => d).Select(d => d.ToString("yyyy-MM-dd")))}. The exported files stay as they are.");
+            _main.ShowTransient($"{(delete ? "Deleted" : "Unscheduled")} {string.Join(", ", done.OrderBy(d => d).Select(d => d.ToString("yyyy-MM-dd")))}. The exported files stay as they are.");
         }
-        catch (Exception e) { _main.AddNotice(e.Message); }
+        catch (Exception e) { _main.ShowTransient(e.Message); }
     }
 
     [RelayCommand]
