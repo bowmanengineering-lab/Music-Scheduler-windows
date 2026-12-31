@@ -78,7 +78,42 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         try { var block = _main.Tenant is { } t && !_main.State.Schedule.IsLicensed(t) ? StationService.NotLicensedMessage : ""; OnUi(() => LicenseBlock = block); } catch { }
     }
 
-    [RelayCommand] private void CheckLicenseNow() => _main.RequestLicenseCheckSoon();
+    private static readonly HashSet<string> OpenedBuy = new();
+    [ObservableProperty] private string _purchaseStatus = "";
+    [ObservableProperty] private bool _purchaseBusy;
+
+    /// <summary>"Check license now": asks the server; a station that is still not licensed is sent to the payment page for it, and this page then waits
+    /// (checking every few seconds) until the payment has unlocked the station, so it comes back ready to schedule.</summary>
+    [RelayCommand]
+    private async Task CheckLicenseNow()
+    {
+        if (PurchaseBusy || _main.Tenant is not { } t) return;
+        PurchaseBusy = true;
+        try
+        {
+            PurchaseStatus = "Checking your license…";
+            if (!await _main.CheckLicenseOnceAsync()) { PurchaseStatus = "Cannot reach the licensing server. Check your internet connection and try again."; return; }
+            if (_main.State.Schedule.IsLicensed(t)) { Licensed(); return; }
+            // the payment page opens once per station per run: a second press (payment slow to arrive) only checks again, so nobody is sent to pay twice
+            if (OpenedBuy.Add(t.StationId))
+            {
+                try { using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(LicenseClient.BuyUrl(_main.State.EnsureInstallId(), t.StationId)) { UseShellExecute = true }); }
+                catch (Exception e) { OpenedBuy.Remove(t.StationId); PurchaseStatus = "Could not open your browser: " + e.Message; return; }
+            }
+            PurchaseStatus = "Waiting for your payment in the browser (it can take a minute to arrive). This page unlocks by itself once it goes through.";
+            var until = DateTime.UtcNow.AddMinutes(20);
+            while (DateTime.UtcNow < until && ReferenceEquals(_main.Current, this) && _main.Tenant?.StationId == t.StationId)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5));
+                if (await _main.CheckLicenseOnceAsync() && _main.State.Schedule.IsLicensed(t)) { Licensed(); return; }
+            }
+            PurchaseStatus = "Still not licensed. If you have paid, press Check license now again in a minute. (To open the payment page again, restart Music Director.)";
+        }
+        catch (Exception e) { PurchaseStatus = "License check failed: " + e.Message; }
+        finally { PurchaseBusy = false; }
+    }
+
+    private void Licensed() { PurchaseStatus = "Licensed. You can schedule now."; LicenseBlock = ""; }
 
     public ObservableCollection<LogRow> Logs { get; } = new();
     public ObservableCollection<ClockChoice> Clocks { get; } = new();

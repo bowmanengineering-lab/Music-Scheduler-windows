@@ -83,6 +83,9 @@ public sealed class LicenseClient
     public static Task<RedeemResult> RedeemAsync(string installId, string machineId, string stationId, string? code, CancellationToken ct = default)
         => LicenseRedeem.RedeemAsync(Http, BaseUrl, Product, installId, machineId, stationId, code, ct);
 
+    /// <summary>The licensing server's page that sells a license for this station (it carries the station, so the payment unlocks it by itself).</summary>
+    public static string BuyUrl(string installId, string stationId) => $"{BaseUrl}/buy?i={Uri.EscapeDataString(installId)}&s={Uri.EscapeDataString(stationId)}";
+
     private sealed class Reply
     {
         [JsonPropertyName("status")] public string? Status { get; set; }

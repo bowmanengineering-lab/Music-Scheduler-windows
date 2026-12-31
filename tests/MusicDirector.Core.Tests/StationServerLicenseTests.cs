@@ -162,10 +162,10 @@ public class StationServerLicenseTests
     }
 
     [Fact]
-    public void The_not_licensed_message_says_it_is_pending_and_unlocks_at_the_next_check()
+    public void The_not_licensed_message_points_to_Check_license_now_and_the_code()
     {
-        Assert.Contains("(pending)", StationService.NotLicensedMessage);
-        Assert.Contains("unlocks at the next license check once it is authorized", StationService.NotLicensedMessage);
+        Assert.Contains("Check license now", StationService.NotLicensedMessage);
+        Assert.Contains("Settings > Licensing", StationService.NotLicensedMessage);
     }
 
     // ── ids, manual unlock, clipping ──

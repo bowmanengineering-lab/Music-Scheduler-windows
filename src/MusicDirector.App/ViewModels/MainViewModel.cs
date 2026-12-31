@@ -289,6 +289,17 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private Task RetryLicense() => CheckLicense(CancellationToken.None);
 
+    private bool _lastReached;   // the newest check-in got an answer from the server
+
+    /// <summary>One license check, waiting for one already running first. True when the server answered (whatever it said); the station states are applied as for any check.</summary>
+    public async Task<bool> CheckLicenseOnceAsync()
+    {
+        if (State.LicensingDisabled) return true;
+        for (var i = 0; i < 100 && LicenseChecking; i++) await Task.Delay(200);
+        await CheckLicense(CancellationToken.None);
+        return _lastReached;
+    }
+
     private bool _licenseRecheck;   // a check was asked for while one was running: the running one may have sent the station list before the change
 
     /// <summary>Asks for a license check right away (a station was created, imported or renamed) instead of waiting for the loop; one already running
@@ -331,6 +342,7 @@ public sealed partial class MainViewModel : ObservableObject
             try { list = StationLicensing.StationList(State.Db); names = list.Select(x => x.Name).ToList(); stations = string.Join(", ", names); } catch { }
             var r = await LicenseClient.CheckInAsync(State.EnsureInstallId(), stations, ct, State.EnsureBackupSecret(), names, list);   // null when it could not be saved: then no hash is sent
             var prefs = State.Preferences;
+            _lastReached = r.Status != LicenseStatus.Unreachable;
             if (r.Status != LicenseStatus.Unreachable) _licenseMisses = 0;
             switch (r.Status)
             {
