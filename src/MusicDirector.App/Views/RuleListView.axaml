@@ -43,7 +43,7 @@
           <StackPanel Width="160" Margin="0,0,10,6" IsVisible="{Binding FormShowTo}"><TextBlock Classes="label" Text="May not be followed by" />
             <ComboBox ItemsSource="{Binding FormValueChoices}" Text="{Binding FormTo}" IsEditable="True" HorizontalAlignment="Stretch" PlaceholderText="e.g. duet" /></StackPanel>
           <StackPanel Width="140" Margin="0,0,10,6" IsVisible="{Binding FormShowMood}"><TextBlock Classes="label" Text="Target Mood" /><ComboBox ItemsSource="{Binding MoodChoices}" SelectedItem="{Binding FormMood}" HorizontalAlignment="Stretch" /></StackPanel>
-          <TextBlock Classes="muted" Text="same → harmonic → overtone cascade" VerticalAlignment="Bottom" Margin="0,0,10,12" IsVisible="{Binding FormShowKeyMix}" />
+          <TextBlock Classes="info" Text="&#9432;" ToolTip.Tip="Tries the same key first, then a harmonic key, then an overtone key" VerticalAlignment="Bottom" Margin="0,0,10,12" IsVisible="{Binding FormShowKeyMix}" />
           <StackPanel Width="120" Margin="0,0,10,6" IsVisible="{Binding FormShowLookBack}"><TextBlock Classes="label" Text="Look back (days)" /><NumericUpDown Value="{Binding FormLookBack}" Minimum="1" Maximum="30" FormatString="0" /></StackPanel>
           <StackPanel Width="200" Margin="0,0,10,6"><TextBlock Classes="label" Text="Label" /><TextBox Text="{Binding FormLabel}" Watermark="Rule name…" KeyUp="OnLabelKey" /></StackPanel>
           <StackPanel Width="150" Margin="0,0,10,6" IsVisible="{Binding FormShowValue}"><TextBlock Classes="label" Text="{Binding FormValueLabel}" /><NumericUpDown Value="{Binding FormValue}" Minimum="{Binding FormValueMin}" Maximum="9999" FormatString="0" Watermark="{Binding FormValueWatermark}" /></StackPanel>
@@ -92,7 +92,7 @@
                   <NumericUpDown Value="{Binding Window}" Minimum="2" Maximum="20" FormatString="0" Width="100" MinHeight="24" FontSize="12" />
                   <TextBlock Text="songs" Classes="muted" VerticalAlignment="Center" />
                 </StackPanel>
-                <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}" IsVisible="{Binding ShowKeyMix}" MinHeight="24" FontSize="11" Width="120" ToolTip.Tip="same → harmonic → overtone" />
+                <TextBlock Classes="info" Text="&#9432;" ToolTip.Tip="Tries the same key first, then a harmonic key, then an overtone key" IsVisible="{Binding ShowKeyMix}" VerticalAlignment="Center" />
                 <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowDays}">
                   <NumericUpDown Value="{Binding Window}" Minimum="1" Maximum="30" FormatString="0" Width="100" MinHeight="24" FontSize="12" />
                   <TextBlock Text="days" Classes="muted" VerticalAlignment="Center" />

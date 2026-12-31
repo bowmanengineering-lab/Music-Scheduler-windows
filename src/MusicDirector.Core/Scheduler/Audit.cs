@@ -294,7 +294,6 @@ public static class Audit
         if (r.Value.Length > 0) bits.Add($"value={r.Value}");
         if (r.To.Length > 0) bits.Add($"to={r.To}");
         if (r.Type == "mood_avg") bits.Add($"mood={r.Mood}");
-        if (r.Type == "key_mix") bits.Add($"mode={r.Mode}");
         var kind = r.IsHard ? "HARD" : $"soft p{r.Priority}";
         return $"[{kind}] {(r.Label.Length > 0 ? r.Label : r.Type)} ({r.Type}){(r.Enabled ? "" : " (DISABLED)")}{(bits.Count > 0 ? " " + string.Join(", ", bits) : "")}";
     }
@@ -607,7 +606,7 @@ public static class Audit
             L.AddRange(rs.Rules.Select(x => "  " + x));
         }
         L.Add(""); L.Add("## Notes");
-        L.Add("- Rules about the song next to a slot (Key Mixing, BPM change, runs, mood) compare neighbouring slots: an empty slot is a gap, not a neighbour. When a later pass fills a slot, the songs next to it are re-checked with their own hard rules (the one after it with all of them, the one before it with the BPM and run rules), and this report checks the finished log again as a safety net.");
+        L.Add("- Rules about the song next to a slot (Key, BPM change, runs, mood) compare neighbouring slots: an empty slot is a gap, not a neighbour. When a later pass fills a slot, the songs next to it are re-checked with their own hard rules (the one after it with all of them, the one before it with the BPM and run rules), and this report checks the finished log again as a safety net.");
         L.Add("- Per-value rules (a value's max in a row, no segue from one value to another, separation in songs, max per hour, prior-day separation) are checked like the others; the per-hour and prior-day ones are also checked by the separate calculation.");
         L.Add("- Logs generated before this change are judged by the current rules, so an older log can read red.");
         L.Add("- Removing a middle day on the web can break a hard same-hour rule on the next day; the desktop app always unschedules from a day forward.");

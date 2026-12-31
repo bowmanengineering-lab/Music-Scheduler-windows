@@ -267,6 +267,7 @@ public sealed partial class AiAnalysisViewModel : ViewModelBase
         {
             _songs = songs; _allCats = cats; _musicCats = cats.Where(c => c.IsMusic && !c.IsUncategorized).ToList();
             AbyssmediaConfigured = abyss; AnthropicConfigured = anth;
+            if (!anth) { OptCategory = false; OptGender = false; OptTitles = false; }   // these three need the customer's own API key
             if (!abyss) BpmAbyssmedia = false;
             if (Phase == "setup")
             {

@@ -15,7 +15,7 @@ public static class RuleDefs
     {
         new("title_sep", "Title Separation", true), new("artist_sep", "Artist Separation", true), new("daypart", "Daypart Restrictions", true),
         new("yesterday_hour", "Yesterday's Song", true), new("same_hour_diff_day", "Same Hour Diff Day", true), new("mood_avg", "Mood Average", false),
-        new("key_mix", "Key Mixing", false), new("run_limit", "Max in a Row", false), new("min_run", "Min in a Row", false),
+        new("key_mix", "Key", false), new("run_limit", "Max in a Row", false), new("min_run", "Min in a Row", false),
         new("bpm_change", "BPM Change", false), new("keyword_sep", "Keyword Separation", false),
         // per-value rules (the web app does not know them and ignores them)
         new("value_run", "Max of a Value in a Row", false), new("no_segue", "No Segue (value to value)", false), new("value_sep", "Value Separation (songs)", false),
@@ -188,7 +188,7 @@ public sealed partial class RuleCard : ObservableObject
     public string Tag => Type switch
     {
         "title_sep" => "title sep", "artist_sep" => "artist sep", "daypart" => "daypart", "yesterday_hour" => "yesterday",
-        "same_hour_diff_day" => $"same hour {(Window > 0 ? Window : 7)}d", "mood_avg" => "mood avg", "key_mix" => "key mix",
+        "same_hour_diff_day" => $"same hour {(Window > 0 ? Window : 7)}d", "mood_avg" => "mood avg", "key_mix" => "key",
         "run_limit" => $"{RuleDefs.AttrLabel(Attr)} max/row", "min_run" => $"{RuleDefs.AttrLabel(Attr)} min/row", "bpm_change" => "BPM change", "keyword_sep" => "keyword sep",
         "value_run" => $"{Rule.Value} max/row", "no_segue" => $"{Rule.Value} not before {Rule.To}", "value_sep" => $"{Rule.Value} sep (songs)", "value_per_hour" => $"{Rule.Value} per hour",
         "yesterday_window" => "prior day", "artist_yesterday" => "artist prior day", _ => Type,
