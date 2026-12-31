@@ -169,7 +169,7 @@ public class NatMusLengthsTests
             Assert.All(Positions(env, res.StationId, "Gap clock"), p => Assert.Equal(0, p.BreakDurationMs));
             Assert.Equal(90000, Positions(env, res.StationId, "Short").Single(p => p.PositionType == "spot_break").BreakDurationMs);
             Sql(env, "DELETE FROM import_sources WHERE station_id = @s", new { s = res.StationId });
-            Assert.Contains("no Natural Music import record", Assert.Throws<DomainException>(() => imp.ApplyLengths(Backup(), target)).Message);
+            Assert.Contains("no import record", Assert.Throws<DomainException>(() => imp.ApplyLengths(Backup(), target)).Message);
             Assert.Throws<DomainException>(() => imp.PreviewLengths(Backup(), new Tenant(res.StationId, "x", env.T.GroupId)));   // another group's station is refused too
         }
     }

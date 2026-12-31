@@ -69,7 +69,7 @@
           <ItemsControl ItemsSource="{Binding Clocks}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:ClockItem">
-                <Border Classes="clockitem" Classes.selected="{Binding IsSelected}" PointerPressed="OnClockPressed" Opacity="{Binding ListOpacity}">
+                <Border Classes="clockitem" Classes.selected="{Binding IsSelected}" PointerPressed="OnClockPressed" ContextRequested="OnClockContext" Opacity="{Binding ListOpacity}">
                   <StackPanel>
                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding PositionsLabel}" Classes="muted" />

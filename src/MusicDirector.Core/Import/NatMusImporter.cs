@@ -203,7 +203,7 @@ public sealed partial class NatMusImporter
 
         var setup = source.Table("StationSetUp").FirstOrDefault();
         plan.StationCall = setup?.S("StationCall") ?? "";
-        plan.StationName = (options.StationName ?? "").Trim().Length > 0 ? options.StationName!.Trim() : plan.StationCall.Length > 0 ? plan.StationCall : "Natural Music Import";
+        plan.StationName = (options.StationName ?? "").Trim().Length > 0 ? options.StationName!.Trim() : plan.StationCall.Length > 0 ? plan.StationCall : "Imported Station";
         rep.StationCall = plan.StationCall; rep.PlannedStationName = plan.StationName;
         plan.BackupDate = setup?.S("LastBackUpDate") ?? "";
 
@@ -273,7 +273,7 @@ public sealed partial class NatMusImporter
             }
             if (map.ContainsKey(code)) { plan.Report.Warnings.Add($"Category code {code} appears twice; the first one is used."); continue; }
             var hold = name.Equals("Hold", StringComparison.OrdinalIgnoreCase);
-            var notes = new List<string> { "Imported from Natural Music" };
+            var notes = new List<string> { "Imported" };
             var extra = new List<string>();
             foreach (var (k, label) in new[] { ("SearchDepth", "search depth"), ("Shuffle", "shuffle"), ("ArtistSpread", "artist spread"), ("UseRules", "rules"), ("PreferredRest", "preferred rest") })
                 if (r.S(k).Length > 0 && !r.S(k).Equals("Normal", StringComparison.OrdinalIgnoreCase) && !(k == "SearchDepth" && r.S(k) == "0")) extra.Add($"{label} {r.S(k)}");
@@ -316,7 +316,7 @@ public sealed partial class NatMusImporter
             var nv = r.S("NeverViolate"); var pf = r.S("Preferred");
             if ((nv.Length > 0 || pf.Length > 0) && (nv, pf) != common)
             {
-                a.Notes = $"Natural Music artist separation: never violate {(nv.Length > 0 ? nv : "-")}, preferred {(pf.Length > 0 ? pf : "-")}" + (r.S("Points").Length > 0 ? $", points {r.S("Points")}." : ".");
+                a.Notes = $"Artist separation: never violate {(nv.Length > 0 ? nv : "-")}, preferred {(pf.Length > 0 ? pf : "-")}" + (r.S("Points").Length > 0 ? $", points {r.S("Points")}." : ".");
                 custom++;
             }
             byKey[key] = a; byId[id] = a; plan.Artists.Add(a); plan.ArtistKeys[a] = new List<string> { id };
@@ -363,7 +363,7 @@ public sealed partial class NatMusImporter
                 // a group only one artist's songs are in (Lady Antebellum's group, whose songs are by "Lady A") is that artist's own: nothing to add
                 var owners = rows.Where(r => r.S("AlsoProtect1ID") == gid || r.S("AlsoProtect2ID") == gid).Select(r => artistMap.GetValueOrDefault(r.S("Artist1ID"))).Distinct().ToList();
                 if (owners.Count == 1 && owners[0] is { } owner) return groupArtist[gid] = owner;
-                ga = new Artist { Name = baseName, Notes = $"Made from the Natural Music protection group \"{gname}\"." };
+                ga = new Artist { Name = baseName, Notes = $"Made from the protection group \"{gname}\"." };
                 plan.Artists.Add(ga); artistsByKey[Key(baseName)] = ga;
                 rep.Warnings.Add($"Protection group \"{gname}\" matches no artist; an artist \"{baseName}\" was made for it.");
             }
@@ -446,7 +446,7 @@ public sealed partial class NatMusImporter
             }
             song.PlayCountTotal = Int(r.S("PlayCount"));
             if (Date(r.S("LastPlayDate")) is { } lp) { song.LastScheduledAt = lp; song.LastAiredAt = lp; }
-            var notes = new List<string> { $"Natural Music song {id}" };
+            var notes = new List<string> { $"Imported song {id}" };
             if (r.S("EndType").Length > 0) notes.Add("end: " + r.S("EndType") + (r.S("FadeLength").Length > 0 ? $" ({r.S("FadeLength")}s fade)" : ""));
             if (r.S("Other").Length > 0 && otherNames.TryGetValue(r.S("Other"), out var on)) notes.Add(on);
             if (r.S("Source2").Length > 0) notes.Add("second cut " + r.S("Source2"));
@@ -496,7 +496,7 @@ public sealed partial class NatMusImporter
         {
             var rows = g.OrderBy(r => Int(r.S("EventID"))).ToList();
             var title = rows.Where(r => Int(r.S("EventID")) == 0).Select(r => r.S("ClockText")).FirstOrDefault(t => t.Length > 0) ?? "";
-            var clock = new Clock { Name = title.Length > 0 ? $"{title} ({g.Key})" : g.Key, Description = $"Natural Music clock {g.Key}", IsActive = true };
+            var clock = new Clock { Name = title.Length > 0 ? $"{title} ({g.Key})" : g.Key, Description = $"Imported clock {g.Key}", IsActive = true };
             int order = 0;
             foreach (var r in rows.Where(r => Int(r.S("EventID")) != 0))
             {
@@ -536,7 +536,7 @@ public sealed partial class NatMusImporter
         var hs = source.Table("HourSettings").Where(r => r.S("SettingType").Equals("Clocks", StringComparison.OrdinalIgnoreCase)).ToList();
         foreach (var g in hs.GroupBy(r => r.S("SettingName"), StringComparer.OrdinalIgnoreCase).Where(g => g.Key.Length > 0))
         {
-            var grid = new WeekGrid { Name = g.Key, IsDefault = g.Key.Equals("Normal", StringComparison.OrdinalIgnoreCase), Description = "Natural Music setup \"" + g.Key + "\"" };
+            var grid = new WeekGrid { Name = g.Key, IsDefault = g.Key.Equals("Normal", StringComparison.OrdinalIgnoreCase), Description = "Imported setup \"" + g.Key + "\"" };
             grid.IsHoliday = !grid.IsDefault && !g.Key.StartsWith("Normal", StringComparison.OrdinalIgnoreCase);
             var slots = Enumerable.Repeat<string?>(null, 168).ToList();
             foreach (var r in g)
@@ -611,7 +611,7 @@ public sealed partial class NatMusImporter
     private static GridAssignment NewAssignment(string stationId, string gridId, GridDate gd) => new()
     {
         StationId = stationId, GridId = gridId, StartDate = gd.Start, EndDate = gd.End, RepeatYearly = false,
-        Note = "Natural Music setup \"" + gd.Grid.Name + "\"", Origin = GridAssignment.NaturalMusicOrigin,
+        Note = "Imported setup \"" + gd.Grid.Name + "\"", Origin = GridAssignment.NaturalMusicOrigin,
     };
 
     // ── Planned lengths of breaks and news ───────────────────────────────────
@@ -739,7 +739,7 @@ public sealed partial class NatMusImporter
             {
                 var av = ValueOf(type, rid);
                 if (av is null) why = type == "Mood"
-                    ? "the app's mood has five unordered kinds (upbeat, neutral, melancholy, intense, romantic), not a five-step scale: Natural Music's steps 1 and 2 (and 4 and 5) would merge, so no exact rule exists"
+                    ? "the app's mood has five unordered kinds (upbeat, neutral, melancholy, intense, romantic), not a five-step scale: the backup's steps 1 and 2 (and 4 and 5) would merge, so no exact rule exists"
                     : $"the library has no attribute for {type} {rid}";
                 else
                 {
@@ -796,7 +796,7 @@ public sealed partial class NatMusImporter
         foreach (var (_, rule) in softRules.OrderBy(x => x.Prio)) arr.Add(rule);   // the rule list's order is the relaxation order: lowest priority first
         if (plan.Songs.Any(x => x.DaypartRestrictions.Count > 0))
             arr.Add(Tag(new Rule { Id = "daypart", Type = "daypart", Label = "Daypart Restrictions", Enabled = true, IsHard = true, Priority = 1002 }.ToJson()));
-        rep.Skipped.Add("Rule sets are per hour in Natural Music; the app has one rule list per station, so only the main rule set is used.");
+        rep.Skipped.Add("Rule sets are per hour in the backup; the app has one rule list per station, so only the main rule set is used.");
     }
 
     // ── History ───────────────────────────────────────────────────────────────

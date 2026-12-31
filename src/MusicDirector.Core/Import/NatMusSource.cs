@@ -75,7 +75,7 @@ public sealed class NatMusFileSource : INatMusSource, IDisposable
     public const int DefaultMaxEntries = 20000;
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(10);
 
-    public const string NeedsJetMessage = "Reading Natural Music files needs the 32-bit Jet provider: Windows with the 32-bit Windows PowerShell and the Microsoft Jet 4.0 OLE DB provider. "
+    public const string NeedsJetMessage = "Reading these backup files needs the 32-bit Jet provider: Windows with the 32-bit Windows PowerShell and the Microsoft Jet 4.0 OLE DB provider. "
         + "This computer does not have it (or it is locked down), so the backup cannot be read here.";
 
     private readonly string _dir;
@@ -113,7 +113,7 @@ public sealed class NatMusFileSource : INatMusSource, IDisposable
                 CopyLimited(File.OpenRead(path), target, maxEntryBytes);
                 name = Path.GetFileName(path);
             }
-            else throw new NatMusException("Pick the Natural Music backup (.zip) or its main database (.NMD).");
+            else throw new NatMusException("Pick the backup (.zip) or its main database (.NMD).");
             return new NatMusFileSource(dir, target, name) { SourceName = Path.GetFileName(path) };
         }
         catch
@@ -131,7 +131,7 @@ public sealed class NatMusFileSource : INatMusSource, IDisposable
         catch (Exception e) when (e is InvalidDataException or IOException) { throw new NatMusException("That is not a readable zip file: " + e.Message); }
         using (zip)
         {
-            if (zip.Entries.Count > maxEntries) throw new NatMusException($"The zip holds {zip.Entries.Count} entries; that is more than a Natural Music backup should have.");
+            if (zip.Entries.Count > maxEntries) throw new NatMusException($"The zip holds {zip.Entries.Count} entries; that is more than a backup should have.");
             var candidates = new List<ZipArchiveEntry>();
             foreach (var e in zip.Entries)
             {
@@ -143,7 +143,7 @@ public sealed class NatMusFileSource : INatMusSource, IDisposable
                 if (n.Split('/').Contains("..") || (odd && wantedName)) throw new NatMusException($"The zip contains an unsafe path ({e.FullName}); it was not opened.");
                 if (wantedName && !odd) candidates.Add(e);
             }
-            if (candidates.Count == 0) throw new NatMusException("The zip has no .NMD database in it; it is not a Natural Music backup.");
+            if (candidates.Count == 0) throw new NatMusException("The zip has no .NMD database in it; it is not a supported backup.");
             var entry = candidates[0];
             if (candidates.Count > 1)
             {
@@ -238,7 +238,7 @@ public sealed class NatMusFileSource : INatMusSource, IDisposable
             var err = stderr.ToString();
             if (err.Contains("not registered", StringComparison.OrdinalIgnoreCase) || err.Contains("Jet.OLEDB", StringComparison.OrdinalIgnoreCase) && err.Contains("provider", StringComparison.OrdinalIgnoreCase))
                 throw new NatMusException(NeedsJetMessage);
-            throw new NatMusException("The Natural Music database could not be read: " + (err.Trim().Length > 0 ? FirstLines(err, 3) : "the helper stopped with code " + p.ExitCode));
+            throw new NatMusException("The backup database could not be read: " + (err.Trim().Length > 0 ? FirstLines(err, 3) : "the helper stopped with code " + p.ExitCode));
         }
         foreach (var (t, rows) in LoadHelperOutput(outDir, want, _problems)) _tables[t] = rows;
         if (wantHistory) { _historyLoaded = true; _historyDaysLoaded = historyDays; }
@@ -265,7 +265,7 @@ public sealed class NatMusFileSource : INatMusSource, IDisposable
             {
                 var msg = $"unsupported linked/view table {t} ({File.ReadAllText(bad).Trim()})";
                 if (t.Equals(NatMusTables.History, StringComparison.OrdinalIgnoreCase)) { problems.Add(msg + "; the play history was skipped"); continue; }
-                throw new NatMusException(msg + ": this backup is not a plain Natural Music database, so it was not imported.");
+                throw new NatMusException(msg + ": this backup is not a plain database, so it was not imported.");
             }
             var file = Path.Combine(outDir, t + ".json");
             if (!File.Exists(file)) throw new NatMusException($"The table {t} could not be read from the backup.");

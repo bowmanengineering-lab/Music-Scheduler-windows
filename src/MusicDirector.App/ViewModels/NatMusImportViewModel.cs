@@ -108,8 +108,8 @@ public sealed partial class NatMusImportViewModel : ViewModelBase
     [RelayCommand]
     private async Task Browse()
     {
-        var types = new[] { new FilePickerFileType("Natural Music backup") { Patterns = new[] { "*.zip", "*.nmd", "*.NMD" } } };
-        var p = await Dialogs.PickFileAsync("Natural Music backup (.zip) or database (.NMD)", types, FilePath);
+        var types = new[] { new FilePickerFileType("Station backup") { Patterns = new[] { "*.zip", "*.nmd", "*.NMD" } } };
+        var p = await Dialogs.PickFileAsync("Backup (.zip) or database (.NMD)", types, FilePath);
         if (p is not null) FilePath = p;
     }
 
@@ -171,7 +171,7 @@ public sealed partial class NatMusImportViewModel : ViewModelBase
         if (!OwnLibrary && current is null) { Error = "Sharing a library needs a station to be selected first (it names the group). Pick a station, or import into a library of its own."; return; }
         var name = StationName.Trim();
         var where = OwnLibrary ? "in a new group of its own, with its own library" : "in the current group, adding its songs, artists and categories to that group's shared library";
-        if (!await Dialogs.ConfirmAsync($"Create the station \"{name}\" {where}?\n\nExisting stations are not changed. The station needs a license before it can be scheduled, printed or exported.", "Import from Natural Music", "Import")) return;
+        if (!await Dialogs.ConfirmAsync($"Create the station \"{name}\" {where}?\n\nExisting stations are not changed. The station needs a license before it can be scheduled, printed or exported.", "Import station", "Import")) return;
         Error = null; Working = true; Status = "Reading the backup…";
         _cts = new CancellationTokenSource();
         var ct = _cts.Token; var path = FilePath.Trim(); var opts = Options(); var db = _main.State.Db; var tenant = current;
@@ -324,7 +324,7 @@ public sealed partial class NatMusImportViewModel : ViewModelBase
         if (UpdateClocks) warn.Append("\n\nCLOCKS AND WEEK GRIDS WILL BE REPLACED by the backup's (the station's own are lost).");
         if (UpdateRules) warn.Append("\n\nThe IMPORTED RULES will be replaced by the backup's; rules you added yourself are kept.");
         if (SwitchOffMissing) warn.Append("\n\nSongs the newer backup no longer has will be switched off.");
-        if (!await Dialogs.ConfirmAsync(warn.ToString(), "Update from Natural Music", "Update")) return;
+        if (!await Dialogs.ConfirmAsync(warn.ToString(), "Update station", "Update")) return;
         Error = null; Working = true; Status = "Reading the backup…";
         _cts = new CancellationTokenSource();
         var ct = _cts.Token; var path = FilePath.Trim(); var db = _main.State.Db; var opts = UpdateOptions();

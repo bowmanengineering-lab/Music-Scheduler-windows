@@ -76,7 +76,7 @@ public sealed partial class NatMusImporter
             var groupId = StationService.GroupOf(c, st.Id);
             if (groupId is null || groupId != target.GroupId) throw new DomainException("That station is not in the group being worked on; this never touches another group's data.");
             rep.StationName = st.Name;
-            var marker = ReadMarker(c, tx, st.Id) ?? throw new DomainException("This station has no Natural Music import record, so there is no telling which of its grids came from the import. Use \"Update\" first, or import again.");
+            var marker = ReadMarker(c, tx, st.Id) ?? throw new DomainException("This station has no import record, so there is no telling which of its grids came from the import. Use \"Update\" first, or import again.");
             if (marker.SourceStationCall.Length > 0 && plan.StationCall.Length > 0 && !marker.SourceStationCall.Equals(plan.StationCall, StringComparison.OrdinalIgnoreCase))
                 throw new DomainException($"This backup is from station \"{plan.StationCall}\", but \"{st.Name}\" was imported from \"{marker.SourceStationCall}\".");
             var grids = Db.Query<WeekGrid>(c, "SELECT * FROM week_grids WHERE station_id = @s", new { s = st.Id }, tx);

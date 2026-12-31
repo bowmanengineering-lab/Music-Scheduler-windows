@@ -109,7 +109,8 @@ public sealed record NatMusMarker(string StationId, string SourceName, string So
 public sealed partial class NatMusImporter
 {
     public const string Kind = "natural-music";
-    private const string ImportedNotePrefix = "Natural Music song ";
+    private const string ImportedNotePrefix = "Imported song ";
+    private const string OldImportedNotePrefix = "Natural Music song ";   // what stations imported before the wording changed carry
 
     // ── markers and keys ──────────────────────────────────────────────────────
 
@@ -517,7 +518,7 @@ public sealed partial class NatMusImporter
         foreach (var s in songs.Where(s => !claimed.Contains(s.Id)))
         {
             keyOfLocal.TryGetValue(s.Id, out var key);
-            bool legacyNote = key is null && ownLibrary && s.Notes.StartsWith(ImportedNotePrefix, StringComparison.Ordinal);
+            bool legacyNote = key is null && ownLibrary && (s.Notes.StartsWith(ImportedNotePrefix, StringComparison.Ordinal) || s.Notes.StartsWith(OldImportedNotePrefix, StringComparison.Ordinal));
             if (key is null && !legacyNote) continue;
             rep.SongsNotInBackup++;
             if (rep.NotInBackup.Count < 25) rep.NotInBackup.Add(s.Title);

@@ -213,9 +213,15 @@ public partial class ClocksView : UserControl
     private void OnClockPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is not Border b || b.DataContext is not ClockItem item) return;
-        if (e.GetCurrentPoint(b).Properties.IsRightButtonPressed)
+        if (e.GetCurrentPoint(b).Properties.IsRightButtonPressed) return;   // the menu belongs to ContextRequested, so a right-click works on any clock without selecting it first
+        Vm?.SelectClockCommand.Execute(item);
+    }
+
+    /// <summary>Right-click (or the menu key) on a clock in the list: Rename, Copy, Hide / Unhide, Delete. Works on any clock, selected or not.</summary>
+    private void OnClockContext(object? sender, ContextRequestedEventArgs e)
+    {
+        if (sender is not Border b || b.DataContext is not ClockItem item) return;
         {
-            // right-click on a clock in the list: Rename, Copy, Hide / Unhide, Delete
             e.Handled = true;
             var vm = Vm; if (vm is null) return;
             var rename = new MenuItem { Header = "Rename\u2026" }; rename.Click += async (_, _) => await vm.RenameClockItemAsync(item);
@@ -223,9 +229,7 @@ public partial class ClocksView : UserControl
             var hide = new MenuItem { Header = item.IsHidden ? "Unhide" : "Hide" }; hide.Click += async (_, _) => await vm.SetClockHiddenAsync(item, !item.IsHidden);
             var del = new MenuItem { Header = "Delete" }; del.Click += async (_, _) => await vm.DeleteClockItemAsync(item);
             new ContextMenu { ItemsSource = new List<Control> { rename, copy, hide, new Separator(), del } }.Open(b);
-            return;
         }
-        Vm?.SelectClockCommand.Execute(item);
     }
 
     private void OnNameLostFocus(object? sender, RoutedEventArgs e) => Vm?.RenameCommand.Execute(null);

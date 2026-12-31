@@ -346,6 +346,21 @@ public static class Schema
                     notes.Add($"Index {name} not created: {e.Message}");
                 }
             }
+            // wording of imported notes: no scheduler is named in what the program shows (the import marker and the origin tag keep their own ids)
+            foreach (var (table, col, from, to) in new[]
+            {
+                ("artists", "notes", "Natural Music artist separation:", "Artist separation:"),
+                ("artists", "notes", "Made from the Natural Music protection group", "Made from the protection group"),
+                ("songs", "notes", "Natural Music song ", "Imported song "),
+                ("songs", "notes", "Imported from Natural Music", "Imported"),
+                ("clocks", "description", "Natural Music clock ", "Imported clock "),
+                ("week_grids", "description", "Natural Music setup ", "Imported setup "),
+                ("grid_assignments", "note", "Natural Music setup ", "Imported setup "),
+            })
+            {
+                try { Db.Execute(c, $"UPDATE {table} SET {col} = REPLACE({col}, '{from}', '{to}') WHERE {col} LIKE '%{from}%'", tx: tx); }
+                catch (SqliteException) { /* a table or column this database does not have */ }
+            }
             // Settings row
             if (Db.ScalarLong(c, "SELECT COUNT(*) FROM app_settings", tx: tx) == 0)
             {
