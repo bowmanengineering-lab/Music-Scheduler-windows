@@ -97,12 +97,15 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsLog => Page == "log";
     // the headings in the top bar: a group is lit while any of its pages is showing, and its pages are the tab strip below
     public bool IsScheduleGroup => IsSchedule || IsLog || IsGrid || IsClocks || IsRules;
-    public bool IsLibraryGroup => IsLibrary || IsArtists || IsCategories || IsEvents || IsImport;
+    /// <summary>One sidebar entry, two tabs: Clocks and the week grid.</summary>
+    public bool IsClocksGroup => IsClocks || IsGrid;
+    /// <summary>One sidebar entry, four tabs: Songs, Artists, Categories, Events (the analyzer and intro review open from Songs and stay under it).</summary>
+    public bool IsLibraryGroup => IsLibrary || IsArtists || IsCategories || IsEvents || IsAi || IsIntros;
     public bool IsToolsGroup => IsAi || IsIntros || IsUtils;
     /// <summary>Detect Intros is reached from AI Tools: it lights that tab.</summary>
     public bool IsAiTab => IsAi || IsIntros;
     /// <summary>The tab strip is there only while a page of a group is open (Settings, Admin and the like have none).</summary>
-    public bool HasTabs => IsScheduleGroup || IsLibraryGroup || IsToolsGroup;
+    public bool HasTabs => IsClocksGroup || IsLibraryGroup;
     public bool IsGrid => Page == "grid";
     public bool IsLibrary => Page == "library";
     public bool IsClocks => Page == "clocks";
@@ -130,7 +133,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnPageChanged(string value)
     {
-        foreach (var p in new[] { nameof(PageTitle), nameof(IsSongsArea), nameof(IsScheduleGroup), nameof(IsLibraryGroup), nameof(IsToolsGroup), nameof(IsAiTab), nameof(HasTabs), nameof(IsSchedule), nameof(IsLog), nameof(IsGrid), nameof(IsLibrary), nameof(IsClocks), nameof(IsEvents), nameof(IsRules), nameof(IsCategories), nameof(IsArtists), nameof(IsImport), nameof(IsAi), nameof(IsIntros), nameof(IsUtils), nameof(IsSettings), nameof(IsAdmin) })
+        foreach (var p in new[] { nameof(PageTitle), nameof(IsClocksGroup), nameof(IsSongsArea), nameof(IsScheduleGroup), nameof(IsLibraryGroup), nameof(IsToolsGroup), nameof(IsAiTab), nameof(HasTabs), nameof(IsSchedule), nameof(IsLog), nameof(IsGrid), nameof(IsLibrary), nameof(IsClocks), nameof(IsEvents), nameof(IsRules), nameof(IsCategories), nameof(IsArtists), nameof(IsImport), nameof(IsAi), nameof(IsIntros), nameof(IsUtils), nameof(IsSettings), nameof(IsAdmin) })
             OnPropertyChanged(p);
     }
 

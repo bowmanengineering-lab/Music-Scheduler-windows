@@ -33,14 +33,10 @@
             <Button Classes="side" Content="Unschedule…" Tag="unschedule" Click="OnNavMenuClick" />
             <Button Classes="side" Content="Reconcile as-played…" Tag="reconcile" Click="OnNavMenuClick" />
             <TextBlock Classes="label sidehead" Text="SETUP" />
-            <Button Classes="side" Classes.active="{Binding IsClocks}" Content="Clocks" Command="{Binding NavigateToCommand}" CommandParameter="clocks" />
-            <Button Classes="side" Classes.active="{Binding IsGrid}" Content="Log Grid" Command="{Binding NavigateToCommand}" CommandParameter="grid" />
+          <Button Classes="side" Classes.active="{Binding IsClocksGroup}" Content="Clocks &amp; Grid" Command="{Binding NavigateToCommand}" CommandParameter="clocks" />
             <Button Classes="side" Classes.active="{Binding IsRules}" Content="Rules" Command="{Binding NavigateToCommand}" CommandParameter="rules" />
             <TextBlock Classes="label sidehead" Text="LIBRARY" />
-            <Button Classes="side" Classes.active="{Binding IsSongsArea}" Content="Songs" Command="{Binding NavigateToCommand}" CommandParameter="library" />
-            <Button Classes="side" Classes.active="{Binding IsArtists}" Content="Artists" Command="{Binding NavigateToCommand}" CommandParameter="artists" />
-            <Button Classes="side" Classes.active="{Binding IsCategories}" Content="Categories" Command="{Binding NavigateToCommand}" CommandParameter="categories" />
-            <Button Classes="side" Classes.active="{Binding IsEvents}" Content="Events" Command="{Binding NavigateToCommand}" CommandParameter="events" />
+          <Button Classes="side" Classes.active="{Binding IsLibraryGroup}" Content="Library" Command="{Binding NavigateToCommand}" CommandParameter="library" />
               <TextBlock Classes="label sidehead" Text="TOOLS" />
           <Button Classes="side" Classes.active="{Binding IsImport}" Content="Import" Command="{Binding NavigateToCommand}" CommandParameter="import" />
               <Button Classes="side" Classes.active="{Binding IsUtils}" Content="Utils" Command="{Binding NavigateToCommand}" CommandParameter="utils" />
@@ -57,6 +53,21 @@
           <TextBlock Text="{Binding PageTitle}" FontSize="24" VerticalAlignment="Center" />
         </StackPanel>
       </DockPanel>
+    </Border>
+    <!-- Tabs of a merged page: Clocks and Week grid; Songs, Artists, Categories and Events -->
+    <Border DockPanel.Dock="Top" IsVisible="{Binding HasTabs}" Background="{DynamicResource MdSurface}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,0,0,1" Padding="14,2,14,0">
+      <Panel>
+        <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding IsClocksGroup}">
+          <Button Classes="tab" Classes.active="{Binding IsClocks}" Content="Clocks" Command="{Binding NavigateToCommand}" CommandParameter="clocks" />
+          <Button Classes="tab" Classes.active="{Binding IsGrid}" Content="Week Grid" Command="{Binding NavigateToCommand}" CommandParameter="grid" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding IsLibraryGroup}">
+          <Button Classes="tab" Classes.active="{Binding IsSongsArea}" Content="Songs" Command="{Binding NavigateToCommand}" CommandParameter="library" />
+          <Button Classes="tab" Classes.active="{Binding IsArtists}" Content="Artists" Command="{Binding NavigateToCommand}" CommandParameter="artists" />
+          <Button Classes="tab" Classes.active="{Binding IsCategories}" Content="Categories" Command="{Binding NavigateToCommand}" CommandParameter="categories" />
+          <Button Classes="tab" Classes.active="{Binding IsEvents}" Content="Events" Command="{Binding NavigateToCommand}" CommandParameter="events" />
+        </StackPanel>
+      </Panel>
     </Border>
     <!-- Notices -->
     <Border DockPanel.Dock="Top" Classes="banner" Margin="16,10,16,0" IsVisible="{Binding Notice, Converter={x:Static ObjectConverters.IsNotNull}}">
