@@ -14,7 +14,7 @@ public sealed class BackupRow
     public BackupRow(CloudBackupInfo info) => Info = info;
     public string When => Info.CreatedAt.ToLocalTime().ToString("ddd d MMM yyyy, HH:mm");
     public string Size => Info.SizeBytes >= 1_048_576 ? $"{Info.SizeBytes / 1_048_576.0:0.0} MB" : $"{Math.Max(1, Info.SizeBytes / 1024)} KB";
-    public string Label => Info.Label ?? "";
+    public string Label => (Info.Label ?? "") + (Info.Mine || string.IsNullOrWhiteSpace(Info.Machine) ? "" : ((Info.Label ?? "").Length > 0 ? " · " : "") + "from " + Info.Machine);
 }
 
 /// <summary>One recorded unscheduled play.</summary>

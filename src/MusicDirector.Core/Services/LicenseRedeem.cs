@@ -30,6 +30,24 @@ public static class LicenseRedeem
         catch (Exception e) { return new(false, "Could not reach the licensing server: " + e.Message + " Check your internet connection and try again."); }
     }
 
+    public const string SendCodePath = "/api/install/send-code";
+
+    /// <summary>"Send me my code again": asks the server to email a fresh activation code to the address the subscription was bought with. The same reply whatever the address,
+    /// so the message only says what happens when it is a known one. Never throws except on cancellation.</summary>
+    public static async Task<(bool Ok, string Message)> SendCodeAsync(HttpClient http, string baseUrl, string product, string installId, string machineId, string? email, CancellationToken ct = default)
+    {
+        email = (email ?? "").Trim();
+        if (email.Length == 0 || !email.Contains('@')) return (false, "Enter the email address you bought with.");
+        try
+        {
+            using var resp = await http.PostAsJsonAsync(baseUrl.TrimEnd('/') + SendCodePath, new { product, installId, machineId, email }, ct);
+            if (resp.IsSuccessStatusCode) return (true, "If that address has a Music Director subscription, a new activation code is on its way. The old code no longer works.");
+            return (false, $"The licensing server answered {(int)resp.StatusCode}. Try again in a few minutes.");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception e) { return (false, "Could not reach the licensing server: " + e.Message); }
+    }
+
     /// <summary>Reads a redeem reply. An error message from the server is returned as it is; a reply that is neither is reported by its HTTP status.</summary>
     public static RedeemResult ParseReply(int httpStatus, string? text)
     {

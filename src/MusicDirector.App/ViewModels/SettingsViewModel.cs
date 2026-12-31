@@ -165,6 +165,23 @@ public sealed partial class SettingsViewModel : ViewModelBase
     partial void OnMailgunKeyChangeModeChanged(bool value) => OnPropertyChanged(nameof(MailgunButton));
     partial void OnMailgunKeyMaskedChanged(string value) => OnPropertyChanged(nameof(MailgunDisplay));
 
+    // ── "Send me my code again" ──
+    [ObservableProperty] private string _sendCodeEmail = "";
+    [ObservableProperty] private string _sendCodeStatus = "";
+    [ObservableProperty] private bool _sendCodeBusy;
+
+    [RelayCommand]
+    private async Task SendCode()
+    {
+        SendCodeBusy = true; SendCodeStatus = "Sending…";
+        try
+        {
+            var (_, message) = await LicenseClient.SendCodeAsync(_main.State.EnsureInstallId(), LicenseClient.MachineId(), SendCodeEmail);
+            SendCodeStatus = message;
+        }
+        finally { SendCodeBusy = false; }
+    }
+
     // ── FAAI (AudioAI): set up per station ──
     [ObservableProperty] private string _faaiUrl = "";
     [ObservableProperty] private string _faaiIdentifier = "";

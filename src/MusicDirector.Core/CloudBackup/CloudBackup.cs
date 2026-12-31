@@ -10,7 +10,7 @@ using Microsoft.Data.Sqlite;
 namespace MusicDirector.Core.CloudBackup;
 
 /// <summary>One backup held in the cloud, as the licensing server lists it.</summary>
-public sealed record CloudBackupInfo(int Id, DateTime CreatedAt, long SizeBytes, string Sha256, string? Label);
+public sealed record CloudBackupInfo(int Id, DateTime CreatedAt, long SizeBytes, string Sha256, string? Label, string? Machine = null, bool Mine = true);   // Machine / Mine: the PC that made it (a station's PCs see each other's backups)
 
 /// <summary>One rules-audit report held on the licensing server, as it lists it.</summary>
 public sealed record AuditReportInfo(int Id, DateTime CreatedAt, string Station, string Date, string Level, string Headline, long SizeBytes, string Sha256);
@@ -64,7 +64,7 @@ public sealed class CloudBackupClient
             using var resp = await _http.SendAsync(Req(HttpMethod.Get, "/api/install/backups"), ct);
             if (!resp.IsSuccessStatusCode) throw await Fail(resp, "Could not list the backups", ct);
             var r = await resp.Content.ReadFromJsonAsync<ListReply>(cancellationToken: ct) ?? new();
-            return (r.Backups.Select(b => new CloudBackupInfo(b.Id, DateTime.SpecifyKind(b.CreatedAt, DateTimeKind.Utc), b.SizeBytes, b.Sha256 ?? "", b.Label)).ToList(), r.Keep);
+            return (r.Backups.Select(b => new CloudBackupInfo(b.Id, DateTime.SpecifyKind(b.CreatedAt, DateTimeKind.Utc), b.SizeBytes, b.Sha256 ?? "", b.Label, b.Machine, b.Mine ?? true)).ToList(), r.Keep);
         }
         catch (HttpRequestException e) { throw new CloudBackupException("Could not reach the licensing server: " + e.Message, null, e); }
         catch (TaskCanceledException e) when (!ct.IsCancellationRequested) { throw new CloudBackupException("The licensing server did not answer in time.", null, e); }
@@ -218,6 +218,8 @@ public sealed class CloudBackupClient
         [JsonPropertyName("sizeBytes")] public long SizeBytes { get; set; }
         [JsonPropertyName("sha256")] public string? Sha256 { get; set; }
         [JsonPropertyName("label")] public string? Label { get; set; }
+        [JsonPropertyName("machine")] public string? Machine { get; set; }
+        [JsonPropertyName("mine")] public bool? Mine { get; set; }
     }
     private sealed class ListReply
     {
