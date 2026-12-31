@@ -244,7 +244,7 @@ public sealed partial class MainViewModel : ObservableObject
         && State.Preferences.LicenseCheckedAt is { } at && DateTime.UtcNow - at < LicenseGrace;
 
     /// <summary>Called once after start-up. Locks the window unless a recent authorization is cached,
-    /// then checks in: every minute while locked, every 6 hours while authorized.</summary>
+    /// then checks in: every minute while locked; while authorized, at start-up and then at each local midnight.</summary>
     public void StartLicensing()
     {
         if (State.LicensingDisabled) return;
@@ -275,12 +275,16 @@ public sealed partial class MainViewModel : ObservableObject
         while (!ct.IsCancellationRequested)
         {
             await CheckLicense(ct);
-            // locked: every minute; locked and the server not answering: every 5 minutes after 3 misses; authorized: 6 h
-            var delay = !LicenseGate ? TimeSpan.FromHours(6) : _licenseMisses >= 3 ? TimeSpan.FromMinutes(5) : TimeSpan.FromSeconds(60);
+            // locked: every minute; locked and the server not answering: every 5 minutes after 3 misses; authorized: the check at start-up, then the next local midnight
+            // (a few minutes of spread so every install does not call in the same second), and each midnight after that
+            var delay = !LicenseGate ? UntilNextMidnight(DateTime.Now, Random.Shared.Next(0, 300)) : _licenseMisses >= 3 ? TimeSpan.FromMinutes(5) : TimeSpan.FromSeconds(60);
             try { await Task.Delay(delay, ct); }
             catch (OperationCanceledException) { return; }
         }
     }
+
+    /// <summary>Time from <paramref name="now"/> to the next local midnight plus <paramref name="spreadSeconds"/>.</summary>
+    public static TimeSpan UntilNextMidnight(DateTime now, int spreadSeconds = 0) => now.Date.AddDays(1).AddSeconds(spreadSeconds) - now;
 
     [RelayCommand]
     private Task RetryLicense() => CheckLicense(CancellationToken.None);
