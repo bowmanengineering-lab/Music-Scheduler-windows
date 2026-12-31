@@ -98,7 +98,7 @@ public static class Smoke
             ("schedule", "schedule", null), ("log", "log", firstLog is null ? null : new LogEditViewModel.OpenRequest(firstLog.Id)),
             ("grid", "grid", null), ("library", "library", null), ("clocks", "clocks", null), ("events", "events", null), ("rules", "rules", null),
             ("categories", "categories", null), ("artists", "artists", null), ("import", "import", null), ("ai", "ai", null), ("intros", "intros", null), ("utils", "utils", null),
-            ("settings", "settings", null), ("admin", "admin", null),
+            ("settings", "settings", null), ("admin", "admin", null), ("util-asplayed", "util-asplayed", null), ("util-files", "util-files", null), ("util-watched", "util-watched", null), ("util-station", "util-station", null), ("util-backup", "util-backup", null), ("set-ai", "set-ai", null), ("set-license", "set-license", null), ("set-output", "set-output", null),
         };
         foreach (var (name, page, param) in pages)
         {

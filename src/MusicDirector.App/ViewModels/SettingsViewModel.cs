@@ -36,9 +36,16 @@ public sealed record DelimiterChoice(string Value, string Label);
 public sealed partial class SettingsViewModel : ViewModelBase
 {
     private readonly MainViewModel _main;
-    public SettingsViewModel(MainViewModel main)
+    /// <summary>Which part of Settings is on screen: general, ai, license or output.</summary>
+    public string Section { get; }
+    public bool ShowSecGeneral => Section == "general";
+    public bool ShowSecAi => Section == "ai";
+    public bool ShowSecLicense => Section == "license";
+    public bool ShowSecOutput => Section == "output";
+
+    public SettingsViewModel(MainViewModel main, string section = "general")
     {
-        _main = main;
+        _main = main; Section = section;
         PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Busy)) OnPropertyChanged(nameof(CanSave)); };
         // the station list follows the license checks (a finished check, or a check that changed a station); the handlers let go of themselves once this page is gone
         var weak = new WeakReference<SettingsViewModel>(this);

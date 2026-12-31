@@ -557,9 +557,18 @@ public sealed partial class UtilsViewModel : ViewModelBase
     /// <summary>The "Import from Natural Music" section.</summary>
     public NatMusImportViewModel NatMus { get; }
 
-    public UtilsViewModel(MainViewModel main)
+    /// <summary>Which part of this page is on screen: auto, asplayed, files, watched, station or backup (each is its own entry under Automation, Add Music or Settings).</summary>
+    public string Section { get; }
+    public bool ShowSecAuto => Section == "auto";
+    public bool ShowSecAsPlayed => Section == "asplayed";
+    public bool ShowSecFiles => Section == "files";
+    public bool ShowSecWatched => Section == "watched";
+    public bool ShowSecStation => Section == "station";
+    public bool ShowSecBackup => Section == "backup";
+
+    public UtilsViewModel(MainViewModel main, string section = "auto")
     {
-        _main = main;
+        _main = main; Section = section;
         NatMus = new NatMusImportViewModel(main);
         Cloud.Changed += OnCloudChanged;
         _main.FolderWatch.Changed += () => OnUi(RefreshWatch);

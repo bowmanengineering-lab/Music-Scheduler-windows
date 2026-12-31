@@ -29,7 +29,7 @@
     <Border Classes="banner-success" IsVisible="{Binding Notice, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Text="{Binding Notice}" Classes="success" /></Border>
     <Border Classes="banner-error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Text="{Binding Error}" Classes="danger" TextWrapping="Wrap" /></Border>
 
-    <Border Classes="card">
+    <Border Classes="card" IsVisible="{Binding ShowSecGeneral}">
       <StackPanel Spacing="6">
         <TextBlock Classes="h2" Text="Appearance" />
         <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
@@ -40,7 +40,7 @@
         </ComboBox>
       </StackPanel>
     </Border>
-    <Border Classes="card">
+    <Border Classes="card" IsVisible="{Binding ShowSecAi}">
       <StackPanel Spacing="6">
         <TextBlock Classes="h2" Text="EOM detection" />
         <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150" HorizontalAlignment="Left">
@@ -52,7 +52,7 @@
         </StackPanel>
       </StackPanel>
     </Border>
-    <Border Classes="card">
+    <Border Classes="card" IsVisible="{Binding ShowSecGeneral}">
       <StackPanel Spacing="6">
         <TextBlock Classes="h2" Text="Updates" />
         <TextBlock Classes="muted" Text="{Binding CurrentVersion, StringFormat='Installed version {0}. New builds are published on streamindemon.com; Music Director also looks once when it starts.'}" TextWrapping="Wrap" />
@@ -66,7 +66,7 @@
         </StackPanel>
       </StackPanel>
     </Border>
-    <Border Classes="card">
+    <Border Classes="card" IsVisible="{Binding ShowSecGeneral}">
       <StackPanel Spacing="6">
         <TextBlock Classes="h2" Text="Database" />
         <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
@@ -82,7 +82,7 @@
       </StackPanel>
     </Border>
 
-    <Border Classes="card">
+    <Border Classes="card" IsVisible="{Binding ShowSecGeneral}">
       <StackPanel Spacing="6">
         <TextBlock Classes="h2" Text="Audio File Location" />
         <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
@@ -104,7 +104,7 @@
       </StackPanel>
     </Border>
 
-    <Border Classes="card">
+    <Border Classes="card" IsVisible="{Binding ShowSecGeneral}">
       <StackPanel Spacing="6">
         <TextBlock Classes="h2" Text="Scan Error Report" />
         <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
@@ -123,7 +123,7 @@
       </StackPanel>
     </Border>
 
-    <Border Classes="card">
+    <Border Classes="card" IsVisible="{Binding ShowSecAi}">
       <StackPanel Spacing="6">
         <TextBlock Classes="h2" Text="{Binding FaaiStationName, StringFormat='FAAI (AudioAI) for {0}'}" />
         <TextBox Text="{Binding FaaiUrl}" Watermark="FAAI address, e.g. https://your-faai-host" />
@@ -138,7 +138,7 @@
       </StackPanel>
     </Border>
 
-    <Border Classes="card">
+    <Border Classes="card" IsVisible="{Binding ShowSecAi}">
       <StackPanel Spacing="6">
         <TextBlock Classes="h2" Text="AI Assistant" />
         <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
@@ -175,31 +175,8 @@
       </StackPanel>
     </Border>
 
-    <Border Classes="card">
-      <StackPanel Spacing="6">
-        <TextBlock Classes="h2" Text="Email (Mailgun)" />
-        <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
-          <ToolTip.Tip><TextBlock Text="Used by the web version to send user invitations and password resets. Kept here so a shared database stays complete." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
-        </TextBlock>
-        <TextBlock Classes="label" Text="Mailgun API Key" />
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <Border Background="{DynamicResource MdSurface2}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="1" CornerRadius="4" Padding="10,5" MinWidth="360" IsVisible="{Binding !MailgunKeyChangeMode}">
-            <TextBlock Text="{Binding MailgunDisplay}" FontFamily="Consolas" FontSize="13" />
-          </Border>
-          <TextBox Text="{Binding NewMailgunKey}" Watermark="key-…" FontFamily="Consolas" MinWidth="360" PasswordChar="•" IsVisible="{Binding MailgunKeyChangeMode}" />
-          <Button Classes="sm" Content="{Binding MailgunButton}" Command="{Binding ToggleMailgunChangeCommand}" />
-        </StackPanel>
-        <TextBlock Classes="label" Text="Mailgun Domain" /><TextBox Text="{Binding MailgunDomain}" Watermark="mg.yourdomain.com" MaxWidth="560" HorizontalAlignment="Left" MinWidth="360" />
-        <TextBlock Classes="label" Text="App Base URL" /><TextBox Text="{Binding AppBaseUrl}" Watermark="https://music.scheduleradio.com" MaxWidth="560" HorizontalAlignment="Left" MinWidth="360" />
-        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
-          <Button Classes="sm primary" Content="Save" Command="{Binding SaveEmailCommand}" />
-          <TextBlock Classes="success" Text="{Binding EmailStatus.Message}" IsVisible="{Binding EmailStatus.ShowOk}" VerticalAlignment="Center" />
-          <TextBlock Classes="danger" Text="{Binding EmailStatus.Message}" IsVisible="{Binding EmailStatus.ShowError}" TextWrapping="Wrap" VerticalAlignment="Center" />
-        </StackPanel>
-      </StackPanel>
-    </Border>
 
-    <Border Classes="card">
+    <Border Classes="card" IsVisible="{Binding ShowSecOutput}">
       <StackPanel Spacing="10">
         <TextBlock Classes="h2" Text="Log Export" />
         <TextBlock Classes="muted" Text="Both outputs fire automatically whenever a schedule is generated. Leave a path blank to disable that output. Folder paths use auto-generated filenames (one subfolder per station); a full file path always overwrites the same file. UNC paths (\\server\share\) are supported." TextWrapping="Wrap" MaxWidth="620" HorizontalAlignment="Left" />
@@ -276,7 +253,7 @@
       </StackPanel>
     </Border>
 
-    <Border Classes="card">
+    <Border Classes="card" IsVisible="{Binding ShowSecOutput}">
       <StackPanel Spacing="8">
         <TextBlock Classes="h2" Text="Print Log Format" />
         <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
@@ -332,7 +309,7 @@
         </StackPanel>
       </StackPanel>
     </Border>
-    <Border Classes="card">
+    <Border Classes="card" IsVisible="{Binding ShowSecLicense}">
       <StackPanel Spacing="6">
         <TextBlock Classes="h2" Text="Licensing" />
         <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">

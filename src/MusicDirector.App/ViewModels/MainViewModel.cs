@@ -105,7 +105,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Detect Intros is reached from AI Tools: it lights that tab.</summary>
     public bool IsAiTab => IsAi || IsIntros;
     /// <summary>The tab strip is there only while a page of a group is open (Settings, Admin and the like have none).</summary>
-    public bool HasTabs => IsClocksGroup || IsLibraryGroup;
+    public bool HasTabs => IsClocksGroup || IsLibraryGroup || IsAutomationGroup || IsAddMusicGroup || IsSettingsGroup;
     public bool IsGrid => Page == "grid";
     public bool IsLibrary => Page == "library";
     public bool IsClocks => Page == "clocks";
@@ -119,7 +119,21 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsSongsArea => IsLibrary || IsAi || IsIntros;
     public bool IsIntros => Page == "intros";
     public bool IsUtils => Page == "utils";
+    public bool IsUtilAsPlayed => Page == "util-asplayed";
+    public bool IsUtilFiles => Page == "util-files";
+    public bool IsUtilWatched => Page == "util-watched";
+    public bool IsUtilStation => Page == "util-station";
+    public bool IsUtilBackup => Page == "util-backup";
     public bool IsSettings => Page == "settings";
+    public bool IsSetAi => Page == "set-ai";
+    public bool IsSetLicense => Page == "set-license";
+    public bool IsSetOutput => Page == "set-output";
+    /// <summary>Automation: auto-scheduling, as-played, log export and print format.</summary>
+    public bool IsAutomationGroup => IsUtils || IsUtilAsPlayed || IsSetOutput;
+    /// <summary>Add Music: import audio, the file tools, watched folders, import of a station backup.</summary>
+    public bool IsAddMusicGroup => IsImport || IsUtilFiles || IsUtilWatched || IsUtilStation;
+    /// <summary>Settings: General, AI and FAAI, License, Backup, Stations and Groups.</summary>
+    public bool IsSettingsGroup => IsSettings || IsSetAi || IsSetLicense || IsUtilBackup || IsAdmin;
     public bool IsAdmin => Page == "admin";
 
     /// <summary>The page name shown in the header beside the station.</summary>
@@ -127,13 +141,15 @@ public sealed partial class MainViewModel : ObservableObject
     {
         "schedule" => "Schedule", "log" => "Edit Log", "grid" => "Week Program Grid", "clocks" => "Format Clocks", "rules" => "Scheduling Rules",
         "library" => "Song Library", "artists" => "Artists", "categories" => "Categories", "events" => "Events", "import" => "Import Audio Files",
-        "ai" => "AI Song Analyzer", "intros" => "Detect Intros", "utils" => "Utils", "settings" => "Settings", "admin" => "Stations & Groups",
+        "ai" => "AI Song Analyzer", "intros" => "Detect Intros", "utils" => "Automatic Scheduling", "util-asplayed" => "As-Played Reconcile", "set-output" => "Log Export & Print",
+        "util-files" => "Audio File Tools", "util-watched" => "Watched Folders", "util-station" => "Import a Station Backup",
+        "settings" => "Settings", "set-ai" => "AI & FAAI", "set-license" => "License", "util-backup" => "Cloud Backup", "admin" => "Stations & Groups",
         _ => "",
     };
 
     partial void OnPageChanged(string value)
     {
-        foreach (var p in new[] { nameof(PageTitle), nameof(IsClocksGroup), nameof(IsSongsArea), nameof(IsScheduleGroup), nameof(IsLibraryGroup), nameof(IsToolsGroup), nameof(IsAiTab), nameof(HasTabs), nameof(IsSchedule), nameof(IsLog), nameof(IsGrid), nameof(IsLibrary), nameof(IsClocks), nameof(IsEvents), nameof(IsRules), nameof(IsCategories), nameof(IsArtists), nameof(IsImport), nameof(IsAi), nameof(IsIntros), nameof(IsUtils), nameof(IsSettings), nameof(IsAdmin) })
+        foreach (var p in new[] { nameof(PageTitle), nameof(IsAutomationGroup), nameof(IsAddMusicGroup), nameof(IsSettingsGroup), nameof(IsUtilAsPlayed), nameof(IsUtilFiles), nameof(IsUtilWatched), nameof(IsUtilStation), nameof(IsUtilBackup), nameof(IsSetAi), nameof(IsSetLicense), nameof(IsSetOutput), nameof(IsClocksGroup), nameof(IsSongsArea), nameof(IsScheduleGroup), nameof(IsLibraryGroup), nameof(IsToolsGroup), nameof(IsAiTab), nameof(HasTabs), nameof(IsSchedule), nameof(IsLog), nameof(IsGrid), nameof(IsLibrary), nameof(IsClocks), nameof(IsEvents), nameof(IsRules), nameof(IsCategories), nameof(IsArtists), nameof(IsImport), nameof(IsAi), nameof(IsIntros), nameof(IsUtils), nameof(IsSettings), nameof(IsAdmin) })
             OnPropertyChanged(p);
     }
 
@@ -169,7 +185,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     private object? _pageParameter;
-    private static readonly HashSet<string> KeepOnThemeChange = new() { "import", "ai", "intros", "settings" };
+    private static readonly HashSet<string> KeepOnThemeChange = new() { "import", "ai", "intros", "settings", "set-ai", "set-license", "set-output", "util-backup", "util-station" };
 
     [RelayCommand]
     private Task NavigateTo(string page) => Navigate(page);
@@ -420,8 +436,16 @@ public sealed partial class MainViewModel : ObservableObject
         "import" => new ImportViewModel(this),
         "ai" => new AiAnalysisViewModel(this, parameter as AiAnalysisViewModel.Scope),
         "intros" => new DetectIntrosViewModel(this),
-        "utils" => new UtilsViewModel(this),
-        "settings" => new SettingsViewModel(this),
+        "utils" => new UtilsViewModel(this, "auto"),
+        "util-asplayed" => new UtilsViewModel(this, "asplayed"),
+        "util-files" => new UtilsViewModel(this, "files"),
+        "util-watched" => new UtilsViewModel(this, "watched"),
+        "util-station" => new UtilsViewModel(this, "station"),
+        "util-backup" => new UtilsViewModel(this, "backup"),
+        "settings" => new SettingsViewModel(this, "general"),
+        "set-ai" => new SettingsViewModel(this, "ai"),
+        "set-license" => new SettingsViewModel(this, "license"),
+        "set-output" => new SettingsViewModel(this, "output"),
         "admin" => new AdminViewModel(this),
         _ => new ScheduleViewModel(this),
     };

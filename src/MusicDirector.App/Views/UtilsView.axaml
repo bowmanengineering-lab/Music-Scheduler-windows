@@ -9,7 +9,7 @@
       <Border Classes="banner-success" IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Notice}" /></Border>
       <Border Classes="banner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="danger" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
 
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding ShowSecAuto}">
         <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Automatic scheduling" />
           <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
@@ -40,7 +40,7 @@
         </StackPanel>
       </Border>
 
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding ShowSecFiles}">
         <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Chunk files (CART / SCOT) and MP3 tags (ID3)" />
           <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
@@ -67,7 +67,7 @@
         </StackPanel>
       </Border>
 
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding ShowSecAsPlayed}">
         <StackPanel Spacing="6">
           <TextBlock Classes="h2" Text="As-played log (reconcile with what aired)" />
           <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
@@ -161,7 +161,7 @@
         </StackPanel>
       </Border>
 
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding ShowSecFiles}">
         <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Preview file differences" />
           <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
@@ -197,7 +197,7 @@
         </StackPanel>
       </Border>
 
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding ShowSecWatched}">
         <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Watched folders" />
           <TextBlock Text="{Binding WatchStatus}" TextWrapping="Wrap" />
@@ -234,9 +234,9 @@
         </StackPanel>
       </Border>
 
-      <ContentControl Content="{Binding NatMus}" />
+      <ContentControl Content="{Binding NatMus}" IsVisible="{Binding ShowSecStation}" />
 
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding ShowSecBackup}">
         <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Cloud backup" />
           <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" />
