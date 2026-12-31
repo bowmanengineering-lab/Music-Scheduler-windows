@@ -24,7 +24,6 @@
   </UserControl.Styles>
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
   <StackPanel Spacing="12">
-    <TextBlock Classes="h1" Text="🤖 AI Song Analyzer" />
     <Border Classes="banner-error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="danger" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
 
     <!-- SETUP -->
@@ -42,22 +41,22 @@
         </StackPanel>
         <TextBlock Classes="label" Text="Options" />
         <StackPanel Spacing="4">
-          <CheckBox Content="Suggest category" IsChecked="{Binding OptCategory}" />
+          <CheckBox Content="Suggest category (needs your API key)" IsChecked="{Binding OptCategory}" />
           <StackPanel Orientation="Horizontal" Spacing="8" Margin="24,0,0,0" IsVisible="{Binding OptCategory}">
             <TextBlock Text="Move non-confirmed to:" Classes="muted" VerticalAlignment="Center" />
             <ComboBox ItemsSource="{Binding TargetChoices}" SelectedItem="{Binding MoveTarget}" Width="220"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
           </StackPanel>
-          <CheckBox Content="Suggest musical key (analysed from the audio file)" IsChecked="{Binding OptKey}" />
-          <CheckBox Content="Set gender: Male, Female or Group (the AI looks at the artist)" IsChecked="{Binding OptGender}" />
-          <CheckBox Content="Detect BPM" IsChecked="{Binding OptBpm}" />
+          <CheckBox Content="Suggest musical key (analysed from the audio file; no key needed)" IsChecked="{Binding OptKey}" />
+          <CheckBox Content="Set gender: Male, Female or Group (the AI looks at the artist; needs your API key)" IsChecked="{Binding OptGender}" />
+          <CheckBox Content="Detect BPM (no key needed)" IsChecked="{Binding OptBpm}" />
           <StackPanel Orientation="Horizontal" Spacing="12" Margin="24,0,0,0" IsVisible="{Binding OptBpm}">
             <RadioButton Content="built-in analyzer" IsChecked="{Binding BpmBuiltIn}" GroupName="bpm" />
             <RadioButton Content="Abyssmedia" IsChecked="{Binding BpmAbyssmedia}" GroupName="bpm" IsEnabled="{Binding AbyssmediaConfigured}" />
             <TextBlock Classes="muted" Text="(configure in Settings)" VerticalAlignment="Center" IsVisible="{Binding !AbyssmediaConfigured}" />
           </StackPanel>
-          <CheckBox Content="Fix song titles &amp; artist names" IsChecked="{Binding OptTitles}" />
+          <CheckBox Content="Fix song titles &amp; artist names (needs your API key)" IsChecked="{Binding OptTitles}" />
           <StackPanel Orientation="Horizontal" Spacing="12">
-            <CheckBox Content="Detect intro times (saved to the library and the CART chunk)" IsChecked="{Binding OptIntros}" />
+            <CheckBox Content="Detect intro times (saved to the library and the CART chunk; runs on this PC, no key needed)" IsChecked="{Binding OptIntros}" />
             <Button Classes="xs" Content="Review intros and write CART timers…" Command="{Binding OpenIntroReviewCommand}" VerticalAlignment="Center" ToolTip.Tip="The intro detector page: check each detected intro, then save it to the library and, for WAV files, the file's CART chunk" />
           </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="12" Margin="24,0,0,0" IsVisible="{Binding OptIntros}">
@@ -65,7 +64,7 @@
             <RadioButton Content="base" IsChecked="{Binding IntroBase}" GroupName="intro" />
             <RadioButton Content="small" IsChecked="{Binding IntroSmall}" GroupName="intro" />
           </StackPanel>
-          <CheckBox Content="Detect EOM (end of message) from the audio level" IsChecked="{Binding OptEom}" />
+          <CheckBox Content="Detect EOM (end of message) from the audio level (no key needed)" IsChecked="{Binding OptEom}" />
           <StackPanel Margin="24,0,0,0" Spacing="4" IsVisible="{Binding OptEom}">
             <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
               <ToolTip.Tip><TextBlock Text="Songs that already have an EOM are left alone unless you tick Re-analyse below." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>

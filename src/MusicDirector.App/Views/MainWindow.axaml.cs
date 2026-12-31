@@ -6,6 +6,9 @@ namespace MusicDirector.App.Views;
 
 public partial class MainWindow : Window
 {
+    /// <summary>Choosing a station in the list closes the list.</summary>
+    private void OnStationPicked(object? sender, SelectionChangedEventArgs e) => StationButton.Flyout?.Hide();
+
     /// <summary>One of the Schedule tab strip's action buttons (they are not pages): the action named in its Tag.</summary>
     private void OnNavMenuClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {

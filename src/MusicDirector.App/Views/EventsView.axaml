@@ -12,7 +12,6 @@
     <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,10">
       <DockPanel>
         <Button DockPanel.Dock="Right" Classes="primary" Content="+ New Event" Command="{Binding NewCommand}" />
-        <TextBlock Classes="h1" Text="Events" VerticalAlignment="Center" />
       </DockPanel>
       <StackPanel Orientation="Horizontal" Spacing="10">
         <TextBox Text="{Binding Search}" Watermark="Search ID, title, content…" Width="240" />

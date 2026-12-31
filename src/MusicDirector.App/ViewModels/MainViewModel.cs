@@ -112,14 +112,25 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsArtists => Page == "artists";
     public bool IsImport => Page == "import";
     public bool IsAi => Page == "ai";
+    /// <summary>The Songs entry stays lit on the AI analyzer and intro review pages: they are opened from the song list.</summary>
+    public bool IsSongsArea => IsLibrary || IsAi || IsIntros;
     public bool IsIntros => Page == "intros";
     public bool IsUtils => Page == "utils";
     public bool IsSettings => Page == "settings";
     public bool IsAdmin => Page == "admin";
 
+    /// <summary>The page name shown in the header beside the station.</summary>
+    public string PageTitle => Page switch
+    {
+        "schedule" => "Schedule", "log" => "Edit Log", "grid" => "Week Program Grid", "clocks" => "Format Clocks", "rules" => "Scheduling Rules",
+        "library" => "Song Library", "artists" => "Artists", "categories" => "Categories", "events" => "Events", "import" => "Import Audio Files",
+        "ai" => "AI Song Analyzer", "intros" => "Detect Intros", "utils" => "Utils", "settings" => "Settings", "admin" => "Stations & Groups",
+        _ => "",
+    };
+
     partial void OnPageChanged(string value)
     {
-        foreach (var p in new[] { nameof(IsScheduleGroup), nameof(IsLibraryGroup), nameof(IsToolsGroup), nameof(IsAiTab), nameof(HasTabs), nameof(IsSchedule), nameof(IsLog), nameof(IsGrid), nameof(IsLibrary), nameof(IsClocks), nameof(IsEvents), nameof(IsRules), nameof(IsCategories), nameof(IsArtists), nameof(IsImport), nameof(IsAi), nameof(IsIntros), nameof(IsUtils), nameof(IsSettings), nameof(IsAdmin) })
+        foreach (var p in new[] { nameof(PageTitle), nameof(IsSongsArea), nameof(IsScheduleGroup), nameof(IsLibraryGroup), nameof(IsToolsGroup), nameof(IsAiTab), nameof(HasTabs), nameof(IsSchedule), nameof(IsLog), nameof(IsGrid), nameof(IsLibrary), nameof(IsClocks), nameof(IsEvents), nameof(IsRules), nameof(IsCategories), nameof(IsArtists), nameof(IsImport), nameof(IsAi), nameof(IsIntros), nameof(IsUtils), nameof(IsSettings), nameof(IsAdmin) })
             OnPropertyChanged(p);
     }
 

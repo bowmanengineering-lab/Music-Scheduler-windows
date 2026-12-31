@@ -25,7 +25,6 @@
           <Button Content="📁 Relocate Files" Command="{Binding RelocateCommand}" />
           <Button Classes="primary" Content="+ Add Song" Command="{Binding AddSongCommand}" />
         </StackPanel>
-        <TextBlock Classes="h1" Text="Song Library" VerticalAlignment="Center" />
       </DockPanel>
   
       <Border Classes="banner" IsVisible="{Binding ShowBpmBanner}">

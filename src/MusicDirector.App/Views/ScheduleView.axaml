@@ -34,7 +34,6 @@
   </UserControl.Styles>
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
   <StackPanel Spacing="12">
-    <TextBlock Classes="h1" Text="Schedule" />
     <Grid ColumnDefinitions="*,16,340">
       <Border Grid.Column="0" Classes="card" Padding="0" VerticalAlignment="Top">
         <StackPanel>

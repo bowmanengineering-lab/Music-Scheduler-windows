@@ -6,7 +6,6 @@
              x:DataType="vm:AdminViewModel">
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
   <StackPanel Spacing="12">
-    <TextBlock Classes="h1" Text="Stations &amp; Groups" />
     <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150" HorizontalAlignment="Left">
       <ToolTip.Tip><TextBlock Text="Every station belongs to a broadcast group. Stations in the same group share one song library (songs, artists, categories, events); each station keeps its own clocks, week grids, rules and logs. The active station is chosen in the sidebar." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
     </TextBlock>

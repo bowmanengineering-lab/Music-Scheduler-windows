@@ -48,7 +48,6 @@
   <DockPanel>
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
       <Button DockPanel.Dock="Right" Content="+ New Grid" Command="{Binding NewGridCommand}" />
-      <TextBlock Classes="h1" Text="Week Program Grid" VerticalAlignment="Center" />
     </DockPanel>
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10" IsVisible="{Binding HasGrids}">
       <TextBlock Text="Grid" Classes="label" VerticalAlignment="Center" />

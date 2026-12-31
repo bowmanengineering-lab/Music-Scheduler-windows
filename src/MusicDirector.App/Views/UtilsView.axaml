@@ -6,7 +6,6 @@
              x:DataType="vm:UtilsViewModel">
   <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel Spacing="12" MaxWidth="900" HorizontalAlignment="Left">
-      <TextBlock Classes="h1" Text="Utils" />
       <Border Classes="banner-success" IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Text="{Binding Notice}" /></Border>
       <Border Classes="banner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="danger" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
 

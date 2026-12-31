@@ -37,14 +37,13 @@
             <Button Classes="side" Classes.active="{Binding IsGrid}" Content="Log Grid" Command="{Binding NavigateToCommand}" CommandParameter="grid" />
             <Button Classes="side" Classes.active="{Binding IsRules}" Content="Rules" Command="{Binding NavigateToCommand}" CommandParameter="rules" />
             <TextBlock Classes="label sidehead" Text="LIBRARY" />
-            <Button Classes="side" Classes.active="{Binding IsLibrary}" Content="Songs" Command="{Binding NavigateToCommand}" CommandParameter="library" />
+            <Button Classes="side" Classes.active="{Binding IsSongsArea}" Content="Songs" Command="{Binding NavigateToCommand}" CommandParameter="library" />
             <Button Classes="side" Classes.active="{Binding IsArtists}" Content="Artists" Command="{Binding NavigateToCommand}" CommandParameter="artists" />
             <Button Classes="side" Classes.active="{Binding IsCategories}" Content="Categories" Command="{Binding NavigateToCommand}" CommandParameter="categories" />
             <Button Classes="side" Classes.active="{Binding IsEvents}" Content="Events" Command="{Binding NavigateToCommand}" CommandParameter="events" />
-            <Button Classes="side" Classes.active="{Binding IsImport}" Content="Import" Command="{Binding NavigateToCommand}" CommandParameter="import" />
-            <TextBlock Classes="label sidehead" Text="TOOLS" />
-            <Button Classes="side" Classes.active="{Binding IsAiTab}" Content="AI Tools" Command="{Binding NavigateToCommand}" CommandParameter="ai" />
-            <Button Classes="side" Classes.active="{Binding IsUtils}" Content="Utils" Command="{Binding NavigateToCommand}" CommandParameter="utils" />
+              <TextBlock Classes="label sidehead" Text="TOOLS" />
+          <Button Classes="side" Classes.active="{Binding IsImport}" Content="Import" Command="{Binding NavigateToCommand}" CommandParameter="import" />
+              <Button Classes="side" Classes.active="{Binding IsUtils}" Content="Utils" Command="{Binding NavigateToCommand}" CommandParameter="utils" />
           </StackPanel>
         </ScrollViewer>
       </DockPanel>
@@ -52,17 +51,23 @@
     <!-- Header: the station being worked on, always shown, with the picker to change it -->
     <Border DockPanel.Dock="Top" Background="{DynamicResource MdSurface}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,0,0,1" Padding="20,8">
       <DockPanel LastChildFill="False">
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <TextBlock Text="CHANGE STATION" Classes="label" VerticalAlignment="Center" />
-          <ComboBox ItemsSource="{Binding Stations}" SelectedItem="{Binding SelectedStation}" MinWidth="220" FontSize="12" Padding="6,2" MinHeight="26">
-            <ComboBox.ItemTemplate>
-              <DataTemplate>
-                <TextBlock Text="{Binding Label}" />
-              </DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
+        <Button x:Name="StationButton" DockPanel.Dock="Right" Classes="sm" Content="Change station ▾" VerticalAlignment="Center">
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <ListBox ItemsSource="{Binding Stations}" SelectedItem="{Binding SelectedStation}" MinWidth="240" MaxHeight="360" SelectionChanged="OnStationPicked">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding Label}" />
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+          <TextBlock Text="{Binding SelectedStation.Label}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource MdAccent}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding PageTitle}" FontSize="24" VerticalAlignment="Center" />
         </StackPanel>
-        <TextBlock DockPanel.Dock="Left" Text="{Binding SelectedStation.Label}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
       </DockPanel>
     </Border>
     <!-- Notices -->

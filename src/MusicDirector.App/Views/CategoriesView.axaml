@@ -16,7 +16,6 @@
         <Button Content="+ Music Category" Command="{Binding NewMusicCommand}" />
         <Button Content="+ Non-Music Category" Command="{Binding NewNonMusicCommand}" />
       </StackPanel>
-      <TextBlock Classes="h1" Text="Categories" VerticalAlignment="Center" />
     </DockPanel>
 
     <Border Classes="card" IsVisible="{Binding ShowForm}">

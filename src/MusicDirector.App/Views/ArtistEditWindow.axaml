@@ -1,0 +1,50 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:MusicDirector.App.ViewModels"
+        x:Class="MusicDirector.App.Views.ArtistEditWindow"
+        x:DataType="vm:ArtistsViewModel"
+        Title="Artist" Width="560" SizeToContent="Height" MaxHeight="760" CanResize="False"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource MdBackground}">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="20" Spacing="8">
+      <TextBlock Classes="danger" Text="{Binding Error}" TextWrapping="Wrap" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <TextBlock Classes="h2" Text="{Binding FormTitle}" />
+      <TextBlock Classes="label" Text="Name" />
+      <TextBox Text="{Binding FormName}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320" />
+      <TextBlock Classes="label" Text="Aliases (comma-separated)" />
+      <TextBox Text="{Binding FormAliases}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320" />
+      <TextBlock Classes="label" Text="Notes" />
+      <TextBox Text="{Binding FormNotes}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320" />
+      <TextBlock Classes="label" Text="Protected with (related acts that must not play close together; add as many as you like)" />
+      <ItemsControl ItemsSource="{Binding LinkedArtists}" IsVisible="{Binding HasLinks}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border BorderBrush="{DynamicResource MdBorder}" BorderThickness="1" Padding="8,3,4,3" Margin="0,0,6,6" Background="{DynamicResource MdSurface2}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                <Button Classes="xs" Content="✕" Padding="4,0" MinHeight="20" ToolTip.Tip="Remove this link" AutomationProperties.Name="Remove link" Command="{Binding $parent[ItemsControl].DataContext.RemoveLinkCommand}" CommandParameter="{Binding}" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBox Text="{Binding LinkSearch}" Watermark="Type an artist to add (e.g. The Beatles)…" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320" />
+      <ItemsControl ItemsSource="{Binding LinkSuggestions}" IsVisible="{Binding HasSuggestions}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Button Classes="sm" Content="{Binding Name, StringFormat='+ {0}'}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,0,0,2"
+                    Command="{Binding $parent[ItemsControl].DataContext.AddLinkCommand}" CommandParameter="{Binding}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150" HorizontalAlignment="Left">
+        <ToolTip.Tip><TextBlock Text="Links work both ways: adding Paul McCartney here also protects Paul McCartney from this artist. The scheduler keeps their songs apart like songs by the same artist." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+      </TextBlock>
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button Classes="primary" Content="{Binding SaveLabel}" Command="{Binding SaveCommand}" />
+        <Button Content="Cancel" Command="{Binding CancelCommand}" />
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</Window>

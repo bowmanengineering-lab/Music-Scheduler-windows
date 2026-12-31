@@ -15,7 +15,6 @@
         <Button Classes="primary" Content="{Binding SaveLabel}" Command="{Binding SaveCommand}" IsEnabled="{Binding !Saving}" />
       </StackPanel>
       <StackPanel>
-        <TextBlock Classes="h1" Text="Scheduling Rules" />
         <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
           <ToolTip.Tip><TextBlock Text="Station defaults — clocks can override per-clock" TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
         </TextBlock>
