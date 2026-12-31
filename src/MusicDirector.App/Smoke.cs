@@ -736,6 +736,24 @@ public static class Smoke
             if (r.LogId is not null && Environment.GetEnvironmentVariable("MD_SMOKE_KEEP_LOG") != "1") state.Schedule.DeleteLog(t, r.LogId);
         }
         catch (Exception e) { failures++; report.AppendLine($"generate: EXCEPTION {e.Message}\n{e.StackTrace}"); }
+        // switching station through the view model (what the Change station menu does), on a page with data, and back
+        try
+        {
+            var firstId = state.Tenant!.StationId;
+            var g = state.Stations.CreateGroup("Smoke Group", "SMG"); var s2 = state.Stations.CreateStation("Smoke Two", "SM2", g.Id);
+            vm.RefreshStations();
+            await vm.Navigate("schedule"); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background); await Task.Delay(300);
+            vm.SelectedStation = vm.Stations.First(x => x.Id == s2.Id);
+            await Task.Delay(600); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            var onTwo = state.Tenant?.StationId == s2.Id && vm.Current is not null;
+            Save(window, Path.Combine(outDir, "station-two.png"));
+            vm.SelectedStation = vm.Stations.First(x => x.Id == firstId);
+            await Task.Delay(600); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            var back = state.Tenant?.StationId == firstId && vm.Current is not null;
+            report.AppendLine($"station switch: {(onTwo && back ? "ok" : "FAILED")} onTwo={onTwo} back={back} header={vm.SelectedStation?.Label}");
+            if (!(onTwo && back)) failures++;
+        }
+        catch (Exception e) { failures++; report.AppendLine($"station switch: EXCEPTION {e.Message} {e.StackTrace}"); }
         report.AppendLine(failures == 0 ? "RESULT: PASS" : $"RESULT: FAIL ({failures})");
         File.WriteAllText(Path.Combine(outDir, "report.txt"), report.ToString());
         state.Dispose();

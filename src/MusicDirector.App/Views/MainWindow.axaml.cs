@@ -6,8 +6,19 @@ namespace MusicDirector.App.Views;
 
 public partial class MainWindow : Window
 {
-    /// <summary>Choosing a station in the list closes the list.</summary>
-    private void OnStationPicked(object? sender, SelectionChangedEventArgs e) => StationButton.Flyout?.Hide();
+    /// <summary>"Change station": a menu of the stations. The switch itself runs after the menu has closed, so no page is torn down while the menu is still handling its click.</summary>
+    private void OnChangeStation(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm) return;
+        var items = new List<Control>();
+        foreach (var st in vm.Stations.ToList())
+        {
+            var mi = new MenuItem { Header = st.Label, FontWeight = st.Id == vm.SelectedStation?.Id ? Avalonia.Media.FontWeight.Bold : Avalonia.Media.FontWeight.Normal };
+            mi.Click += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => vm.SelectedStation = st);
+            items.Add(mi);
+        }
+        new ContextMenu { ItemsSource = items, MinWidth = 240 }.Open(StationButton);
+    }
 
     /// <summary>One of the Schedule tab strip's action buttons (they are not pages): the action named in its Tag.</summary>
     private void OnNavMenuClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

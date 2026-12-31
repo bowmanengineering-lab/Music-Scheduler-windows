@@ -51,19 +51,7 @@
     <!-- Header: the station being worked on, always shown, with the picker to change it -->
     <Border DockPanel.Dock="Top" Background="{DynamicResource MdSurface}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,0,0,1" Padding="20,8">
       <DockPanel LastChildFill="False">
-        <Button x:Name="StationButton" DockPanel.Dock="Right" Classes="sm" Content="Change station ▾" VerticalAlignment="Center">
-          <Button.Flyout>
-            <Flyout Placement="BottomEdgeAlignedRight">
-              <ListBox ItemsSource="{Binding Stations}" SelectedItem="{Binding SelectedStation}" MinWidth="240" MaxHeight="360" SelectionChanged="OnStationPicked">
-                <ListBox.ItemTemplate>
-                  <DataTemplate>
-                    <TextBlock Text="{Binding Label}" />
-                  </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
-            </Flyout>
-          </Button.Flyout>
-        </Button>
+        <Button x:Name="StationButton" DockPanel.Dock="Right" Classes="sm" Content="Change station ▾" VerticalAlignment="Center" Click="OnChangeStation" />
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
           <TextBlock Text="{Binding SelectedStation.Label}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource MdAccent}" VerticalAlignment="Center" />
           <TextBlock Text="{Binding PageTitle}" FontSize="24" VerticalAlignment="Center" />
