@@ -144,6 +144,7 @@ public sealed class ClockService
         public string? Name { get; set; }
         public string? Description { get; set; }
         public bool? IsActive { get; set; }
+        public bool? IsHidden { get; set; }
         public List<ClockPosition>? Positions { get; set; }
         public List<string>? AllowedCategoryIds { get; set; }
         public JsonArray? Rules { get; set; }
@@ -162,6 +163,7 @@ public sealed class ClockService
         if (u.Name is not null) clock.Name = u.Name;
         if (u.Description is not null) clock.Description = u.Description;
         if (u.IsActive is not null) clock.IsActive = u.IsActive.Value;
+        if (u.IsHidden is not null) clock.IsHidden = u.IsHidden.Value;
         if (u.AllowedCategoryIds is not null) clock.AllowedCategoryIds = u.AllowedCategoryIds;
         if (u.RulesSet) clock.Rules = u.Rules;
         if (u.CategoryRules is not null) clock.CategoryRules = u.CategoryRules;

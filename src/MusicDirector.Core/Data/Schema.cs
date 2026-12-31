@@ -205,6 +205,7 @@ public static class Schema
         ("songs", "automation_category", "VARCHAR DEFAULT ''"),
         ("categories", "scheduling_order", "INTEGER DEFAULT 0"),
         ("clocks", "rules", "JSON DEFAULT NULL"),
+        ("clocks", "is_hidden", "BOOLEAN DEFAULT 0"),
         ("station_rules", "rules", "JSON DEFAULT NULL"),
         ("app_settings", "scan_error_csv_path", "VARCHAR DEFAULT ''"),
         ("app_settings", "anthropic_api_key", "VARCHAR DEFAULT ''"),

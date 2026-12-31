@@ -216,6 +216,8 @@ public sealed class Clock : Entity
     [Col("name")] public string Name { get; set; } = "";
     [Col("description")] public string Description { get; set; } = "";
     [Col("is_active")] public bool IsActive { get; set; } = true;
+    /// <summary>Hidden from the clock list, the Schedule clock choice and the week grid palette; grids that already use it keep working.</summary>
+    [Col("is_hidden")] public bool IsHidden { get; set; }
     /// <summary>Clock-wide rule list (same shape as StationRules.Rules), or null.</summary>
     [Col("rules"), JsonCol] public JsonArray? Rules { get; set; }
     /// <summary>{ category_id: [rules] }, or null.</summary>

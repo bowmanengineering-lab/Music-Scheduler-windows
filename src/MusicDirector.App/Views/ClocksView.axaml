@@ -64,6 +64,7 @@
       <!-- clock list -->
       <Border Grid.Column="0" Classes="card" Padding="6" VerticalAlignment="Top">
         <StackPanel>
+          <ComboBox ItemsSource="{Binding ClockFilterChoices}" SelectedItem="{Binding ClockFilter}" HorizontalAlignment="Stretch" FontSize="11" MinHeight="24" Margin="2,0,2,6" ToolTip.Tip="Show only clocks that are not hidden, or all clocks" />
           <TextBlock Classes="muted" Text="No clocks yet" IsVisible="{Binding !Clocks.Count}" Margin="6" />
           <ItemsControl ItemsSource="{Binding Clocks}">
             <ItemsControl.ItemTemplate>
@@ -105,6 +106,7 @@
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <TextBox Text="{Binding ClockName}" FontSize="15" FontWeight="SemiBold" MinWidth="260" Background="Transparent" BorderThickness="0,0,0,1" LostFocus="OnNameLostFocus" KeyDown="OnNameKey" ToolTip.Tip="Click to rename" />
                 <TextBlock Classes="warning" Text="● unsaved" IsVisible="{Binding IsDirty}" VerticalAlignment="Center" />
+                <CheckBox Content="Hide clock" IsChecked="{Binding SelectedHidden}" VerticalAlignment="Center" ToolTip.Tip="A hidden clock is left out of the Schedule clock choice and the week grid palette. Grids that already use it keep working." />
               </StackPanel>
             </DockPanel>
             <StackPanel Orientation="Horizontal">

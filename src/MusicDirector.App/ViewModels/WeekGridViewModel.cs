@@ -172,6 +172,7 @@ public sealed partial class WeekGridViewModel : ViewModelBase
         var t = _main.Tenant;
         var grids = _main.State.Clocks.ListGrids(t);
         var clocks = _main.State.Clocks.ListClocks(t);
+        var hiddenClocks = clocks.Where(c => c.IsHidden).Select(c => c.Id).ToHashSet();   // left out of the palette; cells that already use one still show it
         OnUi(() =>
         {
             Clocks = clocks.Select((c, i) => new ClockSwatch(c.Id, c.Name, Palette[i % Palette.Length])).ToList();
@@ -183,7 +184,7 @@ public sealed partial class WeekGridViewModel : ViewModelBase
                 new BrushChoice(null, selectTool: true) { IsSelected = SelectMode },
                 new BrushChoice(null) { IsSelected = !SelectMode && BrushClockId is null },
             };
-            foreach (var c in WeekGridEdit.OrderClocks(Clocks, x => x.Name)) tools.Add(new BrushChoice(c) { IsSelected = !SelectMode && c.Id == BrushClockId });
+            foreach (var c in WeekGridEdit.OrderClocks(Clocks.Where(x => !hiddenClocks.Contains(x.Id) || x.Id == BrushClockId).ToList(), x => x.Name)) tools.Add(new BrushChoice(c) { IsSelected = !SelectMode && c.Id == BrushClockId });
             if (!SelectMode && BrushClockId is not null && Clocks.All(c => c.Id != BrushClockId)) { BrushClockId = null; SelectMode = true; tools[0].IsSelected = true; }
             Brushes.Add(new BrushChoice(null, addClock: true));
             foreach (var b in tools) { Brushes.Add(b); Swatches.Add(b); }

@@ -16,7 +16,8 @@ public sealed partial class ClockItem : ObservableObject
     [ObservableProperty] private bool _isSelected;
     public ClockItem(Clock c) => Clock = c;
     public string Name => Clock.Name;
-    public string PositionsLabel => $"{Clock.Positions.Count} positions";
+    public bool IsHidden => Clock.IsHidden;
+    public string PositionsLabel => $"{Clock.Positions.Count} positions" + (Clock.IsHidden ? " · hidden" : "");
 }
 
 public sealed partial class CatCheck : ObservableObject
@@ -324,7 +325,35 @@ public sealed partial class ClocksViewModel : ViewModelBase
     public bool HasRuleCategory => RuleCategory is not null;
     public bool ShowNoRulesHint => RuleCategory is not null && RuleEditor.Rules.Count == 0 && !RuleEditor.ShowAddForm;
 
-    partial void OnSelectedChanged(Clock? value) { OnPropertyChanged(nameof(HasSelected)); OnPropertyChanged(nameof(ShowPlaceholder)); }
+    partial void OnSelectedChanged(Clock? value)
+    {
+        OnPropertyChanged(nameof(HasSelected)); OnPropertyChanged(nameof(ShowPlaceholder));
+        _loadingHidden = true; SelectedHidden = value?.IsHidden ?? false; _loadingHidden = false;
+    }
+
+    // ---- hide a clock: ticking the box saves at once (it is not part of the clock's unsaved edits); the filter chooses what the list shows
+    public string[] ClockFilterChoices { get; } = { "Not hidden", "All" };
+    [ObservableProperty] private string _clockFilter = "Not hidden";
+    [ObservableProperty] private bool _selectedHidden;
+    private bool _loadingHidden;
+    private List<Clock> _allClocks = new();
+
+    partial void OnClockFilterChanged(string value) => ApplyClockFilter();
+
+    private void ApplyClockFilter()
+    {
+        var selId = Selected?.Id;
+        var show = ClockFilter == "All" ? _allClocks : _allClocks.Where(c => !c.IsHidden || c.Id == selId).ToList();   // the clock being edited never drops out of the list under you
+        Clocks.Clear();
+        foreach (var c in show) Clocks.Add(new ClockItem(c) { IsSelected = c.Id == selId });
+    }
+
+    partial void OnSelectedHiddenChanged(bool value)
+    {
+        if (_loadingHidden || Selected is not { } sel || sel.IsHidden == value) return;
+        var id = sel.Id;
+        _ = Task.Run(() => _main.State.Clocks.UpdateClock(_main.Tenant, id, new ClockService.ClockUpdate { IsHidden = value })).ContinueWith(_ => OnUi(() => _ = LoadAsync(keepSelection: true)));
+    }
     partial void OnShowNewChanged(bool value) => OnPropertyChanged(nameof(ShowPlaceholder));
     partial void OnTabChanged(int value) { OnPropertyChanged(nameof(TabPositions)); OnPropertyChanged(nameof(TabCategories)); OnPropertyChanged(nameof(TabRules)); }
     partial void OnPositionsDirtyChanged(bool value) => OnPropertyChanged(nameof(IsDirty));
@@ -374,8 +403,8 @@ public sealed partial class ClocksViewModel : ViewModelBase
             foreach (var e in breaks) SpotBreakChoices.Add(new EventChoice(e.EventId, e.Title));
             foreach (var p in Positions) p.SyncChoices();   // rows already on screen see the new categories/events
             var selId = Selected?.Id;
-            Clocks.Clear();
-            foreach (var c in clocks) Clocks.Add(new ClockItem(c) { IsSelected = c.Id == selId });
+            _allClocks = clocks.ToList();
+            ApplyClockFilter();
             if (keepSelection && selId is not null)
             {
                 var fresh = clocks.FirstOrDefault(c => c.Id == selId);

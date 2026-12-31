@@ -182,7 +182,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
         {
             LicenseBlock = block;
             Clocks.Clear(); Clocks.Add(new ClockChoice("", "Use Clock Grid"));
-            foreach (var c in clocks) Clocks.Add(new ClockChoice(c.Id, c.Name));
+            foreach (var c in clocks.Where(c => !c.IsHidden || c.Id == Clock?.Id)) Clocks.Add(new ClockChoice(c.Id, c.Name));
             if (Clock is null || Clocks.All(c => c.Id != Clock.Id)) Clock = Clocks[0];
             // the first item is the station's default grid (marked); it stands for "the default, plus any grid assigned to a date": the one-off choices follow
             var def = grids.FirstOrDefault(g => g.IsDefault && !g.IsHoliday);
