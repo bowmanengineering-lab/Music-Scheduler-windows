@@ -117,7 +117,9 @@ public sealed partial class PositionVm : ObservableObject
         SyncChoices();
     }
 
-    public string[] TypeChoices => Types;
+    private static readonly string[] TypesWithoutFaai = Types.Where(x => x != "faai").ToArray();
+    /// <summary>FAAI is offered as a position type only when this station has its FAAI address and key set (a position already of that type keeps it).</summary>
+    public string[] TypeChoices => _owner.FaaiConfigured || Type == "faai" ? Types : TypesWithoutFaai;
 
     /// <summary>The category as a list item. The list always contains the current value, so a
     /// category missing from the type's list (or "??") is kept rather than wiped by the ComboBox.</summary>
@@ -234,6 +236,8 @@ public sealed record EventChoice(string EventId, string Label);
 public sealed partial class ClocksViewModel : ViewModelBase
 {
     private readonly MainViewModel _main;
+    /// <summary>This station has its FAAI address and key: only then is FAAI offered in the clock editor.</summary>
+    [ObservableProperty] private bool _faaiConfigured;
     /// <summary>Another page asking for a clock to be opened: which clock, which position to show, and where the back arrow returns to.</summary>
     public sealed record OpenRequest(string ClockId, string? PositionId = null, LogEditViewModel.OpenRequest? BackToLog = null, string BackLabel = "");
     private OpenRequest? _openRequest;
@@ -357,6 +361,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
             _main.State.Library.ListEvents(t, "spot_break", activeOnly: true), _main.State.Library.ListEvents(t, "faai", activeOnly: true)));
         {
             _categories = cats; _stats = stats;
+            try { var fc = _main.State.Faai.GetConfig(t.StationId); FaaiConfigured = fc.Url.Length > 0 && fc.HasKey; } catch { FaaiConfigured = false; }
             foreach (var e in breaks) _eventCache[e.EventId] = e;
             foreach (var e in faai) _eventCache[e.EventId] = e;
             FaaiChoices.Clear(); FaaiChoices.Add(new EventChoice(PositionVm.RefreshChoiceId, "⟳  Refresh breaknotes from FAAI")); FaaiChoices.Add(new EventChoice("", "— select breaknote —"));

@@ -36,7 +36,7 @@ public partial class ScheduleView : UserControl
         e.Handled = true; Vm.OpenLogCommand.Execute(row.Result.LogId);
     }
 
-    /// <summary>Right-click a log: Open, Print/Send, Unschedule, Delete.</summary>
+    /// <summary>Right-click a log: Open, Print/Send.</summary>
     private void OnLogPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is not Control c || c.DataContext is not LogRow row || Vm is null) return;
@@ -45,9 +45,7 @@ public partial class ScheduleView : UserControl
         var vm = Vm;
         var open = new MenuItem { Header = "Open in editor" }; open.Click += (_, _) => vm.OpenLogCommand.Execute(row.Log.Id);
         var print = new MenuItem { Header = "Print / Send…" }; print.Click += (_, _) => vm.PrintSendLogCommand.Execute(row);
-        var unsched = new MenuItem { Header = "Unschedule (remove the day)" }; unsched.Click += (_, _) => vm.UnscheduleLogCommand.Execute(row);
-        var del = new MenuItem { Header = "Delete log" }; del.Click += (_, _) => vm.DeleteLogCommand.Execute(row);
-        var menu = new ContextMenu { ItemsSource = new List<Control> { open, print, new Separator(), unsched, del } };
+        var menu = new ContextMenu { ItemsSource = new List<Control> { open, print } };
         menu.Open(c);
     }
 }

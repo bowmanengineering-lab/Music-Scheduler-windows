@@ -205,7 +205,7 @@ public sealed partial class WeekGridViewModel : ViewModelBase
             }
             if (selectDefault && Active is null)
             {
-                var def = grids.FirstOrDefault(g => g.IsDefault && !g.IsHoliday);
+                var def = grids.FirstOrDefault(g => g.IsDefault && !g.IsHoliday) ?? (grids.Count == 1 ? grids[0] : null);   // a station with only one grid opens on it
                 if (def is not null) Activate(def);
             }
             SlotsReplaced?.Invoke();

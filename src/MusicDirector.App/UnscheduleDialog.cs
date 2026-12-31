@@ -25,7 +25,7 @@ public static class UnscheduleDialog
         if (owner is null || scheduledDays.Count == 0) return null;
         var days = scheduledDays.OrderBy(d => d).ToList();
         var dlg = new Window { Title = "Unschedule", Width = 440, SizeToContent = SizeToContent.Height, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
-        var pick = new ComboBox { ItemsSource = days.Select(d => d.ToString("ddd d MMM yyyy")).ToList(), SelectedIndex = days.Count - 1, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var pick = new ListBox { ItemsSource = days.Select(d => d.ToString("ddd d MMM yyyy")).ToList(), SelectedIndex = days.Count - 1, MaxHeight = 300, HorizontalAlignment = HorizontalAlignment.Stretch };
         var what = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brushes.IndianRed };
         var go = new Button { Classes = { "primary" }, HorizontalContentAlignment = HorizontalAlignment.Center, MinWidth = 150 };
         var cancel = new Button { Content = "Cancel", MinWidth = 90 };
@@ -46,7 +46,7 @@ public static class UnscheduleDialog
             Margin = new Thickness(18), Spacing = 10,
             Children =
             {
-                new TextBlock { Text = "UNSCHEDULE FROM", FontSize = 10, Foreground = Brushes.Gray, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = "SCHEDULED DAYS: PICK THE FIRST DAY TO UNSCHEDULE", FontSize = 10, Foreground = Brushes.Gray, FontWeight = FontWeight.SemiBold },
                 pick, what,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel, go } },
             },

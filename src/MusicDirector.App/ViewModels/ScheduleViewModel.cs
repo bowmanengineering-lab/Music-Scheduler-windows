@@ -315,7 +315,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase
     {
         var t = _main.State.Tenant; if (t is null) return;
         var days = (await Task.Run(() => _main.State.Schedule.ListVisibleLogs(t))).Select(l => l.ScheduleDate).OrderBy(d => d).ToList();
-        if (days.Count == 0) { UnscheduleOk = false; UnscheduleMessage = "Nothing is scheduled."; return; }
+        if (days.Count == 0) { _main.AddNotice("Nothing is scheduled."); return; }
         if (await UnscheduleDialog.PickAsync(days) is { } from) await UnscheduleForward(from, delete: false, alreadyConfirmed: true);
     }
 
@@ -332,9 +332,9 @@ public sealed partial class ScheduleViewModel : ViewModelBase
             var done = await Task.Run(() => _main.State.Schedule.UnscheduleFrom(t, from, null, true, delete));
             var fresh = await Task.Run(() => _main.State.Schedule.ListVisibleLogs(t));
             FillLogs(fresh); PruneResults(fresh);
-            UnscheduleOk = true; UnscheduleMessage = $"{(delete ? "Deleted" : "Unscheduled")} {string.Join(", ", done.OrderBy(d => d).Select(d => d.ToString("yyyy-MM-dd")))}. The exported files stay as they are.";
+            _main.AddNotice($"{(delete ? "Deleted" : "Unscheduled")} {string.Join(", ", done.OrderBy(d => d).Select(d => d.ToString("yyyy-MM-dd")))}. The exported files stay as they are.");
         }
-        catch (Exception e) { UnscheduleOk = false; UnscheduleMessage = e.Message; }
+        catch (Exception e) { _main.AddNotice(e.Message); }
     }
 
     [RelayCommand]

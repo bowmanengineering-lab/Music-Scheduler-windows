@@ -162,12 +162,12 @@
         </StackPanel>
       </Border>
 
-      <!-- Unschedule card -->
+      <!-- Logs card -->
       <Border Grid.Column="2" Classes="card" VerticalAlignment="Top">
         <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Logs" />
           <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
-            <ToolTip.Tip><TextBlock Text="Double-click a log to edit it. Right-click for Unschedule or Delete. Tick days to unschedule, or to print / send several at once." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+            <ToolTip.Tip><TextBlock Text="Double-click a log to edit it. Right-click to open or print / send it. Tick days to print / send several at once." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
           </TextBlock>
           <TextBlock Classes="muted" Text="No scheduled logs." IsVisible="{Binding !HasLogs}" />
           <DockPanel IsVisible="{Binding HasLogs}">
@@ -176,7 +176,7 @@
               <Button Classes="xs" Content="None" Command="{Binding SelectNoLogsCommand}" />
               <Button Classes="xs primary" Content="Print / Send ticked" Command="{Binding PrintSendSelectedCommand}" IsEnabled="{Binding AnySelected}" ToolTip.Tip="Send the ticked days to the export file and/or print them together" />
             </StackPanel>
-            <TextBlock Classes="label" Text="Tick days to unschedule, print or send in bulk" VerticalAlignment="Center" />
+            <TextBlock Classes="label" Text="Tick days" VerticalAlignment="Center" />
           </DockPanel>
           <ScrollViewer MaxHeight="420" IsVisible="{Binding HasLogs}">
             <ItemsControl ItemsSource="{Binding Logs}">
@@ -196,31 +196,6 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </ScrollViewer>
-          <StackPanel IsVisible="{Binding AnySelected}" Spacing="4">
-            <TextBlock Classes="muted" Text="{Binding CategoryMessage}" IsVisible="{Binding CategoryMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-            <Button Background="Transparent" HorizontalAlignment="Stretch" Padding="4,2" Command="{Binding ToggleCategoriesCommand}" IsVisible="{Binding HasCategories}">
-              <DockPanel>
-                <TextBlock DockPanel.Dock="Right" Text="{Binding CategoryChevron}" Classes="muted" />
-                <TextBlock Text="{Binding CategoryToggleLabel}" FontSize="12" />
-              </DockPanel>
-            </Button>
-            <ItemsControl ItemsSource="{Binding Categories}" IsVisible="{Binding CategoriesExpanded}">
-              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:CategoryPick">
-                  <CheckBox IsChecked="{Binding IsSelected}" Margin="0,0,8,2">
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                      <Border Classes="badge" Background="{Binding Category.Color, Converter={StaticResource HexBrush}}"><TextBlock Text="{Binding Category.ShortCode}" /></Border>
-                      <TextBlock Text="{Binding Category.Name}" FontSize="12" />
-                    </StackPanel>
-                  </CheckBox>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-          <Button Classes="danger" Content="{Binding UnscheduleLabel}" Command="{Binding UnscheduleCommand}" IsEnabled="{Binding CanUnschedule}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-          <TextBlock Text="{Binding UnscheduleMessage}" Classes="success" IsVisible="{Binding UnscheduleOk}" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding UnscheduleMessage}" Classes="danger" IsVisible="{Binding !UnscheduleOk}" TextWrapping="Wrap" />
         </StackPanel>
       </Border>
     </Grid>
