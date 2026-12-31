@@ -69,7 +69,7 @@
           <ItemsControl ItemsSource="{Binding Clocks}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:ClockItem">
-                <Border Classes="clockitem" Classes.selected="{Binding IsSelected}" PointerPressed="OnClockPressed">
+                <Border Classes="clockitem" Classes.selected="{Binding IsSelected}" PointerPressed="OnClockPressed" Opacity="{Binding ListOpacity}">
                   <StackPanel>
                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding PositionsLabel}" Classes="muted" />
@@ -106,7 +106,6 @@
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <TextBox Text="{Binding ClockName}" FontSize="15" FontWeight="SemiBold" MinWidth="260" Background="Transparent" BorderThickness="0,0,0,1" LostFocus="OnNameLostFocus" KeyDown="OnNameKey" ToolTip.Tip="Click to rename" />
                 <TextBlock Classes="warning" Text="● unsaved" IsVisible="{Binding IsDirty}" VerticalAlignment="Center" />
-                <CheckBox Content="Hide clock" IsChecked="{Binding SelectedHidden}" VerticalAlignment="Center" ToolTip.Tip="A hidden clock is left out of the Schedule clock choice and the week grid palette. Grids that already use it keep working." />
               </StackPanel>
             </DockPanel>
             <StackPanel Orientation="Horizontal">

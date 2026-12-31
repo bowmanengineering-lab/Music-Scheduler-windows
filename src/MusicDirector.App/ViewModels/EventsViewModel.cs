@@ -25,6 +25,7 @@ public sealed partial class EventsViewModel : ViewModelBase
     public string[] EventTypes { get; } = Core.Models.EventTypes.All;
     public List<NamedChoice> FilterChoices { get; } = new[] { new NamedChoice("", "All Types") }.Concat(Core.Models.EventTypes.All.Select(t => new NamedChoice(t, t))).ToList();
     private NamedChoice? _filterChoice;
+    public List<NamedChoice> FilterChoicesShown => FaaiConfigured ? FilterChoices : FilterChoices.Where(c => c.Id != "faai").ToList();
     public NamedChoice? FilterChoice { get => _filterChoice ??= FilterChoices[0]; set { if (value is null) return; _filterChoice = value; OnPropertyChanged(); FilterType = value.Id; } }
 
     [ObservableProperty] private string _search = "";
@@ -58,13 +59,22 @@ public sealed partial class EventsViewModel : ViewModelBase
     [ObservableProperty] private bool _faaiHasKey;
     [ObservableProperty] private string _faaiStatus = "";
     [ObservableProperty] private bool _faaiBusy;
+    /// <summary>This station has its FAAI address and key: only then are FAAI events and the Pull button shown (FAAI is set up per station, Settings).</summary>
+    [ObservableProperty] private bool _faaiConfigured;
     public string FaaiKeyHint => FaaiHasKey ? "Key saved. Type a new one only to replace it." : "API key for this station";
 
     private void LoadFaai()
     {
         var sid = _main.Tenant.StationId; if (sid is null) return;
         var cfg = _main.State.Faai.GetConfig(sid);
-        OnUi(() => { FaaiUrl = cfg.Url; FaaiIdentifier = cfg.StationIdentifier; FaaiHasKey = cfg.HasKey; FaaiNewKey = ""; OnPropertyChanged(nameof(FaaiKeyHint)); });
+        OnUi(() =>
+        {
+            FaaiUrl = cfg.Url; FaaiIdentifier = cfg.StationIdentifier; FaaiHasKey = cfg.HasKey; FaaiNewKey = ""; OnPropertyChanged(nameof(FaaiKeyHint));
+            FaaiConfigured = cfg.Url.Length > 0 && cfg.HasKey;
+            OnPropertyChanged(nameof(FilterChoicesShown));
+            if (!FaaiConfigured && FilterType == "faai") { FilterType = ""; _filterChoice = null; OnPropertyChanged(nameof(FilterChoice)); }
+            Apply();
+        });
     }
 
     [RelayCommand]
@@ -108,6 +118,7 @@ public sealed partial class EventsViewModel : ViewModelBase
     {
         var q = Search.Trim().ToLowerInvariant();
         var list = _all.Where(e => ShowInactive || e.IsActive)
+            .Where(e => e.EventType != "faai" || FaaiConfigured)   // the group shares its events, but FAAI belongs to one station
             .Where(e => FilterType.Length == 0 || e.EventType == FilterType)
             .Where(e => q.Length == 0 || e.EventId.ToLowerInvariant().Contains(q) || e.Title.ToLowerInvariant().Contains(q) || (e.Content ?? "").ToLowerInvariant().Contains(q))
             .ToList();

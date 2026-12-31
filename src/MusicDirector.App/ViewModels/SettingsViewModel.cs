@@ -158,8 +158,34 @@ public sealed partial class SettingsViewModel : ViewModelBase
     partial void OnMailgunKeyChangeModeChanged(bool value) => OnPropertyChanged(nameof(MailgunButton));
     partial void OnMailgunKeyMaskedChanged(string value) => OnPropertyChanged(nameof(MailgunDisplay));
 
+    // ── FAAI (AudioAI): set up per station ──
+    [ObservableProperty] private string _faaiUrl = "";
+    [ObservableProperty] private string _faaiIdentifier = "";
+    [ObservableProperty] private string _faaiNewKey = "";
+    [ObservableProperty] private bool _faaiHasKey;
+    [ObservableProperty] private string _faaiStatus = "";
+    public string FaaiKeyHint => FaaiHasKey ? "Key saved. Type a new one only to replace it." : "API key";
+    public string FaaiStationName => _main.State.Tenant?.StationName ?? "";
+
+    private void LoadFaai()
+    {
+        if (_main.Tenant.StationId is not { } sid) return;
+        var cfg = _main.State.Faai.GetConfig(sid);
+        OnUi(() => { FaaiUrl = cfg.Url; FaaiIdentifier = cfg.StationIdentifier; FaaiHasKey = cfg.HasKey; FaaiNewKey = ""; OnPropertyChanged(nameof(FaaiKeyHint)); OnPropertyChanged(nameof(FaaiStationName)); });
+    }
+
+    [RelayCommand]
+    private async Task SaveFaai()
+    {
+        if (_main.Tenant.StationId is not { } sid) return;
+        var url = FaaiUrl; var key = FaaiNewKey; var ident = FaaiIdentifier;
+        try { await Task.Run(() => _main.State.Faai.SetConfig(sid, url, key, ident)); FaaiStatus = "Saved."; await Task.Run(LoadFaai); }
+        catch (Core.Services.DomainException e) { FaaiStatus = e.Message; }
+    }
+
     public override Task OnActivatedAsync()
     {
+        _ = Task.Run(LoadFaai);
         RefreshLicensing();
         // the start-up check may already have found a newer build
         if (_main.AvailableUpdate is { } u && AvailableUpdate is null) { AvailableUpdate = u; UpdateStatus = $"Version {u.VersionText} is available; you have {CurrentVersion}."; }

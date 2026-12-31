@@ -14,7 +14,10 @@ public sealed partial class ClockItem : ObservableObject
 {
     public Clock Clock { get; }
     [ObservableProperty] private bool _isSelected;
-    public ClockItem(Clock c) => Clock = c;
+    /// <summary>No week grid puts this clock on the air: shown greyed in the list (still clickable).</summary>
+    public bool IsUnused { get; }
+    public double ListOpacity => IsUnused ? 0.45 : 1;
+    public ClockItem(Clock c, bool unused = false) { Clock = c; IsUnused = unused; }
     public string Name => Clock.Name;
     public bool IsHidden => Clock.IsHidden;
     public string PositionsLabel => $"{Clock.Positions.Count} positions" + (Clock.IsHidden ? " · hidden" : "");
@@ -328,15 +331,13 @@ public sealed partial class ClocksViewModel : ViewModelBase
     partial void OnSelectedChanged(Clock? value)
     {
         OnPropertyChanged(nameof(HasSelected)); OnPropertyChanged(nameof(ShowPlaceholder));
-        _loadingHidden = true; SelectedHidden = value?.IsHidden ?? false; _loadingHidden = false;
     }
 
     // ---- hide a clock: ticking the box saves at once (it is not part of the clock's unsaved edits); the filter chooses what the list shows
     public string[] ClockFilterChoices { get; } = { "Not hidden", "All" };
     [ObservableProperty] private string _clockFilter = "Not hidden";
-    [ObservableProperty] private bool _selectedHidden;
-    private bool _loadingHidden;
     private List<Clock> _allClocks = new();
+    private HashSet<string> _usedClockIds = new();
 
     partial void OnClockFilterChanged(string value) => ApplyClockFilter();
 
@@ -345,14 +346,15 @@ public sealed partial class ClocksViewModel : ViewModelBase
         var selId = Selected?.Id;
         var show = ClockFilter == "All" ? _allClocks : _allClocks.Where(c => !c.IsHidden || c.Id == selId).ToList();   // the clock being edited never drops out of the list under you
         Clocks.Clear();
-        foreach (var c in show) Clocks.Add(new ClockItem(c) { IsSelected = c.Id == selId });
+        foreach (var c in show) Clocks.Add(new ClockItem(c, !_usedClockIds.Contains(c.Id)) { IsSelected = c.Id == selId });
     }
 
-    partial void OnSelectedHiddenChanged(bool value)
+    /// <summary>Right-click → Hide / Unhide.</summary>
+    public async Task SetClockHiddenAsync(ClockItem item, bool hidden)
     {
-        if (_loadingHidden || Selected is not { } sel || sel.IsHidden == value) return;
-        var id = sel.Id;
-        _ = Task.Run(() => _main.State.Clocks.UpdateClock(_main.Tenant, id, new ClockService.ClockUpdate { IsHidden = value })).ContinueWith(_ => OnUi(() => _ = LoadAsync(keepSelection: true)));
+        var id = item.Clock.Id;
+        try { await Task.Run(() => _main.State.Clocks.UpdateClock(_main.Tenant, id, new ClockService.ClockUpdate { IsHidden = hidden })); await LoadAsync(keepSelection: true); }
+        catch (Exception e) { Error = e.Message; }
     }
     partial void OnShowNewChanged(bool value) => OnPropertyChanged(nameof(ShowPlaceholder));
     partial void OnTabChanged(int value) { OnPropertyChanged(nameof(TabPositions)); OnPropertyChanged(nameof(TabCategories)); OnPropertyChanged(nameof(TabRules)); }
@@ -385,6 +387,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
     private async Task LoadAsync(bool keepSelection)
     {
         var t = _main.Tenant;
+        var used = await Task.Run(() => _main.State.Clocks.ListGrids(t).SelectMany(g => g.Slots).Where(s => !string.IsNullOrEmpty(s)).Select(s => s!).ToHashSet());
         var (clocks, cats, stats, breaks, faai) = await Task.Run(() => (
             _main.State.Clocks.ListClocks(t), _main.State.Library.ListCategories(t), _main.State.Library.CategoryStats(t),
             _main.State.Library.ListEvents(t, "spot_break", activeOnly: true), _main.State.Library.ListEvents(t, "faai", activeOnly: true)));
@@ -404,6 +407,7 @@ public sealed partial class ClocksViewModel : ViewModelBase
             foreach (var p in Positions) p.SyncChoices();   // rows already on screen see the new categories/events
             var selId = Selected?.Id;
             _allClocks = clocks.ToList();
+            _usedClockIds = used;
             ApplyClockFilter();
             if (keepSelection && selId is not null)
             {
