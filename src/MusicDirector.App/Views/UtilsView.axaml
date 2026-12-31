@@ -44,7 +44,7 @@
         <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Chunk files (CART / SCOT) and MP3 tags (ID3)" />
           <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
-            <ToolTip.Tip><TextBlock Text="Writes the library's intro and EOM into the WAV files themselves, where the automation system reads them. A file with no CART chunk gets one; a file that has a SCOT chunk gets its intro and EOM there too. A value already in a file is never replaced. An MP3 gets the library's title, artist, album, genre, year and BPM in its ID3 tag where the tag holds nothing." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+            <ToolTip.Tip><TextBlock Text="Writes the library's intro and EOM into the WAV files themselves, where the automation system reads them. A file with no CART chunk gets one; a file that has a SCOT chunk gets its intro and EOM there too. Run as it is, it fills only what is missing; with the option to make the files match the library, and whenever you edit a song's title, artist, cut number, year, intro or EOM in the program, the file's value is overwritten with the library's. An MP3 gets the library's title, artist, album, genre, year and BPM in its ID3 tag where the tag holds nothing." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
           </TextBlock>
           <StackPanel Orientation="Horizontal" Spacing="10">
             <ComboBox ItemsSource="{Binding ChunkCategories}" SelectedItem="{Binding ChunkCategory}" MinWidth="220">
