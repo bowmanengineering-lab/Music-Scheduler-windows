@@ -55,6 +55,7 @@ public static class Walkthrough
         var life = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
         var started = DateTime.UtcNow;
         var timeline = new List<object>();
+        double cum = 0;   // scenes are scheduled from the start of the tour, so a slow page load never pushes the later scenes late
         foreach (var s in scenes)
         {
             timeline.Add(new { page = s.Page, title = s.Title, at = (DateTime.UtcNow - started).TotalSeconds });
@@ -63,7 +64,8 @@ public static class Walkthrough
             object? param = s.Page == "log" && firstLog is not null ? new LogEditViewModel.OpenRequest(firstLog.Id) : null;
             if (vm.Page != s.Page || param is not null) await vm.Navigate(s.Page, param);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            var due = DateTime.UtcNow.AddSeconds(s.Seconds);
+            var due = started.AddSeconds(cum + s.Seconds); cum += s.Seconds;
+            _ = Task.Run(async () => { await Task.Delay(900); await Dispatcher.UIThread.InvokeAsync(() => { if (vm.Current is not null) vm.Current.Error = null; }); });   // a leftover error banner from the test library stays out of the picture
             Task? shown = null; Window? dialog = null;
             if (s.Action == "why" && vm.Current is LogEditViewModel lvm)
             {
