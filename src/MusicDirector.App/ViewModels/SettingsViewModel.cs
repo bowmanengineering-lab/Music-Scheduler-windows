@@ -54,6 +54,34 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private string _licenseCheckedText = "";
 
     /// <summary>The install-level line, the last check time and the station rows; read now from the database and the preferences.</summary>
+    /// <summary>The green line above the list after a station was activated.</summary>
+    [ObservableProperty] private string _licenseActivationOk = "";
+    public bool HasActivationOk => LicenseActivationOk.Length > 0;
+    partial void OnLicenseActivationOkChanged(string value) => OnPropertyChanged(nameof(HasActivationOk));
+
+    /// <summary>Redeems the code typed on one station: on success the answer is applied like a check-in reply (the station unlocks at once, no restart).</summary>
+    private async Task ActivateAsync(StationLicenseRow row)
+    {
+        // a license check can rebuild the list while the request runs: every write goes to the row the user sees now as well as to this one
+        void Both(Action<StationLicenseRow> a) { a(row); var cur = LicenseRows.FirstOrDefault(x => x.Row.StationId == row.Row.StationId); if (cur is not null && !ReferenceEquals(cur, row)) a(cur); }
+        if (row.Busy) return;
+        var code = (row.Code ?? "").Trim();
+        if (code.Length == 0) { Both(x => x.Error = "Enter the activation code from your email."); return; }
+        Both(x => { x.Busy = true; x.Error = ""; }); LicenseActivationOk = "";
+        try
+        {
+            var r = await LicenseClient.RedeemAsync(_main.State.EnsureInstallId(), LicenseClient.MachineId(), row.Row.StationId, code);
+            if (!r.Ok) { Both(x => x.Error = r.Message); return; }
+            await Task.Run(() => _main.ApplyRedeemed(r.Decisions));
+            var live = StationLicensing.LicenseRows(_main.State.Db).FirstOrDefault(x => x.StationId == row.Row.StationId);
+            if (live is null || live.Kind != "licensed") { Both(x => x.Error = "The code was accepted, but the licensing server did not unlock this station. Press Check license now, or contact support."); return; }
+            Both(x => x.Code = "");
+            LicenseActivationOk = $"{row.Name} is activated." + (r.Seats is int s && r.SeatsUsed is int u ? $" Subscription stations used: {u} of {s}." : "");
+        }
+        catch (Exception e) { Both(x => x.Error = "Activation failed: " + e.Message); }
+        finally { Both(x => x.Busy = false); RefreshLicensing(); }
+    }
+
     public void RefreshLicensing()
     {
         try
@@ -62,10 +90,16 @@ public sealed partial class SettingsViewModel : ViewModelBase
             var status = _main.State.LicensingDisabled ? "Licensing is off in this run."
                 : _main.LicenseGate ? _main.LicenseTitle : "Authorized";
             var checkedText = prefs.LicenseCheckedAt is { } at ? $"Last checked {at.ToLocalTime():yyyy-MM-dd HH:mm}" : "Not checked yet";
-            var rows = StationLicensing.LicenseRows(_main.State.Db).Select(r => new StationLicenseRow(r)).ToList();
+            var rows = StationLicensing.LicenseRows(_main.State.Db).Select(r => new StationLicenseRow(r, StationLicensing.SourceFor(_main.StationSources, r.StationId, r.Name), ActivateAsync)).ToList();
             OnUi(() =>
             {
                 LicenseInstallStatus = status; LicenseCheckedText = checkedText;
+                // a code being typed (or an activation under way, or its error) survives the list being rebuilt by a license check
+                // an unchanged list is left alone, so a box being typed in keeps its focus
+                static string Sig(StationLicenseRow r) => $"{r.Row.StationId}|{r.Name}|{r.Group}|{r.Status}|{r.Detail}|{r.CanActivate}";
+                if (LicenseRows.Count == rows.Count && LicenseRows.Select(Sig).SequenceEqual(rows.Select(Sig))) return;
+                var old = LicenseRows.ToDictionary(r => r.Row.StationId);
+                foreach (var r in rows) if (old.TryGetValue(r.Row.StationId, out var o)) r.CarryOver(o);
                 LicenseRows.Clear(); foreach (var r in rows) LicenseRows.Add(r);
             });
         }
@@ -463,14 +497,30 @@ public sealed partial class SettingsViewModel : ViewModelBase
     }
 }
 
-/// <summary>One station in the Licensing section of Settings (read-only).</summary>
-public sealed class StationLicenseRow
+/// <summary>One station in the Licensing section of Settings; a pending or revoked one carries the "Activate with code" box.</summary>
+public sealed partial class StationLicenseRow : ObservableObject
 {
     public StationLicensing.LicenseRow Row { get; }
-    public StationLicenseRow(StationLicensing.LicenseRow row) => Row = row;
+    private readonly string? _source;
+    public StationLicenseRow(StationLicensing.LicenseRow row, string? source = null, Func<StationLicenseRow, Task>? activate = null)
+    {
+        Row = row; _source = source;
+        ActivateCommand = new AsyncRelayCommand(() => activate is null ? Task.CompletedTask : activate(this), () => !Busy);
+    }
+    [ObservableProperty] private string _code = "";
+    [ObservableProperty] private bool _busy;
+    [ObservableProperty] private string _error = "";
+    public IAsyncRelayCommand ActivateCommand { get; }
+    partial void OnBusyChanged(bool value) { ActivateCommand.NotifyCanExecuteChanged(); OnPropertyChanged(nameof(ActivateText)); }
+    partial void OnErrorChanged(string value) => OnPropertyChanged(nameof(HasError));
+    public bool HasError => Error.Length > 0;
+    public string ActivateText => Busy ? "Activating…" : "Activate";
+    /// <summary>Only a station the server holds back (pending or revoked) takes a code.</summary>
+    public bool CanActivate => Row.Kind is "pending" or "revoked" or "group-limit";
+    public void CarryOver(StationLicenseRow old) { Code = old.Code; Busy = old.Busy; Error = CanActivate ? old.Error : ""; }
     public string Name => Row.Code.Length > 0 ? $"{Row.Name} ({Row.Code})" : Row.Name;
     public string Group => Row.Group;
     public string Status => Row.Status;
-    public string Detail => Row.Detail;
+    public string Detail => Row.Kind == "licensed" && _source is not null ? $"Licensed: {_source}." : Row.Detail;
     public string Color => Row.Kind switch { "licensed" or "group-licensed" => "#3dbf7d", "pending" => "#e0a43c", _ => "#e5484d" };
 }

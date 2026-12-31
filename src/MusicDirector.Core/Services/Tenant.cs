@@ -59,7 +59,7 @@ public sealed class StationService
     }
 
     /// <summary>What a station without a licence is told whenever it is asked to schedule, print or export.</summary>
-    public const string NotLicensedMessage = "This station needs a license before it can be scheduled, printed or exported. It has been reported to the licensing server (pending). It unlocks at the next license check once it is authorized.";
+    public const string NotLicensedMessage = "This station needs a license before it can be scheduled, printed or exported. Enter your activation code in Settings > Licensing, or buy a license at scheduleradio.com. It has been reported to the licensing server (pending) and unlocks at the next license check once it is authorized.";
 
     /// <summary>The licensed-stations box of the Admin page: empty = unlimited (null), otherwise a whole number of 0 or more. Anything else is an error, never "unlimited".</summary>
     public static bool TryParseLicensedStations(string? text, out int? value)

@@ -79,6 +79,10 @@ public sealed class LicenseClient
         }
     }
 
+    /// <summary>Redeems an activation code for one station (POST /api/install/redeem); same server, product, timeout and machine id as the check-in. Never throws except on cancellation.</summary>
+    public static Task<RedeemResult> RedeemAsync(string installId, string machineId, string stationId, string? code, CancellationToken ct = default)
+        => LicenseRedeem.RedeemAsync(Http, BaseUrl, Product, installId, machineId, stationId, code, ct);
+
     private sealed class Reply
     {
         [JsonPropertyName("status")] public string? Status { get; set; }

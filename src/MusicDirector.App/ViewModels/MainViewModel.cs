@@ -302,6 +302,21 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Raised after a license check changed what the server says about a station, so open pages can read the gate again.</summary>
     public event Action? StationLicensesChanged;
 
+    /// <summary>Where each station's license comes from, as the server last said (subscription, included, admin); kept for this run only, refreshed by every check-in.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, string> StationSources { get; } = new();
+
+    /// <summary>Applies the stations an activation code unlocked exactly as a check-in reply is applied, tells open pages, and asks for a check-in so the
+    /// install-level status follows. Returns how many stations changed.</summary>
+    public int ApplyRedeemed(IReadOnlyList<StationLicensing.StationDecision>? decisions)
+    {
+        var changed = 0;
+        try { changed = StationLicensing.ApplyDecisions(State.Db, decisions); } catch { }
+        StationLicensing.RememberSources(StationSources, decisions);
+        OnUiPost(() => StationLicensesChanged?.Invoke());
+        RequestLicenseCheckSoon();
+        return changed;
+    }
+
     private async Task CheckLicense(CancellationToken ct)
     {
         if (LicenseChecking || State.LicensingDisabled) return;
@@ -321,6 +336,7 @@ public sealed partial class MainViewModel : ObservableObject
                     prefs.CloudBackupEnabled = r.CloudBackup; prefs.CloudBackupState = r.BackupState; prefs.CloudBackupMaxBytes = r.BackupMaxBytes;
                     State.SavePrefs();
                     // what the server decided per station (an older server says nothing: nothing changes); kept in the database so it holds offline
+                    StationLicensing.RememberSources(StationSources, r.StationDecisions);
                     try { if (StationLicensing.ApplyDecisions(State.Db, r.StationDecisions) > 0) OnUiPost(() => StationLicensesChanged?.Invoke()); } catch { }
                     CloudBackups.NotifyChanged();   // an open Utils page follows the licence (feature switched on or off)
                     LicenseGate = false; LicenseTitle = "Authorized"; LicenseDetail = r.Message;

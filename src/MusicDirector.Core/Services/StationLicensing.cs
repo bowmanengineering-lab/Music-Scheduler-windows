@@ -13,8 +13,8 @@ public static class StationLicensing
     public const string Pending = "pending";
     public const string Revoked = "revoked";
 
-    /// <summary>The server's answer for one station: the id the program sent (null from a server that does not echo it), the name, and the status (authorized / pending / revoked).</summary>
-    public sealed record StationDecision(string? Id, string Name, string Status);
+    /// <summary>The server's answer for one station: the id the program sent (null from a server that does not echo it), the name, the status (authorized / pending / revoked) and where the license comes from (subscription / included / admin; null from an older server).</summary>
+    public sealed record StationDecision(string? Id, string Name, string Status, string? Source = null);
 
     public const int MaxNameLength = 80;
 
@@ -55,20 +55,49 @@ public static class StationLicensing
             foreach (var e in arr.EnumerateArray())
             {
                 if (e.ValueKind != JsonValueKind.Object) continue;
-                string? id = null, name = null, status = null;
+                string? id = null, name = null, status = null, source = null;
                 foreach (var p in e.EnumerateObject())
                 {
                     if (p.Value.ValueKind != JsonValueKind.String) continue;
                     if (string.Equals(p.Name, "id", StringComparison.OrdinalIgnoreCase)) id = p.Value.GetString();
                     else if (string.Equals(p.Name, "name", StringComparison.OrdinalIgnoreCase)) name = p.Value.GetString();
                     else if (string.Equals(p.Name, "status", StringComparison.OrdinalIgnoreCase)) status = p.Value.GetString();
+                    else if (string.Equals(p.Name, "source", StringComparison.OrdinalIgnoreCase)) source = p.Value.GetString();
                 }
-                if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(status)) list.Add(new StationDecision(string.IsNullOrWhiteSpace(id) ? null : id.Trim(), name.Trim(), status.Trim()));
+                if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(status)) list.Add(new StationDecision(string.IsNullOrWhiteSpace(id) ? null : id.Trim(), name.Trim(), status.Trim(), string.IsNullOrWhiteSpace(source) ? null : source.Trim()));
             }
             return list;
         }
         catch (JsonException) { return null; }
     }
+
+    /// <summary>The words for a station's license source as the server names it; null for none or an unknown one (an older server, or a newer source this program does not know).</summary>
+    public static string? SourceLabel(string? source) => source?.Trim().ToLowerInvariant() switch
+    {
+        "subscription" => "Subscription",
+        "included" or "first" or "first-station" or "grandfathered" => "Included with this install",
+        "admin" or "manual" => "Authorized by admin",
+        _ => null,
+    };
+
+    /// <summary>The key a station's source is remembered under: its id when the server sent one, else its clipped name in lower case.</summary>
+    public static string SourceKey(string? id, string? name) => !string.IsNullOrWhiteSpace(id) ? id.Trim() : "name:" + ClipName(name).ToLowerInvariant();
+
+    /// <summary>Remembers (or forgets, when a decision carries no known source) the source of each authorized station in <paramref name="sources"/>.</summary>
+    public static void RememberSources(IDictionary<string, string> sources, IEnumerable<StationDecision>? decisions)
+    {
+        if (decisions is null) return;
+        foreach (var d in decisions)
+        {
+            var key = SourceKey(d.Id, d.Name);
+            if (d.Status.Equals("authorized", StringComparison.OrdinalIgnoreCase) && SourceLabel(d.Source) is { } label) sources[key] = label;
+            else sources.Remove(key);
+        }
+    }
+
+    /// <summary>The remembered source label of a station row (by id, then by name), or null.</summary>
+    public static string? SourceFor(IReadOnlyDictionary<string, string> sources, string stationId, string name)
+        => sources.TryGetValue(stationId, out var a) ? a : sources.TryGetValue(SourceKey(null, name), out var b) ? b : null;
 
     /// <summary>Applies the server's answers to the local stations: by id first, else by name (trimmed, clipped, any case). Authorized becomes licensed;
     /// pending and revoked are kept as they say, EXCEPT for a station whose group has a licensed count typed in by hand (LicenseManual): the server never
