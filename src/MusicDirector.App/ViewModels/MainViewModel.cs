@@ -124,6 +124,20 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsUtilWatched => Page == "util-watched";
     public bool IsUtilStation => Page == "util-station";
     public bool IsUtilBackup => Page == "util-backup";
+    // ---- light / dark / system switch in the sidebar
+    public bool IsThemeLight => State.Preferences.Theme == "light";
+    public bool IsThemeDark => State.Preferences.Theme == "dark";
+    public bool IsThemeSystem => State.Preferences.Theme is not ("light" or "dark");
+
+    [RelayCommand]
+    private void SetTheme(string key)
+    {
+        ThemeService.Apply(key);
+        State.Preferences.Theme = key == "system" ? null : key;
+        try { State.SavePrefs(); } catch { /* the choice still applies for this session */ }
+        OnPropertyChanged(nameof(IsThemeLight)); OnPropertyChanged(nameof(IsThemeDark)); OnPropertyChanged(nameof(IsThemeSystem));
+    }
+
     public bool IsSettings => Page == "settings";
     public bool IsSetAi => Page == "set-ai";
     public bool IsSetLicense => Page == "set-license";

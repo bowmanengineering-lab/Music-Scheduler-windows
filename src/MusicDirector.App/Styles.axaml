@@ -205,6 +205,27 @@
     <Setter Property="Background" Value="{DynamicResource MdBackground}" />
     <Setter Property="TextBlock.Foreground" Value="{DynamicResource MdText}" />
   </Style>
+  <!-- the Light / Dark / System switch: three joined buttons, the chosen one filled -->
+  <Style Selector="Button.seg">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MdBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="9,3" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Margin" Value="0,0,-1,0" />
+  </Style>
+  <Style Selector="Button.seg:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MdBackground}" />
+  </Style>
+  <Style Selector="Button.seg.active">
+    <Setter Property="Foreground" Value="{DynamicResource MdBackground}" />
+  </Style>
+  <Style Selector="Button.seg.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MdInk}" />
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource MdBackground}" />
+  </Style>
   <Style Selector="TextBlock.sidehead">
     <Setter Property="Margin" Value="14,12,0,3" />
   </Style>

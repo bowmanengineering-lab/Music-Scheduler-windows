@@ -23,6 +23,11 @@
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
           <Button Classes="side" Classes.active="{Binding IsSettingsGroup}" Content="Settings" Command="{Binding NavigateToCommand}" CommandParameter="settings" />
+          <StackPanel Orientation="Horizontal" Margin="14,8,14,0" HorizontalAlignment="Left">
+            <Button Classes="seg" Classes.active="{Binding IsThemeLight}" Content="Light" Command="{Binding SetThemeCommand}" CommandParameter="light" />
+            <Button Classes="seg" Classes.active="{Binding IsThemeDark}" Content="Dark" Command="{Binding SetThemeCommand}" CommandParameter="dark" />
+            <Button Classes="seg" Classes.active="{Binding IsThemeSystem}" Content="System" Command="{Binding SetThemeCommand}" CommandParameter="system" />
+          </StackPanel>
         </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel>

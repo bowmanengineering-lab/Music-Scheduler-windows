@@ -65,7 +65,6 @@
     <!-- Log list -->
     <ScrollViewer DockPanel.Dock="Top" IsVisible="{Binding !HasLog}" VerticalScrollBarVisibility="Auto"><StackPanel Spacing="10">
       <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
-      <TextBlock Classes="muted" Text="Loading log…" IsVisible="{Binding LoadingLog}" />
       <Border Classes="card" Padding="0">
         <StackPanel>
           <TextBlock Classes="muted" Text="No scheduled logs from today onward." IsVisible="{Binding !HasLogs}" Margin="16" />
