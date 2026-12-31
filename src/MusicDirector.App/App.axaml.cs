@@ -20,6 +20,16 @@ public partial class App : Application
             if (args.Length >= 2 && args[0] == "--update-check") { Smoke.UpdateCheck(args[1]); return; }
             if (args.Length >= 3 && args[0] == "--cloud-backup-check") { Smoke.CloudBackupCheck(args[1], args[2], args.Length >= 4 ? args[3] : null); return; }
             if (args.Length >= 2 && args[0] == "--license-check") { Smoke.LicenseCheck(args[1], args.Length >= 3 ? args[2] : null); return; }
+            if (args.Length >= 4 && args[0] == "--walkthrough")   // a scripted tour for a screen recording (see Walkthrough.cs)
+            {
+                ThemeService.Apply("light");
+                var wwin = new MainWindow();
+                desktop.MainWindow = wwin;
+                desktop.ShutdownMode = Avalonia.Controls.ShutdownMode.OnExplicitShutdown;
+                _ = Walkthrough.RunAsync(wwin, args[1], args[2], args[3]);
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
             if (args.Length >= 3 && args[0] == "--smoke")
             {
                 ThemeService.Apply(Environment.GetEnvironmentVariable("MD_SMOKE_THEME") is { Length: > 0 } th ? th : "light");   // smoke runs do not follow the machine
