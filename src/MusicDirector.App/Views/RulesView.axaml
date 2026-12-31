@@ -16,7 +16,9 @@
       </StackPanel>
       <StackPanel>
         <TextBlock Classes="h1" Text="Scheduling Rules" />
-        <TextBlock Classes="muted" Text="Station defaults — clocks can override per-clock" />
+        <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+          <ToolTip.Tip><TextBlock Text="Station defaults — clocks can override per-clock" TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+        </TextBlock>
       </StackPanel>
     </DockPanel>
     <Border Classes="banner-success" IsVisible="{Binding Notice, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="success" Text="{Binding Notice}" /></Border>
@@ -30,7 +32,9 @@
               <TextBlock Classes="h2" Text="Scheduling Rules" />
               <TextBlock Classes="warning" Text="● unsaved" IsVisible="{Binding Dirty}" VerticalAlignment="Center" />
             </StackPanel>
-            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Use ▲▼ to set break priority — top = broken first. Hard rules are never violated (position left Unscheduled). Soft rules are progressively relaxed. The first pass has one rule, Yesterday's Song (the same song is not played in the same hour as yesterday): the log is empty, so nothing else can conflict, and it fills every slot it can, most rested song first; a song's own daypart and max plays per day also apply. Later passes keep your rules. Hard same-hour rules only look at earlier days, so schedule days in order; a hard run or mood rule can block a day." />
+            <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+              <ToolTip.Tip><TextBlock Text="Use ▲▼ to set break priority — top = broken first. Hard rules are never violated (position left Unscheduled). Soft rules are progressively relaxed. The first pass has one rule, Yesterday's Song (the same song is not played in the same hour as yesterday): the log is empty, so nothing else can conflict, and it fills every slot it can, most rested song first; a song's own daypart and max plays per day also apply. Later passes keep your rules. Hard same-hour rules only look at earlier days, so schedule days in order; a hard run or mood rule can block a day." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+            </TextBlock>
           </StackPanel>
         </DockPanel>
         <v:RuleListView DataContext="{Binding Editor}" />

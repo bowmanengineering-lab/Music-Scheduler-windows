@@ -542,7 +542,7 @@ public static class Smoke
         // the nav bar must not move when another page becomes the active one
         try
         {
-            Rect[] NavPos() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<Button>().Where(b => b.Classes.Contains("nav") && b.IsVisible)
+            Rect[] NavPos() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<Button>().Where(b => b.Classes.Contains("side") && b.IsVisible)
                 .Select(b => new Rect(b.TranslatePoint(new Point(0, 0), window) ?? default, b.Bounds.Size)).ToArray();
             await vm.Navigate("schedule"); await Task.Delay(300); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             var n0 = NavPos(); var worstNav = 0.0;

@@ -58,7 +58,9 @@
                 <CheckBox IsChecked="{Binding FormWatchIntros}" Content="Intro time (also saved to the WAV's CART chunk)" Margin="0,0,16,0" />
                 <CheckBox IsChecked="{Binding FormWatchEom}" Content="EOM (also saved to the CART chunk; level is in Settings)" Margin="0,0,16,0" />
               </WrapPanel>
-              <TextBlock Classes="muted" TextWrapping="Wrap" Text="A new song goes into the library straight away with the data in its chunks or tags. When any box above is ticked it stays out of the scheduler until those steps are done, then it is scheduled like the rest of the category (if the category is Active). Nothing is deleted or changed in files that are already songs." />
+              <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+                <ToolTip.Tip><TextBlock Text="A new song goes into the library straight away with the data in its chunks or tags. When any box above is ticked it stays out of the scheduler until those steps are done, then it is scheduled like the rest of the category (if the category is Active). Nothing is deleted or changed in files that are already songs." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+              </TextBlock>
             </StackPanel>
           </StackPanel>
         </Border>
@@ -109,7 +111,9 @@
 
     <StackPanel Orientation="Horizontal" Spacing="8">
       <TextBlock Classes="label" Text="NON-MUSIC CATEGORIES" />
-      <TextBlock Classes="muted" Text="Independent scheduling — no effect on music rotation" />
+      <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+        <ToolTip.Tip><TextBlock Text="Independent scheduling — no effect on music rotation" TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+      </TextBlock>
     </StackPanel>
     <Border Classes="card">
       <StackPanel>

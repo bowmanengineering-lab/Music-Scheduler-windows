@@ -15,56 +15,47 @@
   </Window.DataTemplates>
   <Panel>
   <DockPanel IsEnabled="{Binding !LicenseGate}">
-    <!-- Top bar -->
-    <Border DockPanel.Dock="Top" Background="{DynamicResource MdSurface}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,0,0,1">
-      <StackPanel Margin="16,6,16,4" Spacing="4">
-        <DockPanel LastChildFill="False">
-          <TextBlock DockPanel.Dock="Left" Text="Music Director" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
-          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <TextBlock Text="STATION" Classes="label" VerticalAlignment="Center" Margin="0,2,0,0" />
-            <ComboBox ItemsSource="{Binding Stations}" SelectedItem="{Binding SelectedStation}" MinWidth="200" FontSize="12" Padding="6,2" MinHeight="26">
-              <ComboBox.ItemTemplate>
-                <DataTemplate>
-                  <TextBlock Text="{Binding Label}" />
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-            <Button Classes="nav" Classes.active="{Binding IsSettings}" Content="Settings" Command="{Binding NavigateToCommand}" CommandParameter="settings" />
-            <Button Classes="nav" Classes.active="{Binding IsAdmin}" Content="Admin" Command="{Binding NavigateToCommand}" CommandParameter="admin" />
-          </StackPanel>
-        </DockPanel>
-        <!-- The three headings open their landing page; the group's other pages are the tabs below -->
-        <StackPanel Orientation="Horizontal" Spacing="2">
-          <Button Classes="nav" Classes.active="{Binding IsScheduleGroup}" Content="Schedule" Command="{Binding NavigateToCommand}" CommandParameter="schedule" />
-          <Button Classes="nav" Classes.active="{Binding IsLibraryGroup}" Content="Library" Command="{Binding NavigateToCommand}" CommandParameter="library" />
-          <Button Classes="nav" Classes.active="{Binding IsToolsGroup}" Content="Tools" Command="{Binding NavigateToCommand}" CommandParameter="utils" />
+    <!-- Sidebar: station picker, the pages by area, Settings and Admin at the bottom -->
+    <Border DockPanel.Dock="Left" Width="204" Background="{DynamicResource MdSurface}" BorderBrush="{DynamicResource MdBorder}" BorderThickness="0,0,1,0">
+      <DockPanel Margin="0,12,0,10">
+        <StackPanel DockPanel.Dock="Top" Margin="14,0,14,10" Spacing="6">
+          <TextBlock Text="Music Director" FontWeight="SemiBold" FontSize="14" />
+          <TextBlock Text="STATION" Classes="label" Margin="0,6,0,0" />
+          <ComboBox ItemsSource="{Binding Stations}" SelectedItem="{Binding SelectedStation}" HorizontalAlignment="Stretch" FontSize="12" Padding="6,2" MinHeight="26">
+            <ComboBox.ItemTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Label}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
         </StackPanel>
-        <!-- Tab strip of the active group (not shown on Settings, Admin and the like) -->
-        <DockPanel LastChildFill="False" IsVisible="{Binding HasTabs}" Margin="0,2,0,0">
-          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsScheduleGroup}" VerticalAlignment="Center">
-            <Button Classes="sm" Content="Unschedule…" Tag="unschedule" Click="OnNavMenuClick" />
-            <Button Classes="sm" Content="Reconcile with as-played…" Tag="reconcile" Click="OnNavMenuClick" />
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+          <Button Classes="side" Classes.active="{Binding IsSettings}" Content="Settings" Command="{Binding NavigateToCommand}" CommandParameter="settings" />
+          <Button Classes="side" Classes.active="{Binding IsAdmin}" Content="Admin" Command="{Binding NavigateToCommand}" CommandParameter="admin" />
+        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <TextBlock Classes="label sidehead" Text="SCHEDULE" />
+            <Button Classes="side" Classes.active="{Binding IsSchedule}" Content="Schedule" Command="{Binding NavigateToCommand}" CommandParameter="schedule" />
+            <Button Classes="side" Classes.active="{Binding IsLog}" Content="Edit Log" Command="{Binding NavigateToCommand}" CommandParameter="log" />
+            <Button Classes="side" Content="Unschedule…" Tag="unschedule" Click="OnNavMenuClick" />
+            <Button Classes="side" Content="Reconcile as-played…" Tag="reconcile" Click="OnNavMenuClick" />
+            <TextBlock Classes="label sidehead" Text="SETUP" />
+            <Button Classes="side" Classes.active="{Binding IsClocks}" Content="Clocks" Command="{Binding NavigateToCommand}" CommandParameter="clocks" />
+            <Button Classes="side" Classes.active="{Binding IsGrid}" Content="Log Grid" Command="{Binding NavigateToCommand}" CommandParameter="grid" />
+            <Button Classes="side" Classes.active="{Binding IsRules}" Content="Rules" Command="{Binding NavigateToCommand}" CommandParameter="rules" />
+            <TextBlock Classes="label sidehead" Text="LIBRARY" />
+            <Button Classes="side" Classes.active="{Binding IsLibrary}" Content="Songs" Command="{Binding NavigateToCommand}" CommandParameter="library" />
+            <Button Classes="side" Classes.active="{Binding IsArtists}" Content="Artists" Command="{Binding NavigateToCommand}" CommandParameter="artists" />
+            <Button Classes="side" Classes.active="{Binding IsCategories}" Content="Categories" Command="{Binding NavigateToCommand}" CommandParameter="categories" />
+            <Button Classes="side" Classes.active="{Binding IsEvents}" Content="Events" Command="{Binding NavigateToCommand}" CommandParameter="events" />
+            <Button Classes="side" Classes.active="{Binding IsImport}" Content="Import" Command="{Binding NavigateToCommand}" CommandParameter="import" />
+            <TextBlock Classes="label sidehead" Text="TOOLS" />
+            <Button Classes="side" Classes.active="{Binding IsAiTab}" Content="AI Tools" Command="{Binding NavigateToCommand}" CommandParameter="ai" />
+            <Button Classes="side" Classes.active="{Binding IsUtils}" Content="Utils" Command="{Binding NavigateToCommand}" CommandParameter="utils" />
           </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding IsScheduleGroup}">
-            <Button Classes="tab" Classes.active="{Binding IsSchedule}" Content="Schedule" Command="{Binding NavigateToCommand}" CommandParameter="schedule" />
-            <Button Classes="tab" Classes.active="{Binding IsLog}" Content="Edit Log" Command="{Binding NavigateToCommand}" CommandParameter="log" />
-            <Button Classes="tab" Classes.active="{Binding IsGrid}" Content="Log Grid" Command="{Binding NavigateToCommand}" CommandParameter="grid" />
-            <Button Classes="tab" Classes.active="{Binding IsClocks}" Content="Clocks" Command="{Binding NavigateToCommand}" CommandParameter="clocks" />
-            <Button Classes="tab" Classes.active="{Binding IsRules}" Content="Rules" Command="{Binding NavigateToCommand}" CommandParameter="rules" />
-          </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding IsLibraryGroup}">
-            <Button Classes="tab" Classes.active="{Binding IsLibrary}" Content="Songs" Command="{Binding NavigateToCommand}" CommandParameter="library" />
-            <Button Classes="tab" Classes.active="{Binding IsArtists}" Content="Artists" Command="{Binding NavigateToCommand}" CommandParameter="artists" />
-            <Button Classes="tab" Classes.active="{Binding IsCategories}" Content="Categories" Command="{Binding NavigateToCommand}" CommandParameter="categories" />
-            <Button Classes="tab" Classes.active="{Binding IsEvents}" Content="Events" Command="{Binding NavigateToCommand}" CommandParameter="events" />
-            <Button Classes="tab" Classes.active="{Binding IsImport}" Content="Import" Command="{Binding NavigateToCommand}" CommandParameter="import" />
-          </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding IsToolsGroup}">
-            <Button Classes="tab" Classes.active="{Binding IsUtils}" Content="Utils" Command="{Binding NavigateToCommand}" CommandParameter="utils" />
-            <Button Classes="tab" Classes.active="{Binding IsAiTab}" Content="AI Tools" Command="{Binding NavigateToCommand}" CommandParameter="ai" />
-          </StackPanel>
-        </DockPanel>
-      </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
     </Border>
     <!-- Notices -->
     <Border DockPanel.Dock="Top" Classes="banner" Margin="16,10,16,0" IsVisible="{Binding Notice, Converter={x:Static ObjectConverters.IsNotNull}}">

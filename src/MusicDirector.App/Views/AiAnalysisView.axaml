@@ -30,7 +30,9 @@
     <!-- SETUP -->
     <Border Classes="card" IsVisible="{Binding IsSetup}" MaxWidth="900" HorizontalAlignment="Left">
       <StackPanel Spacing="10">
-        <TextBlock Classes="muted" TextWrapping="Wrap" Text="The AI analyzer reads each song's title &amp; artist and suggests the best matching category. Requires an Anthropic API key in Settings → AI Assistant." />
+        <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+          <ToolTip.Tip><TextBlock Text="The AI analyzer reads each song's title &amp; artist and suggests the best matching category. Requires an Anthropic API key in Settings → AI Assistant." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+        </TextBlock>
         <TextBlock Classes="label" Text="Scope" />
         <StackPanel Spacing="2">
           <RadioButton Content="{Binding AllUncatLabel}" IsChecked="{Binding ScopeIsAll}" GroupName="scope" />
@@ -65,13 +67,14 @@
           </StackPanel>
           <CheckBox Content="Detect EOM (end of message) from the audio level" IsChecked="{Binding OptEom}" />
           <StackPanel Margin="24,0,0,0" Spacing="4" IsVisible="{Binding OptEom}">
-            <TextBlock Classes="muted" Text="Songs that already have an EOM are left alone unless you tick Re-analyse below." />
+            <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+              <ToolTip.Tip><TextBlock Text="Songs that already have an EOM are left alone unless you tick Re-analyse below." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+            </TextBlock>
             <TextBlock Classes="muted" Text="{Binding EomLevelText}" TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left" />
           </StackPanel>
           <StackPanel Spacing="2" Margin="0,6,0,0" IsVisible="{Binding ShowRedo}">
             <CheckBox Content="Re-analyse all songs, not only those with missing data" IsChecked="{Binding OptRedo}" />
-            <TextBlock Classes="muted" Margin="24,0,0,0" TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left"
-                       Text="Off: only songs that have no BPM, intro or EOM yet are analysed. On: every selected song is analysed again and the new BPM, intro or EOM replaces the old one, in the library and in the WAV's CART chunk." />
+            <TextBlock Classes="muted" Text="Off: only songs that have no BPM, intro or EOM yet are analysed. On: every selected song is analysed again and the new BPM, intro or EOM replaces the old one, in the library and in the WAV's CART chunk." TextWrapping="Wrap" MaxWidth="620" HorizontalAlignment="Left" Margin="24,0,0,0" />
           </StackPanel>
         </StackPanel>
         <!-- hints -->

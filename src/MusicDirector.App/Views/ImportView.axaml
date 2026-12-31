@@ -24,7 +24,9 @@
           <Button Classes="sm" Content="browse folder" Command="{Binding BrowseFolderCommand}" />
         </StackPanel>
         <Button Classes="sm primary" Content="Import a folder…" Command="{Binding ImportFolderCommand}" HorizontalAlignment="Center" ToolTip.Tip="Pick a folder and import every WAV in it (and its subfolders) straight away" />
-        <TextBlock Classes="muted" Text="WAV: reads CART and SCOT chunks.  MP3: reads ID3 tags." HorizontalAlignment="Center" />
+        <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150" HorizontalAlignment="Center">
+          <ToolTip.Tip><TextBlock Text="WAV: reads CART and SCOT chunks.  MP3: reads ID3 tags." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+        </TextBlock>
         <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,4,0,0">
           <TextBlock Classes="muted" Text="Where a file has no title or artist of its own, read its file name as" VerticalAlignment="Center" />
           <ComboBox ItemsSource="{Binding PatternChoices}" SelectedItem="{Binding FilenamePattern}" Width="220" MinHeight="26" FontSize="12">
@@ -95,7 +97,9 @@
             </DataGridTemplateColumn>
           </DataGrid.Columns>
         </DataGrid>
-        <TextBlock Classes="muted" Text="Click a column header to sort. Click rows with Shift or Ctrl to select several; the checkboxes follow. Double-click a row for Song Details. Imported songs leave this list; a row that was rejected stays with a NOT IMPORTED tag (hover it for the reason)." />
+        <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+          <ToolTip.Tip><TextBlock Text="Click a column header to sort. Click rows with Shift or Ctrl to select several; the checkboxes follow. Double-click a row for Song Details. Imported songs leave this list; a row that was rejected stays with a NOT IMPORTED tag (hover it for the reason)." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+        </TextBlock>
       </StackPanel>
     </Border>
 

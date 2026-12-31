@@ -10,7 +10,9 @@
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
   <StackPanel Spacing="12" MaxWidth="1000" HorizontalAlignment="Left">
     <TextBlock Classes="h1" Text="Detect Intros" />
-    <TextBlock Classes="muted" Text="Uses Whisper AI to find the first vocal in each song. Results are shown for review before writing to the database." />
+    <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+      <ToolTip.Tip><TextBlock Text="Uses Whisper AI to find the first vocal in each song. Results are shown for review before writing to the database." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+    </TextBlock>
     <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
     <!-- idle -->
@@ -31,7 +33,7 @@
         </StackPanel>
         <TextBlock Classes="label" Text="WHISPER MODEL" />
         <ComboBox ItemsSource="{Binding ModelChoices}" SelectedItem="{Binding Model}" Width="200" HorizontalAlignment="Left" />
-        <TextBlock Classes="muted" Text="The model is downloaded on first use (tiny ≈ 75 MB, base ≈ 140 MB, small ≈ 470 MB)." />
+        <TextBlock Classes="muted" Text="The model is downloaded on first use (tiny ≈ 75 MB, base ≈ 140 MB, small ≈ 470 MB)." TextWrapping="Wrap" MaxWidth="620" HorizontalAlignment="Left" />
         <TextBlock Classes="label" Text="OPTIONS" />
         <CheckBox Content="Write CART chunk INT timer" IsChecked="{Binding WriteCart}" />
         <Button Classes="primary" Content="Start Detection" Command="{Binding StartCommand}" IsEnabled="{Binding CanStart}" HorizontalAlignment="Left" />

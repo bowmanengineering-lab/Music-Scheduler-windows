@@ -181,6 +181,45 @@
     <Setter Property="BorderBrush" Value="{DynamicResource MdAccent}" />
     <Setter Property="TextBlock.Foreground" Value="{DynamicResource MdText}" />
   </Style>
+  <!-- sidebar entries: left-aligned, the open page marked by an accent bar on the left edge -->
+  <Style Selector="Button.side">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
+    <Setter Property="BorderThickness" Value="3,0,0,0" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Padding" Value="14,6,10,6" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+  </Style>
+  <Style Selector="Button.side:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MdBackground}" />
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource MdText}" />
+  </Style>
+  <Style Selector="Button.side.active">
+    <Setter Property="Foreground" Value="{DynamicResource MdText}" />
+  </Style>
+  <Style Selector="Button.side.active /template/ ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource MdAccent}" />
+    <Setter Property="Background" Value="{DynamicResource MdBackground}" />
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource MdText}" />
+  </Style>
+  <Style Selector="TextBlock.sidehead">
+    <Setter Property="Margin" Value="14,12,0,3" />
+  </Style>
+  <!-- the (i) that holds an explanation as a hover tip instead of a line of text on the page -->
+  <Style Selector="TextBlock.info">
+    <Setter Property="Foreground" Value="{DynamicResource MdTextMuted}" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Help" />
+    <Setter Property="Margin" Value="0,-4,0,0" />
+  </Style>
+  <Style Selector="TextBlock.info:pointerover">
+    <Setter Property="Foreground" Value="{DynamicResource MdText}" />
+  </Style>
   <Style Selector="Border.badge">
     <Setter Property="CornerRadius" Value="0" />
     <Setter Property="Padding" Value="5,1" />

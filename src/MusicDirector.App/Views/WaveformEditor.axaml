@@ -60,7 +60,9 @@
       </Border>
     </Grid>
     <DockPanel>
-      <TextBlock x:Name="Hint" Classes="muted" Text="Drag the marker lines on the waveform · click to seek · scroll to zoom, Shift+scroll to pan · I / E set a marker at the playhead" TextWrapping="Wrap" />
+      <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150" x:Name="Hint">
+        <ToolTip.Tip><TextBlock Text="Drag the marker lines on the waveform · click to seek · scroll to zoom, Shift+scroll to pan · I / E set a marker at the playhead" TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+      </TextBlock>
     </DockPanel>
   </StackPanel>
 </UserControl>

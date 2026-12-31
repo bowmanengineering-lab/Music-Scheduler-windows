@@ -7,7 +7,7 @@
         WindowStartupLocation="CenterOwner" Background="{DynamicResource MdBackground}">
   <StackPanel Margin="20" Spacing="10">
     <TextBlock Classes="h1" Text="Relocate Files" />
-    <TextBlock Classes="muted" TextWrapping="Wrap" Text="Replaces the folder prefix on every song whose file_path starts with the old path. Use this when you've moved your audio library to a new drive or folder." />
+    <TextBlock Classes="muted" Text="Replaces the folder prefix on every song whose file_path starts with the old path. Use this when you've moved your audio library to a new drive or folder." TextWrapping="Wrap" MaxWidth="620" HorizontalAlignment="Left" />
     <TextBlock Classes="label" Text="Old folder prefix" />
     <DockPanel><Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseOldCommand}" Margin="8,0,0,0" /><TextBox Text="{Binding OldFolder}" FontFamily="Consolas" /></DockPanel>
     <TextBlock Classes="label" Text="New folder" />
@@ -24,7 +24,9 @@
     </StackPanel>
     <Separator Background="{DynamicResource MdBorder}" Height="1" Margin="0,6" />
     <TextBlock Classes="h2" Text="Find missing paths" />
-    <TextBlock Classes="muted" TextWrapping="Wrap" Text="Scans a folder tree and sets file_path for any song that is missing it, matching by filename." />
+    <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+      <ToolTip.Tip><TextBlock Text="Scans a folder tree and sets file_path for any song that is missing it, matching by filename." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+    </TextBlock>
     <TextBlock Classes="label" Text="Root folder to scan" />
     <DockPanel><Button DockPanel.Dock="Right" Classes="sm" Content="Browse…" Command="{Binding BrowseRootCommand}" Margin="8,0,0,0" /><TextBox Text="{Binding Root}" FontFamily="Consolas" /></DockPanel>
     <DockPanel>

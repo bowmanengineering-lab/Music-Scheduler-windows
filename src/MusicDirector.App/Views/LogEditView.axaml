@@ -357,7 +357,9 @@
             <TextBlock Text="{Binding BubbleNote}" Classes="danger" TextWrapping="Wrap" IsVisible="{Binding BubbleNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Classes="primary" Content="Assign this song" Command="{Binding AssignSelectedCandidateCommand}" IsVisible="{Binding HasCandidateSelected}" />
-              <TextBlock Classes="muted" Text="Hover other candidates to compare; click one to keep its map open." VerticalAlignment="Center" />
+              <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150" VerticalAlignment="Center">
+                <ToolTip.Tip><TextBlock Text="Hover other candidates to compare; click one to keep its map open." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+              </TextBlock>
             </StackPanel>
           </StackPanel>
         </Border>

@@ -13,7 +13,9 @@
       <Border Classes="card">
         <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Automatic scheduling" />
-          <TextBlock Classes="muted" TextWrapping="Wrap" Text="At the time you set, Music Director schedules the coming days that have no log yet, the same way as Generate on the Schedule page, and exports each one as set in Settings. A day that already has a log, made by a person or earlier, is never touched. It only runs while Music Director is open." />
+          <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+            <ToolTip.Tip><TextBlock Text="At the time you set, Music Director schedules the coming days that have no log yet, the same way as Generate on the Schedule page, and exports each one as set in Settings. A day that already has a log, made by a person or earlier, is never touched. It only runs while Music Director is open." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+          </TextBlock>
           <CheckBox IsChecked="{Binding AutoEnabled}" Content="Schedule automatically" />
           <StackPanel Orientation="Horizontal" Spacing="10" IsEnabled="{Binding AutoEnabled}">
             <TextBlock Text="At" VerticalAlignment="Center" />
@@ -42,7 +44,7 @@
       <Border Classes="card">
         <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Chunk files (CART / SCOT) and MP3 tags (ID3)" />
-          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Writes the library's intro and EOM into the WAV files themselves, where the automation system reads them. A file with no CART chunk gets one; a file that has a SCOT chunk gets its intro and EOM there too. A value already in a file is never replaced. An MP3 gets the library's title, artist, album, genre, year and BPM in its ID3 tag where the tag holds nothing." />
+          <TextBlock Classes="muted" Text="Writes the library's intro and EOM into the WAV files themselves, where the automation system reads them. A file with no CART chunk gets one; a file that has a SCOT chunk gets its intro and EOM there too. A value already in a file is never replaced. An MP3 gets the library's title, artist, album, genre, year and BPM in its ID3 tag where the tag holds nothing." TextWrapping="Wrap" MaxWidth="620" HorizontalAlignment="Left" />
           <StackPanel Orientation="Horizontal" Spacing="10">
             <ComboBox ItemsSource="{Binding ChunkCategories}" SelectedItem="{Binding ChunkCategory}" MinWidth="220">
               <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
@@ -67,7 +69,7 @@
       <Border Classes="card">
         <StackPanel Spacing="6">
           <TextBlock Classes="h2" Text="As-played log (reconcile with what aired)" />
-          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Your automation system writes a file of what really went to air. Reconciling moves each play in the history to the time it aired and drops plays that never aired, so those songs are not held back by the rules. The log as scheduled is not changed. Reconcile a day by hand from the Schedule menu or the log editor, or let it happen automatically once a day." />
+          <TextBlock Classes="muted" Text="Your automation system writes a file of what really went to air. Reconciling moves each play in the history to the time it aired and drops plays that never aired, so those songs are not held back by the rules. The log as scheduled is not changed. Reconcile a day by hand from the Schedule menu or the log editor, or let it happen automatically once a day." TextWrapping="Wrap" MaxWidth="620" HorizontalAlignment="Left" />
           <TextBlock Classes="label" Text="Automation system" />
           <ComboBox ItemsSource="{Binding AsPlayedSystems}" SelectedItem="{Binding AsPlayedSystem}" MinWidth="320" HorizontalAlignment="Left">
             <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
@@ -84,7 +86,9 @@
             <TextBox Text="{Binding AsPlayedFile}" Watermark="{Binding AsPlayedFileDefault}" FontFamily="Consolas" />
           </DockPanel>
           <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding AsPlayedInferNote}" IsVisible="{Binding AsPlayedInferNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Leave either empty to use the system's own. Tokens: {yyyy} {yy} {MM} {dd} {M} {d} for the date, {station} for the station's short code, {export} for the log export folder (Settings)." />
+          <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+            <ToolTip.Tip><TextBlock Text="Leave either empty to use the system's own. Tokens: {yyyy} {yy} {MM} {dd} {M} {d} for the date, {station} for the station's short code, {export} for the log export folder (Settings)." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+          </TextBlock>
           <StackPanel Spacing="6" IsVisible="{Binding AsPlayedIsCustom}">
             <TextBlock Classes="label" Text="File layout" />
             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -104,7 +108,9 @@
             </StackPanel>
             <TextBlock Text="Time format (several, separated by ;)" />
             <TextBox Text="{Binding AsPlayedTimeFormats}" Watermark="{Binding AsPlayedTimeFormatsDefault}" FontFamily="Consolas" MaxWidth="560" HorizontalAlignment="Stretch" />
-            <TextBlock Classes="muted" TextWrapping="Wrap" Text="A column is its header name, or its number counting from 1. A time without a date (for example HH:mm:ss) takes the date of the file." />
+            <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+              <ToolTip.Tip><TextBlock Text="A column is its header name, or its number counting from 1. A time without a date (for example HH:mm:ss) takes the date of the file." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+            </TextBlock>
           </StackPanel>
           <TextBlock Text="{Binding AsPlayedResolves, StringFormat='Resolves to: {0}'}" FontFamily="Consolas" TextWrapping="Wrap" />
           <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding AsPlayedStationNote}" IsVisible="{Binding AsPlayedStationNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -116,7 +122,9 @@
               <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>
           </StackPanel>
-          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Reconciles the as-played file dated today (or yesterday, as chosen), once the automation has finished writing it; the automation's file covers the previous 24 hours. If the program was closed at that time, it does it when it next runs. A file that looks wrong (columns or format not matching) is never applied automatically." />
+          <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+            <ToolTip.Tip><TextBlock Text="Reconciles the as-played file dated today (or yesterday, as chosen), once the automation has finished writing it; the automation's file covers the previous 24 hours. If the program was closed at that time, it does it when it next runs. A file that looks wrong (columns or format not matching) is never applied automatically." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+          </TextBlock>
           <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding AsPlayedAutoStatus}" />
           <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
             <Button Classes="sm primary" Content="Save as-played settings" Command="{Binding SaveAsPlayedCommand}" />
@@ -124,7 +132,9 @@
             <Button Classes="sm" Content="{Binding AsPlayedNowLabel}" Command="{Binding ReconcileYesterdayCommand}" IsEnabled="{Binding !AsPlayedBusy}" ToolTip.Tip="{Binding AsPlayedNowTip}" />
           </StackPanel>
           <TextBlock Classes="label" Text="Unscheduled plays recorded (last 30 days)" Margin="0,10,0,0" />
-          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Songs the automation played that no log had scheduled. Each counts against the song like a scheduled play. Remove one that is wrong." />
+          <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+            <ToolTip.Tip><TextBlock Text="Songs the automation played that no log had scheduled. Each counts against the song like a scheduled play. Remove one that is wrong." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+          </TextBlock>
           <TextBlock Classes="muted" Text="None recorded." IsVisible="{Binding !HasExtras}" />
           <ItemsControl ItemsSource="{Binding Extras}" IsVisible="{Binding HasExtras}">
             <ItemsControl.ItemTemplate>
@@ -145,7 +155,9 @@
       <Border Classes="card">
         <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Preview file differences" />
-          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Compares the audio files with the library (WAV: title, artist, cut id, year; MP3: title, artist, album, genre, year, BPM) and lists every difference with both values. It uses the category chosen above. Read-only: no file is changed and no date moves." />
+          <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+            <ToolTip.Tip><TextBlock Text="Compares the audio files with the library (WAV: title, artist, cut id, year; MP3: title, artist, album, genre, year, BPM) and lists every difference with both values. It uses the category chosen above. Read-only: no file is changed and no date moves." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+          </TextBlock>
           <StackPanel Orientation="Horizontal" Spacing="10">
             <Button Content="Preview file differences" Command="{Binding PreviewDifferencesCommand}" IsEnabled="{Binding !PreviewBusy}" />
             <Button Content="Stop" Command="{Binding CancelPreviewCommand}" IsEnabled="{Binding PreviewBusy}" />

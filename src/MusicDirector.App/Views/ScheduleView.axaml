@@ -59,7 +59,7 @@
                       <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
                     </ComboBox>
                   </StackPanel>
-                  <StackPanel Grid.Row="2" Grid.Column="2" Margin="0,8,0,0"><TextBlock Classes="label" Text="Station" /><TextBox Text="{Binding StationName}" IsReadOnly="True" ToolTip.Tip="Switch station in the top bar" /></StackPanel>
+                  <StackPanel Grid.Row="2" Grid.Column="2" Margin="0,8,0,0"><TextBlock Classes="label" Text="Station" /><TextBox Text="{Binding StationName}" IsReadOnly="True" ToolTip.Tip="Switch station in the sidebar" /></StackPanel>
                 </Grid>
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <Button Classes="primary" Content="{Binding GenerateLabel}" Command="{Binding GenerateCommand}" IsEnabled="{Binding CanGenerate}" />
@@ -166,7 +166,9 @@
       <Border Grid.Column="2" Classes="card" VerticalAlignment="Top">
         <StackPanel Spacing="8">
           <TextBlock Classes="h2" Text="Logs" />
-          <TextBlock Classes="muted" Text="Double-click a log to edit it. Right-click for Unschedule or Delete. Tick days to unschedule, or to print / send several at once." TextWrapping="Wrap" />
+          <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+            <ToolTip.Tip><TextBlock Text="Double-click a log to edit it. Right-click for Unschedule or Delete. Tick days to unschedule, or to print / send several at once." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+          </TextBlock>
           <TextBlock Classes="muted" Text="No scheduled logs." IsVisible="{Binding !HasLogs}" />
           <DockPanel IsVisible="{Binding HasLogs}">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">

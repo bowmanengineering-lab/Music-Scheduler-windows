@@ -43,7 +43,9 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <TextBlock Classes="muted" TextWrapping="Wrap" MaxWidth="480" HorizontalAlignment="Left" Text="Links work both ways: adding Paul McCartney here also protects Paul McCartney from this artist. The scheduler keeps their songs apart like songs by the same artist." />
+          <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150" HorizontalAlignment="Left">
+            <ToolTip.Tip><TextBlock Text="Links work both ways: adding Paul McCartney here also protects Paul McCartney from this artist. The scheduler keeps their songs apart like songs by the same artist." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+          </TextBlock>
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button Classes="primary" Content="{Binding SaveLabel}" Command="{Binding SaveCommand}" />
             <Button Content="Cancel" Command="{Binding CancelCommand}" />

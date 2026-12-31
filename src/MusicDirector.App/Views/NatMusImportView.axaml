@@ -6,7 +6,9 @@
   <Border Classes="card">
     <StackPanel Spacing="8">
       <TextBlock Classes="h2" Text="Import from Natural Music" />
-      <TextBlock Classes="muted" TextWrapping="Wrap" Text="Builds a new station from a Natural Music backup (the .zip, or its main .NMD database): categories, artists, songs (without audio files), clocks, week grids, the main rules and, if you like, the recent play history. Existing stations are not changed. Reading these old Access files needs the 32-bit Jet provider that comes with Windows." />
+      <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+        <ToolTip.Tip><TextBlock Text="Builds a new station from a Natural Music backup (the .zip, or its main .NMD database): categories, artists, songs (without audio files), clocks, week grids, the main rules and, if you like, the recent play history. Existing stations are not changed. Reading these old Access files needs the 32-bit Jet provider that comes with Windows." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+      </TextBlock>
       <Border Classes="banner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="danger" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
       <StackPanel Orientation="Horizontal" Spacing="16" IsEnabled="{Binding !Working}">
         <RadioButton GroupName="natmusmode" IsChecked="{Binding CreateMode}" Content="Create a new station" />
@@ -34,19 +36,25 @@
         </StackPanel>
       </Grid>
       <StackPanel Spacing="4" IsVisible="{Binding UpdateMode}" IsEnabled="{Binding !Working}">
-        <TextBlock Classes="muted" TextWrapping="Wrap" Text="Adds new songs, artists and categories and the plays since the last import. A song field changes only if you have not changed it in the app; files, deleted-in-the-backup songs and everything else of yours stay. Clocks, week grids and rules are not touched unless you tick them." />
+        <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+          <ToolTip.Tip><TextBlock Text="Adds new songs, artists and categories and the plays since the last import. A song field changes only if you have not changed it in the app; files, deleted-in-the-backup songs and everything else of yours stay. Clocks, week grids and rules are not touched unless you tick them." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+        </TextBlock>
         <CheckBox IsChecked="{Binding UpdateClocks}" Content="Also re-import clocks and week grids (REPLACES the station's own)" />
         <CheckBox IsChecked="{Binding UpdateRules}" Content="Also re-import rules (replaces the imported rules; rules you added are kept)" />
         <CheckBox IsChecked="{Binding SwitchOffMissing}" Content="Switch off songs that are not in the newer backup (only ones this import made that nothing else uses)" />
         <CheckBox IsChecked="{Binding AllowDifferentStation}" Content="This backup is from a different station: update anyway" />
         <TextBlock Classes="label" Text="ONE-TIME: PLANNED BREAK AND NEWS LENGTHS" Margin="0,8,0,0" />
-        <TextBlock Classes="muted" TextWrapping="Wrap" Text="For a station imported before the clocks carried them: reads the backup again and sets the planned length of each break and news position that came from the import (the gap to the next position in the clock). Only clocks still as the import made them are touched." />
+        <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+          <ToolTip.Tip><TextBlock Text="For a station imported before the clocks carried them: reads the backup again and sets the planned length of each break and news position that came from the import (the gap to the next position in the clock). Only clocks still as the import made them are touched." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+        </TextBlock>
         <StackPanel Orientation="Horizontal" Spacing="10">
           <Button Content="Preview lengths" Command="{Binding PreviewLengthsCommand}" IsEnabled="{Binding CanLengths}" />
           <Button Content="Apply planned break/news lengths to the imported clocks…" Command="{Binding ApplyLengthsCommand}" IsEnabled="{Binding CanLengthsApply}" />
         </StackPanel>
         <TextBlock Classes="label" Text="ONE-TIME: GRID DATES" Margin="0,8,0,0" />
-        <TextBlock Classes="muted" TextWrapping="Wrap" Text="Reads the backup again and assigns each setup that carries a date range to the station's imported week grid of that name (a one-time range; ranges already over are kept as history). Only dates are added; dates made in the app are never touched." />
+        <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+          <ToolTip.Tip><TextBlock Text="Reads the backup again and assigns each setup that carries a date range to the station's imported week grid of that name (a one-time range; ranges already over are kept as history). Only dates are added; dates made in the app are never touched." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+        </TextBlock>
         <StackPanel Orientation="Horizontal" Spacing="10">
           <Button Content="Preview grid dates" Command="{Binding PreviewGridDatesCommand}" IsEnabled="{Binding CanLengths}" />
           <Button Content="Import grid dates from the backup…" Command="{Binding ApplyGridDatesCommand}" IsEnabled="{Binding CanGridDatesApply}" />
@@ -62,7 +70,9 @@
       <TextBox Text="{Binding Report}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" MaxHeight="360" FontFamily="Consolas" IsVisible="{Binding Report, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
       <TextBlock Classes="label" Text="STEP 2: LINK AUDIO FILES BY CUT ID" Margin="0,12,0,0" />
-      <TextBlock Classes="muted" TextWrapping="Wrap" Text="For the current station's library: finds each song's file in a folder by its cut id (the file name, or the cut id inside a WAV's CART data), else by an exact 'Artist - Title' file name. Only unambiguous matches are linked, and a song that already has a file is never changed. Switch to the new station first." />
+      <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+        <ToolTip.Tip><TextBlock Text="For the current station's library: finds each song's file in a folder by its cut id (the file name, or the cut id inside a WAV's CART data), else by an exact 'Artist - Title' file name. Only unambiguous matches are linked, and a song that already has a file is never changed. Switch to the new station first." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+      </TextBlock>
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
         <TextBlock Text="Folder" VerticalAlignment="Center" />
         <TextBox Grid.Column="1" Text="{Binding AudioFolder}" />

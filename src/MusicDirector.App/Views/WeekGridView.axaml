@@ -141,13 +141,17 @@
           </ItemsControl>
           </ScrollViewer>
           </Expander>
-          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Select tool: click an hour to select (Shift+click extends, Shift+drag selects a rectangle even from a filled hour), drag a clock to copy it (Esc cancels), right-click to pick a clock, Delete clears. Pick a clock swatch (or the dropdown) to paint." />
+          <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+            <ToolTip.Tip><TextBlock Text="Select tool: click an hour to select (Shift+click extends, Shift+drag selects a rectangle even from a filled hour), drag a clock to copy it (Esc cancels), right-click to pick a clock, Delete clears. Pick a clock swatch (or the dropdown) to paint." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+          </TextBlock>
           <TextBlock Text="{Binding CopyNotice}" TextWrapping="Wrap" IsVisible="{Binding CopyNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>
         </Border>
         <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
           <TextBlock Classes="label" Text="DATES FOR THIS GRID" />
-          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Assign this grid to a date or a range of dates (for example Dec 24-26, or a game day): schedules for those days use it, every other day uses the default grid. Each date is saved as soon as you add it; the Save button above is only for the hours." />
+          <TextBlock Classes="info" Text="&#9432;" ToolTip.ShowDelay="150">
+            <ToolTip.Tip><TextBlock Text="Assign this grid to a date or a range of dates (for example Dec 24-26, or a game day): schedules for those days use it, every other day uses the default grid. Each date is saved as soon as you add it; the Save button above is only for the hours." TextWrapping="Wrap" MaxWidth="420" /></ToolTip.Tip>
+          </TextBlock>
           <ItemsControl ItemsSource="{Binding Assignments}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:AssignmentRow">

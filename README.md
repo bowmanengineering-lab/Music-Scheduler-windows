@@ -5,7 +5,7 @@ music.scheduleradio.com). Same features, same database file, no server and no lo
 
 ## What it is
 
-- **.NET 10 / Avalonia 11** desktop app. One window, pages in a top bar, dark theme.
+- **.NET 10 / Avalonia 11** desktop app. One window, pages in a left sidebar, dark theme.
 - **Same SQLite schema as the web app.** A `musicdirector.db` made by either program opens in
   the other. API keys are stored Fernet-encrypted with the `.secret_key` file beside the
   database, exactly as the web version does, so copy both files together.
