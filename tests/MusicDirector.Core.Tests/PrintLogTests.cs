@@ -66,6 +66,64 @@ public class PrintLogTests
     }
 
     [Fact]
+    public void Scott_log_has_the_ending_and_the_breaknotes_and_a_sync_can_fall_on_a_breaknote()
+    {
+        var mus = new Category { Name = "Music", ShortCode = "MUS" };
+        Song S(string t, string cart, string end) => new() { Title = t, CutId = cart, DurationMs = 180000, EndStyle = end, Artist = new Artist { Name = "A" }, Category = mus };
+        var view = new ScheduleService.LogView
+        {
+            Log = new ScheduleLog { ScheduleDate = D, StationName = "KFOX" },
+            Entries =
+            {
+                Pos(1, 6, "music", song: S("One", "DA0001", "F"), cat: mus),
+                Pos(2, 6, "timesync", offset: 1800, hard: true),
+                Pos(3, 6, "faai", "Weather Break", 20000),
+                Pos(4, 6, "faai"),
+                Pos(5, 6, "music", song: S("Two", "DA0002", "C"), cat: mus),
+            },
+        };
+        var list = ScheduleService.BuildExportEntries(view, includeBreaknotes: true, namelessBreaknotes: true);
+        var lines = ExportEngines.Generate(list, D, "KFOX", "scott").Content.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(4, lines.Length);   // the time sync is not a line of its own
+        Assert.Equal("06:01:00, ,MUS,DA0001,\"One\",\"A\",03:00,00,F,,", lines[0]);
+        Assert.Equal("06:03:00,#,FA,,\"Weather Break\",\"\",00:20,,,,", lines[1]);
+        Assert.Equal("06:04:00, ,FA,,\"Breaknote\",\"\",00:00,,,,", lines[2]);
+        Assert.Equal("06:05:00, ,MUS,DA0002,\"Two\",\"A\",03:00,00,C,,", lines[3]);
+        // FAAI's own log still leaves a breaknote with no event out, and the printed log carries the ending column
+        Assert.DoesNotContain(ScheduleService.BuildExportEntries(view, includeBreaknotes: true), e => e.Breaknote && e.Title == "Breaknote");
+        Assert.Equal("F", ScheduleService.BuildPrintEntries(view).First(e => e.IsSong).Field("ending"));
+        Assert.Contains(ExportEngines.DefaultPrintColumns, c => c.Field == "ending");
+    }
+
+    [Fact]
+    public void A_time_sync_marks_the_next_song_in_the_Scott_log_soft_star_hard_hash()
+    {
+        var mus = new Category { Name = "Music", ShortCode = "MUS" };
+        Song S(string t, string cart) => new() { Title = t, CutId = cart, DurationMs = 180000, IntroDurationMs = 7400, ReleaseYear = 1984, AutomationCategory = "302", Artist = new Artist { Name = "A" }, Category = mus };
+        var view = new ScheduleService.LogView
+        {
+            Log = new ScheduleLog { ScheduleDate = D, StationName = "KFOX" },
+            Entries =
+            {
+                Pos(1, 6, "music", song: S("One", "DA0001"), cat: mus),
+                Pos(2, 6, "timesync", offset: 1800, hard: false),
+                Pos(3, 6, "music", song: S("Two", "DA0002"), cat: mus),
+                Pos(4, 6, "timesync", offset: 3000, hard: true),
+                Pos(5, 6, "faai", "Break", 20000),
+                Pos(6, 6, "music", song: S("Three", "DA0003"), cat: mus),
+                Pos(7, 6, "music", song: S("Four", "DA0004"), cat: mus),
+            },
+        };
+        var list = ScheduleService.BuildExportEntries(view);
+        Assert.Equal(new[] { "", "*", "#", "" }, list.Select(e => e.SyncMark));
+        var lines = ExportEngines.Generate(list, D, "KFOX", "scott").Content.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("06:01:00, ,302,DA0001,\"One\",\"A\",03:00,07,,1984,", lines[0]);
+        Assert.StartsWith("06:03:00,*,302,DA0002,", lines[1]);
+        Assert.StartsWith("06:06:00,#,302,DA0003,", lines[2]);
+        Assert.StartsWith("06:07:00, ,302,DA0004,", lines[3]);
+    }
+
+    [Fact]
     public void Exports_still_carry_only_songs_even_when_the_log_has_breaks()
     {
         var view = SyntheticLog();

@@ -800,19 +800,25 @@ public sealed class ScheduleService
 
     // ── Export ────────────────────────────────────────────────────────────────
 
-    public static List<ExportEntry> BuildExportEntries(LogView view, bool includeBreaknotes = false)
+    public static List<ExportEntry> BuildExportEntries(LogView view, bool includeBreaknotes = false, bool namelessBreaknotes = false)
     {
         var list = new List<ExportEntry>();
+        var pendingSync = "";   // a clock Timesync marks the next song (Scott log: * soft, # hard)
         foreach (var ev in view.Entries.OrderBy(x => x.Entry.Position))
         {
             var e = ev.Entry;
             if (e.Song is null)
             {
+                if (ev.PositionType == "timesync") pendingSync = ev.HardSync || pendingSync == "#" ? "#" : "*";   // two in a row: the hard one wins
                 // a FAAI position has no song: its breaknote goes into the FAAI log as a placeholder line
                 if (includeBreaknotes && ev.PositionType == "timesync")
                     list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "", Position = e.Position, Hour = e.Hour, TimeMarker = true, HardMarker = ev.HardSync, TargetSeconds = Math.Max(0, ev.OffsetSeconds) });   // no target set on the clock line: 0m0s
-                else if (includeBreaknotes && ev.PositionType == "faai" && ev.EventTitle.Length > 0)
-                    list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "", Title = ev.EventTitle, DurationSec = ev.BreakDurationMs / 1000, Position = e.Position, Hour = e.Hour, Breaknote = true });
+                else if (includeBreaknotes && ev.PositionType == "faai" && (ev.EventTitle.Length > 0 || namelessBreaknotes))
+                {
+                    // one with no event chosen yet is still a line in the log, named plainly
+                    list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "", Title = ev.EventTitle.Length > 0 ? ev.EventTitle : "Breaknote", CutId = ev.EventId, DurationSec = ev.BreakDurationMs / 1000, Position = e.Position, Hour = e.Hour, Breaknote = true, SyncMark = pendingSync });
+                    pendingSync = "";
+                }
                 continue;
             }
             var cat = e.Category ?? e.Song.Category;
@@ -822,7 +828,9 @@ public sealed class ScheduleService
                 CutId = e.Song.CutId ?? "", Title = e.Song.Title ?? "", Artist = e.Song.Artist?.Name ?? "",
                 DurationSec = e.Song.DurationMs / 1000, CategoryCode = cat?.ShortCode ?? "", CategoryName = cat?.Name ?? "",
                 Bpm = e.Song.Bpm > 0 ? e.Song.Bpm : null, Key = e.Song.Key ?? "", FilePath = e.Song.FilePath ?? "", Position = e.Position, Hour = e.Hour,
+                SyncMark = pendingSync, IntroSec = (e.Song.IntroDurationMs ?? 0) / 1000, Year = e.Song.ReleaseYear, AutomationCategory = e.Song.AutomationCategory ?? "", Ending = e.Song.EndStyle ?? "",
             });
+            pendingSync = "";
         }
         return list;
     }
@@ -843,7 +851,7 @@ public sealed class ScheduleService
                 {
                     ScheduledTime = time, CutId = e.Song.CutId ?? "", Title = e.Song.Title ?? "", Artist = e.Song.Artist?.Name ?? "",
                     DurationSec = e.Song.DurationMs / 1000, CategoryCode = cat?.ShortCode ?? "", CategoryName = cat?.Name ?? "",
-                    Bpm = e.Song.Bpm > 0 ? e.Song.Bpm : null, Key = e.Song.Key ?? "", FilePath = e.Song.FilePath ?? "", Position = e.Position, Hour = e.Hour,
+                    Bpm = e.Song.Bpm > 0 ? e.Song.Bpm : null, Key = e.Song.Key ?? "", FilePath = e.Song.FilePath ?? "", Position = e.Position, Hour = e.Hour, Ending = e.Song.EndStyle ?? "",
                 });
                 continue;
             }
@@ -900,17 +908,17 @@ public sealed class ScheduleService
         return target;
     }
 
-    private ExportOutcome? WriteExport(Tenant t, string logId, string fmt, string outputPath, JsonNode? customFields, AppSettings s)
+    private ExportOutcome? WriteExport(Tenant t, string logId, string fmt, string outputPath, JsonNode? customFields, AppSettings s, string filePattern = "")
     {
         if (string.IsNullOrEmpty(outputPath) || !ExportEngines.FormatTypes.ContainsKey(fmt)) return null;
         string fileName = "";
         try
         {
             var view = GetLog(t, logId);
-            var entries = fmt == "print_html" ? BuildPrintEntries(view) : BuildExportEntries(view, includeBreaknotes: fmt == "faai");   // the human-readable log lists every line; automation formats stay songs only
+            var entries = fmt == "print_html" ? BuildPrintEntries(view) : BuildExportEntries(view, includeBreaknotes: fmt is "faai" or "scott", namelessBreaknotes: fmt == "scott");   // the human-readable log lists every line; automation formats stay songs only
             var result = ExportEngines.Generate(entries, view.Log.ScheduleDate, view.Log.StationName ?? "", fmt, customFields,
                 printHeader: s.PrintHeader ?? "", printColumns: s.PrintColumns, printPageNumbers: s.PrintPageNumbersBool, printEntriesPerPage: s.PrintEntriesPerPageInt,
-                audioId: s.ExportAudioId ?? "cart", musicFolder: s.MusicFolder ?? "", fullLog: fmt == "print_html");
+                audioId: s.ExportAudioId ?? "cart", musicFolder: s.MusicFolder ?? "", fullLog: fmt == "print_html", filePattern: filePattern);
             fileName = result.FileName;
             var full = ExportPaths.ResolveExportTarget(StationOutputPath(outputPath, t), result.FileName, _db.Path);
             ExportPaths.AtomicWriteText(full, result.Content, ExportEngines.EncodingFor(fmt));
@@ -929,8 +937,8 @@ public sealed class ScheduleService
                 .Where(x => x.Item2.Length > 0 && ExportEngines.FormatTypes.ContainsKey(x.Item1)).Select(x => new ExportOutcome(x.Item1, false, "", StationService.NotLicensedMessage)).ToList();
         var results = new List<ExportOutcome?>
         {
-            WriteExport(t, logId, (s.ExportFormat ?? "csv").Trim(), (s.ExportOutputPath ?? "").Trim(), s.ExportCustomFields, s),
-            WriteExport(t, logId, (s.Export2Format ?? "print_html").Trim(), (s.Export2OutputPath ?? "").Trim(), null, s),
+            WriteExport(t, logId, (s.ExportFormat ?? "csv").Trim(), (s.ExportOutputPath ?? "").Trim(), s.ExportCustomFields, s, s.ExportFilePattern ?? ""),
+            WriteExport(t, logId, (s.Export2Format ?? "print_html").Trim(), (s.Export2OutputPath ?? "").Trim(), null, s, s.Export2FilePattern ?? ""),
         };
         return results.Where(r => r is not null).Select(r => r!).ToList();
     }
@@ -945,10 +953,10 @@ public sealed class ScheduleService
         if (outputPath.Length == 0) throw new DomainException("Export output path not configured in Settings.");
         if (!ExportEngines.FormatTypes.ContainsKey(fmt)) throw new DomainException($"Unknown export format '{fmt}'.");
         var view = GetLog(t, logId);
-        var entries = fmt == "print_html" ? BuildPrintEntries(view) : BuildExportEntries(view, includeBreaknotes: fmt == "faai");
+        var entries = fmt == "print_html" ? BuildPrintEntries(view) : BuildExportEntries(view, includeBreaknotes: fmt is "faai" or "scott", namelessBreaknotes: fmt == "scott");
         var result = ExportEngines.Generate(entries, view.Log.ScheduleDate, view.Log.StationName ?? "", fmt, s.ExportCustomFields,
             printHeader: s.PrintHeader ?? "", printColumns: s.PrintColumns, printPageNumbers: s.PrintPageNumbersBool, printEntriesPerPage: s.PrintEntriesPerPageInt,
-            audioId: s.ExportAudioId ?? "cart", musicFolder: s.MusicFolder ?? "", fullLog: fmt == "print_html");
+            audioId: s.ExportAudioId ?? "cart", musicFolder: s.MusicFolder ?? "", fullLog: fmt == "print_html", filePattern: s.ExportFilePattern ?? "");
         var full = ExportPaths.ResolveExportTarget(StationOutputPath(outputPath, t), result.FileName, _db.Path);
         try { ExportPaths.AtomicWriteText(full, result.Content, ExportEngines.EncodingFor(fmt)); }
         catch (IOException e) { throw new DomainException("Export failed: could not write the file (" + e.Message + ")."); }

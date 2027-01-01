@@ -148,6 +148,12 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public ObservableCollection<FieldChip> CustomFields { get; } = new();
     public ObservableCollection<FieldChip> PrintColumns { get; } = new();
 
+    [ObservableProperty] private string _exportFilePattern = "";
+    [ObservableProperty] private string _export2FilePattern = "";
+    public bool ExportFileNameVisible => ExportFormat is { } f && ExportEngines.SupportsFilePattern(f.Key);
+    public string ExportFileNameDefault => ExportFormat is { } f && ExportEngines.SupportsFilePattern(f.Key) ? ExportEngines.DefaultFilePattern(f.Key) : "";
+    public bool Export2FileNameVisible => Export2Format is { } f && ExportEngines.SupportsFilePattern(f.Key);
+    public string Export2FileNameDefault => Export2Format is { } f && ExportEngines.SupportsFilePattern(f.Key) ? ExportEngines.DefaultFilePattern(f.Key) : "";
     public bool ExportIsCustom => ExportFormat?.Key == "custom";
     public bool ExportIsFaai => ExportFormat?.Key == "faai" || Export2Format?.Key == "faai";
     public string ApiKeyDisplay => ApiKeySet ? (RevealedKey.Length > 0 ? RevealedKey : ApiKeyMasked) : "Not configured";
@@ -156,8 +162,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public string MailgunDisplay => MailgunKeySet ? MailgunKeyMasked : "Not configured";
     public string MailgunButton => MailgunKeyChangeMode ? "Cancel" : (MailgunKeySet ? "Change" : "Set Key");
 
-    partial void OnExportFormatChanged(FormatChoice? value) { OnPropertyChanged(nameof(ExportIsCustom)); OnPropertyChanged(nameof(ExportIsFaai)); }
-    partial void OnExport2FormatChanged(FormatChoice? value) => OnPropertyChanged(nameof(ExportIsFaai));
+    partial void OnExportFormatChanged(FormatChoice? value) { OnPropertyChanged(nameof(ExportIsCustom)); OnPropertyChanged(nameof(ExportIsFaai)); OnPropertyChanged(nameof(ExportFileNameVisible)); OnPropertyChanged(nameof(ExportFileNameDefault)); }
+    partial void OnExport2FormatChanged(FormatChoice? value) { OnPropertyChanged(nameof(ExportIsFaai)); OnPropertyChanged(nameof(Export2FileNameVisible)); OnPropertyChanged(nameof(Export2FileNameDefault)); }
     partial void OnApiKeySetChanged(bool value) { OnPropertyChanged(nameof(ApiKeyDisplay)); OnPropertyChanged(nameof(ApiKeyButton)); }
     partial void OnRevealedKeyChanged(string value) { OnPropertyChanged(nameof(ApiKeyDisplay)); OnPropertyChanged(nameof(RevealButton)); }
     partial void OnApiKeyMaskedChanged(string value) => OnPropertyChanged(nameof(ApiKeyDisplay));
@@ -331,7 +337,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             ExportFormat = Formats.FirstOrDefault(f => f.Key == (s.ExportFormat ?? "csv")) ?? Formats[0];
             ExportOutputPath = s.ExportOutputPath; ExportAudioByPath = s.ExportAudioId == "path";
             Export2Format = Formats.FirstOrDefault(f => f.Key == (s.Export2Format ?? "print_html")) ?? Formats[^1];
-            Export2OutputPath = s.Export2OutputPath;
+            Export2OutputPath = s.Export2OutputPath; ExportFilePattern = s.ExportFilePattern ?? ""; Export2FilePattern = s.Export2FilePattern ?? "";
             PrintHeader = s.PrintHeader; PrintPageNumbers = s.PrintPageNumbersBool; PrintEntriesPerPage = s.PrintEntriesPerPageInt;
             CustomFields.Clear();
             string delim = ",";
@@ -365,6 +371,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         // The web Settings page expects a plain list here (its API model is `list`), so write that shape
         ExportCustomFields = new JsonArray(CustomFields.Select(f => (JsonNode)new JsonObject { ["field"] = f.Field, ["label"] = f.Label }).ToArray()),
         Export2Format = Export2Format?.Key ?? "print_html", Export2OutputPath = Export2OutputPath,
+        ExportFilePattern = ExportFilePattern, Export2FilePattern = Export2FilePattern,
         PrintHeader = PrintHeader, PrintPageNumbers = PrintPageNumbers, PrintEntriesPerPage = PrintEntriesPerPage,
         PrintColumns = new JsonArray(PrintColumns.Select(f => (JsonNode)new JsonObject { ["field"] = f.Field, ["label"] = f.Label, ["width"] = f.Width }).ToArray()),
         AnthropicApiKey = ApiKeyChangeMode ? NewApiKey : "", MailgunApiKey = MailgunKeyChangeMode ? NewMailgunKey : "",

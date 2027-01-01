@@ -94,6 +94,7 @@
             <StackPanel Grid.Column="6"><TextBlock Classes="label" Text="Mood" /><ComboBox ItemsSource="{Binding MoodChoices}" SelectedItem="{Binding Mood}" HorizontalAlignment="Stretch" /></StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0"><TextBlock Classes="label" Text="Gender" /><ComboBox ItemsSource="{Binding GenderChoices}" SelectedItem="{Binding Gender}" HorizontalAlignment="Stretch" /></StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,8,0,0"><TextBlock Classes="label" Text="Key" /><ComboBox ItemsSource="{Binding KeyChoices}" SelectedItem="{Binding Key}" HorizontalAlignment="Stretch" /></StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="4" Margin="0,8,0,0"><TextBlock Classes="label" Text="Ending" /><ComboBox ItemsSource="{Binding EndStyleChoices}" SelectedValue="{Binding EndStyle}" SelectedValueBinding="{Binding Id}" DisplayMemberBinding="{Binding Label}" HorizontalAlignment="Stretch" ToolTip.Tip="How the song ends (F fade, C cold, ! other). Printed on the log and written to the Scott / SS32 file." /></StackPanel>
           </Grid>
 
           <TextBlock Classes="label" Text="KEYWORDS" Margin="0,6,0,0" />

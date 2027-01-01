@@ -35,10 +35,87 @@ public class ExportTests
     {
         var expected = Fixture["formats"]![fmt]!.AsObject();
         var r = ExportEngines.Generate(Entries(), D, Station, fmt);
-        Assert.Equal(expected["content"]!.GetValue<string>(), r.Content);
-        Assert.Equal(expected["filename"]!.GetValue<string>(), r.FileName);
+        // the Scott/SS32 log follows Scott's own import spec here (no header, YYMMDD.ASC), not the web app's: see Scott_log_follows_the_SS32_import_spec
+        if (fmt != "scott") Assert.Equal(expected["content"]!.GetValue<string>(), r.Content);
+        Assert.Equal(fmt == "scott" ? "261218.ASC" : expected["filename"]!.GetValue<string>(), r.FileName);
         Assert.Equal(expected["media_type"]!.GetValue<string>(), r.MediaType);
     }
+
+    [Theory]
+    [InlineData("DDMMYY.LOG", "181226.LOG")]
+    [InlineData("YYYYMMDD.txt", "20261218.txt")]
+    [InlineData("STATION-DD.MM.YY.log", "Fox_101_5__Inc-18.12.26.log")]
+    [InlineData("SUMMARY-DD.LOG", "SU12ARY-18.LOG")]
+    public void File_name_pattern_expands_its_tokens(string pattern, string expected)
+        => Assert.Equal(expected, ExportEngines.Generate(Entries(), D, Station, "scott", filePattern: pattern).FileName);
+
+    [Fact]
+    public void Blank_pattern_uses_the_format_default_and_playit_ignores_it()
+    {
+        Assert.Equal("261218.ASC", ExportEngines.Generate(Entries(), D, Station, "scott", filePattern: "  ").FileName);
+        Assert.Equal("Fox_101_5__Inc_20261218.csv", ExportEngines.Generate(Entries(), D, Station, "csv").FileName);
+        Assert.Equal("261218.pipl", ExportEngines.Generate(Entries(), D, Station, "playit", filePattern: "DDMMYY.LOG").FileName);
+        Assert.False(ExportEngines.SupportsFilePattern("faai"));
+    }
+
+    [Theory]
+    [InlineData("..\\x.log")] [InlineData("a/b.log")] [InlineData("a b.log")] [InlineData("CON.log")] [InlineData(".log")] [InlineData("x..log")] [InlineData("x.")] [InlineData("CON.x.log")] [InlineData("NUL.DD.log")] [InlineData("day")] [InlineData("ddmmyy.log")]
+    public void Unsafe_patterns_are_refused(string pattern)
+    {
+        Assert.NotNull(ExportEngines.FilePatternProblem(pattern));
+        Assert.Throws<ExportException>(() => ExportEngines.Generate(Entries(), D, Station, "scott", filePattern: pattern));
+    }
+
+    [Fact]
+    public void A_long_station_name_still_gets_its_default_file_name()
+    {
+        var longName = new string('A', 90) + " Radio";
+        var csv = ExportEngines.Generate(Entries(), D, longName, "csv").FileName;
+        Assert.StartsWith(new string('A', 80), csv);
+        Assert.EndsWith("_20261218.csv", csv);
+        Assert.StartsWith(new string('A', 80), ExportEngines.Generate(Entries(), D, longName, "scott", filePattern: "STATION_DDMMYY.LOG").FileName);
+    }
+
+    [Fact]
+    public void A_station_token_that_expands_to_a_device_name_is_refused()
+        => Assert.Throws<ExportException>(() => ExportEngines.Generate(Entries(), D, "AUX", "scott", filePattern: "STATION.DD"));
+
+    [Fact]
+    public void Scott_log_follows_the_SS32_import_spec()
+    {
+        var entries = new List<ExportEntry>
+        {
+            new() { ScheduledTime = "14:03:47", CutId = "DA0507", Title = "Rock, \"On\"", Artist = "Essex, David", DurationSec = 185, CategoryCode = "CLR", AutomationCategory = "302", IntroSec = 8, Year = 1973 },
+            new() { ScheduledTime = "14:07:02", CutId = "DA0912", Title = "Next", Artist = "", DurationSec = 59, CategoryCode = "CLR", SyncMark = "*" },
+            new() { ScheduledTime = "14:08:01", CutId = "DA0001", Title = "Hard", Artist = "X", DurationSec = 200, CategoryCode = "101", SyncMark = "#", IntroSec = 120 },
+        };
+        var r = ExportEngines.Generate(entries, D, Station, "scott");
+        Assert.Equal("261218.ASC", r.FileName);
+        Assert.Equal("14:03:47, ,302,DA0507,\"Rock, 'On'\",\"Essex, David\",03:05,08,,1973,\r\n"
+                   + "14:07:02,*,CLR,DA0912,\"Next\",\"\",00:59,00,,,\r\n"
+                   + "14:08:01,#,101,DA0001,\"Hard\",\"X\",03:20,99,,,\r\n", r.Content);
+    }
+
+    [Fact]
+    public void Scott_log_gives_songs_stamped_with_the_top_of_the_hour_a_running_time()
+    {
+        ExportEntry E(int hour, string time, int secs) => new() { ScheduledTime = time, Hour = hour, CutId = "DA0001", Title = "T", Artist = "A", DurationSec = secs, CategoryCode = "CLR" };
+        var lines = ExportEngines.Generate(new[] { E(6, "06:00:00", 185), E(6, "06:00:00", 240), E(6, "06:00:00", 59), E(7, "07:00:00", 100), E(7, "07:00:00", 100), E(8, "08:12:30", 100) }, D, Station, "scott")
+            .Content.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Select(l => l[..8]).ToArray();
+        Assert.Equal(new[] { "06:00:00", "06:03:05", "06:07:05", "07:00:00", "07:01:40", "08:12:30" }, lines);
+    }
+
+    [Fact]
+    public void Running_times_still_apply_in_an_hour_that_has_a_time_sync_and_never_pass_2359()
+    {
+        ExportEntry E(int hour, string time, int secs, bool marker = false) => new() { ScheduledTime = time, Hour = hour, CutId = "DA0001", Title = "T", Artist = "A", DurationSec = secs, CategoryCode = "CLR", TimeMarker = marker };
+        var lines = ExportEngines.Generate(new[] { E(6, "06:00:00", 100), E(6, "06:30:00", 0, marker: true), E(6, "06:00:00", 100), E(6, "06:00:00", 100), E(23, "23:00:00", 3000), E(23, "23:00:00", 3000), E(23, "23:00:00", 3000) }, D, Station, "scott")
+            .Content.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Select(l => l[..8]).ToArray();
+        Assert.Equal(new[] { "06:00:00", "06:01:40", "06:03:20", "23:00:00", "23:50:00", "23:59:59" }, lines);
+    }
+
+    [Fact]
+    public void Empty_or_simple_patterns_are_fine() { Assert.Null(ExportEngines.FilePatternProblem("")); Assert.Null(ExportEngines.FilePatternProblem("DDMMYY.LOG")); }
 
     [Fact]
     public void Faai_log_has_the_layout_FAAI_reads_with_breaknote_lines_and_hours_that_run_past_59()

@@ -116,6 +116,8 @@ public sealed class Song : Entity
     [Col("intro_duration_ms")] public int? IntroDurationMs { get; set; }
     [Col("outro_duration_ms")] public int OutroDurationMs { get; set; }
     [Col("segue_point_ms")] public int SeguePointMs { get; set; }
+    /// <summary>How the song ends, as the scheduler/automation log wants it: "F" fade, "C" cold, "!" , or "" when not set. Printed on the log and written to the Scott/SS32 file.</summary>
+    [Col("end_style")] public string EndStyle { get; set; } = "";
     [Col("cut_id")] public string CutId { get; set; } = "";
     [Col("automation_category")] public string AutomationCategory { get; set; } = "";
     [Col("file_path")] public string FilePath { get; set; } = "";
@@ -324,6 +326,9 @@ public sealed class AppSettings : Entity
     [Col("export_audio_id")] public string ExportAudioId { get; set; } = "cart";
     [Col("export_custom_fields"), JsonCol] public JsonNode? ExportCustomFields { get; set; }
     [Col("export2_format")] public string Export2Format { get; set; } = "print_html";
+    /// <summary>File name for Output 1 / Output 2 with the tokens YYYY YY MM DD STATION (e.g. DDMMYY.LOG); empty = the format's own default.</summary>
+    [Col("export_file_pattern")] public string ExportFilePattern { get; set; } = "";
+    [Col("export2_file_pattern")] public string Export2FilePattern { get; set; } = "";
     [Col("export2_output_path")] public string Export2OutputPath { get; set; } = "";
     [Col("print_header")] public string PrintHeader { get; set; } = "";
     [Col("print_columns"), JsonCol] public JsonNode? PrintColumns { get; set; }

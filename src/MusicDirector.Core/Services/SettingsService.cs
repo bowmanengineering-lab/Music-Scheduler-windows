@@ -54,6 +54,8 @@ public sealed class SettingsService
         public JsonNode? ExportCustomFields { get; set; }
         public string Export2Format { get; set; } = "print_html";
         public string Export2OutputPath { get; set; } = "";
+        public string ExportFilePattern { get; set; } = "";
+        public string Export2FilePattern { get; set; } = "";
         public string PrintHeader { get; set; } = "";
         public JsonNode? PrintColumns { get; set; }
         public bool PrintPageNumbers { get; set; } = true;
@@ -117,11 +119,15 @@ public sealed class SettingsService
                 cols["export_output_path"] = u.ExportOutputPath.Trim();
                 cols["export_audio_id"] = u.ExportAudioId == "path" ? "path" : "cart";
                 cols["export_custom_fields"] = Json(u.ExportCustomFields ?? new JsonArray());
+                if (Export.ExportEngines.FilePatternProblem(u.ExportFilePattern) is { } f1) throw new DomainException("Export file name: " + f1);
+                cols["export_file_pattern"] = u.ExportFilePattern.Trim();
                 break;
             case Section.Export2:
                 if (ExportPathChange("Second export output path", u.Export2OutputPath, s.Export2OutputPath) is { } p2) throw new DomainException(p2);
                 cols["export2_format"] = u.Export2Format.Trim();
                 cols["export2_output_path"] = u.Export2OutputPath.Trim();
+                if (Export.ExportEngines.FilePatternProblem(u.Export2FilePattern) is { } f2) throw new DomainException("Second export file name: " + f2);
+                cols["export2_file_pattern"] = u.Export2FilePattern.Trim();
                 break;
             case Section.Print:
                 cols["print_header"] = u.PrintHeader.Trim();
@@ -159,6 +165,8 @@ public sealed class SettingsService
             if (problem is not null) throw new DomainException($"{label}: {problem}");
         }
         ValidateAsPlayed(u);
+        if (Export.ExportEngines.FilePatternProblem(u.ExportFilePattern) is { } fp1) throw new DomainException("Export file name: " + fp1);
+        if (Export.ExportEngines.FilePatternProblem(u.Export2FilePattern) is { } fp2) throw new DomainException("Second export file name: " + fp2);
         s.MusicFolder = u.MusicFolder.Trim();
         s.ScanErrorCsvPath = u.ScanErrorCsvPath.Trim();
         s.AbyssmediaBpmPath = u.AbyssmediaBpmPath.Trim();
@@ -168,6 +176,8 @@ public sealed class SettingsService
         s.ExportCustomFields = u.ExportCustomFields ?? new JsonArray();
         s.Export2Format = u.Export2Format.Trim();
         s.Export2OutputPath = u.Export2OutputPath.Trim();
+        s.ExportFilePattern = u.ExportFilePattern.Trim();
+        s.Export2FilePattern = u.Export2FilePattern.Trim();
         s.PrintHeader = u.PrintHeader.Trim();
         s.PrintColumns = u.PrintColumns ?? new JsonArray();
         s.PrintPageNumbers = u.PrintPageNumbers ? "1" : "0";

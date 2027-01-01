@@ -32,6 +32,14 @@ public sealed class ExportEntry
     /// <summary>A clock Timesync, written to the FAAI log as a Fixed Time Marker (soft, or hard when HardMarker) aimed at TargetSeconds into the hour.</summary>
     public bool TimeMarker { get; set; }
     public bool HardMarker { get; set; }
+    /// <summary>Scott/SS32 sync field: "*" when a soft time sync comes just before this song, "#" when a hard one does, else "".</summary>
+    public string SyncMark { get; set; } = "";
+    /// <summary>Whole seconds of intro (0 = none), the release year (0 = none) and the automation (media) category, for the Scott log.</summary>
+    public int IntroSec { get; set; }
+    public int Year { get; set; }
+    public string AutomationCategory { get; set; } = "";
+    /// <summary>The song's ending: F, C, ! or "".</summary>
+    public string Ending { get; set; } = "";
     public int TargetSeconds { get; set; }
     /// <summary>What the line is (an ExportKind): only the printed log carries anything but songs.</summary>
     public string Kind { get; set; } = ExportKind.Song;
@@ -50,6 +58,7 @@ public sealed class ExportEntry
         "bpm" => Bpm is > 0 ? Bpm.Value.ToString(CultureInfo.InvariantCulture) : "",
         "key" => Key,
         "file_path" => FilePath,
+        "ending" => Ending,
         "position" => Position.ToString(CultureInfo.InvariantCulture),
         "kind" => ExportKind.Label(Kind),
         _ => "",
@@ -110,7 +119,7 @@ public static class ExportEngines
         ["m3u"] = new("m3u", "M3U Playlist", "m3u", "audio/x-mpegurl", "Extended M3U playlist. Compatible with AzuraCast, SAM Broadcaster, Liquidsoap, and most streaming automation."),
         ["playit"] = new("playit", "PlayIt Live", "pipl", "text/plain", "PlayIt Playout Log Format 2.0. Tab-delimited, hour-grouped. Import via PlayIt Live > Merge Music Log."),
         ["faai"] = new("faai", "FAAI", "pipl", "text/plain", "FAAI log: PlayIt Playout Log Format 2.0 with | between fields, carts for songs and other audio, and Futuri AudioAI Breaknote lines."),
-        ["scott"] = new("scott", "Scott Studios / NexGen", "dbs", "text/plain", "Scott Studios SS32 / NexGen automation log. Uses Cut ID as cart number."),
+        ["scott"] = new("scott", "Scott Studios / NexGen", "asc", "text/plain", "Scott Studios / SS32 generic schedule import: comma-delimited text, one YYMMDD.ASC file per day (the name and extension are set in Settings). Cut ID is the DA cart number; a time sync marks the next song * (soft) or # (hard).", "cp1252"),
         ["nexgen"] = new("nexgen", "Prophet NexGen", "log", "text/plain", "Prophet Systems NexGen music log. INI-style header with CSV entries."),
         ["wideorbit"] = new("wideorbit", "WideOrbit Automation (WOA)", "csv", "text/csv", "WideOrbit Automation direct import CSV."),
         ["natural_log"] = new("natural_log", "Natural Log (NL)", "nlx", "text/plain", "Natural Log fixed-width format, written as Windows-1252 (cp1252) text.", "cp1252"),
@@ -133,6 +142,7 @@ public static class ExportEngines
         ["bpm"] = "BPM",
         ["key"] = "Musical Key",
         ["file_path"] = "File Path",
+        ["ending"] = "Ending",
     };
 
     /// <summary>The fields a printed log can show: the export fields plus the line's kind.</summary>
@@ -143,7 +153,7 @@ public static class ExportEngines
     public static readonly FieldSpec[] DefaultPrintColumns =
     {
         new("scheduled_time", "Time", "70px"), new("cut_id", "Cut ID", "60px"), new("title", "Title"),
-        new("artist", "Artist"), new("duration_mmss", "Dur", "50px"), new("category_code", "Cat", "50px"),
+        new("artist", "Artist"), new("duration_mmss", "Dur", "50px"), new("ending", "End", "40px"), new("category_code", "Cat", "50px"),
     };
 
     public static readonly FieldSpec[] DefaultCustomFields =
@@ -219,6 +229,52 @@ public static class ExportEngines
         FormatTypes.TryGetValue(fmt, out var f) && f.Encoding == "cp1252" ? Cp1252 : new UTF8Encoding(false);
 
     public static string ToCp1252(string value) => Cp1252.GetString(Cp1252.GetBytes(value));
+
+    // ── File name pattern: the tokens YYYY YY MM DD STATION, everything else literal (DDMMYY.LOG -> 020127.LOG) ──
+
+    public static bool SupportsFilePattern(string fmt) => fmt is not ("playit" or "faai");
+
+    public static string DefaultFilePattern(string fmt) =>
+        fmt == "scott" ? "YYMMDD.ASC" : "STATION_YYYYMMDD." + (FormatTypes.TryGetValue(fmt, out var i) ? i.Extension : "txt");
+
+    private static readonly Regex PatternToken = new("YYYY|YY|MM|DD|STATION", RegexOptions.Compiled);
+    private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
+    { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
+
+    /// <summary>Null when the pattern is usable (empty means the format's default); otherwise what is wrong with it.</summary>
+    public static string? FilePatternProblem(string? pattern)
+    {
+        var p = (pattern ?? "").Trim();
+        if (p.Length == 0) return null;
+        if (p.Length > 60) return "keep it under 60 characters.";
+        if (NameShapeProblem(p) is { } shape) return shape;
+        if (!Regex.IsMatch(p, "YYYY|YY|MM|DD")) return "include a date (DD, MM, YY or YYYY, in capitals) so each day gets its own file.";
+        return null;
+    }
+
+    /// <summary>What makes a file name unusable on Windows whatever its length or content: characters, dots, and device names (the part before the first dot decides).</summary>
+    private static string? NameShapeProblem(string name)
+    {
+        if (!Regex.IsMatch(name, @"^[A-Za-z0-9_.\-]+$")) return "use only letters, digits, _ - and . (no folders or spaces).";
+        if (name.StartsWith('.') || name.EndsWith('.') || name.Contains("..")) return "it cannot start or end with a dot or contain \"..\".";
+        var dot = name.IndexOf('.');
+        if (ReservedNames.Contains(dot < 0 ? name : name[..dot])) return "that name is reserved by Windows.";
+        return null;
+    }
+
+    public static string ExpandFilePattern(string pattern, DateOnly d, string station)
+    {
+        var name = PatternToken.Replace(pattern, m => m.Value switch
+        {
+            "YYYY" => d.Year.ToString("0000", CultureInfo.InvariantCulture),
+            "YY" => (d.Year % 100).ToString("00", CultureInfo.InvariantCulture),
+            "MM" => d.Month.ToString("00", CultureInfo.InvariantCulture),
+            "DD" => d.Day.ToString("00", CultureInfo.InvariantCulture),
+            _ => SafeFilenamePart(station),
+        });
+        if (NameShapeProblem(name) is not null) throw new ExportException("The export file name pattern produces an unusable file name (" + name + "). Fix it in Settings.");
+        return name;
+    }
 
     public static string SafeFilenamePart(string? value, string fallback = "station")
     {
@@ -365,14 +421,40 @@ public static class ExportEngines
         return Join(lines);
     }
 
+    /// <summary>Scott Studios generic schedule import (the "Scott Input (SKD) Specs"): comma-delimited ASCII, CR LF, no header.
+    /// HH:MM:SS, sync ("*" soft / "#" hard / blank), category, DA cart, "title", "artist", MM:SS, intro SS, end (F, C, ! or blank), year, trivia (blank). A FAAI breaknote is a line too (category FA).
+    /// Field 3 is the media category (the song's automation category, e.g. 302) and falls back to the category code.</summary>
     public static string EngineScott(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station)
     {
-        var lines = new List<string>
+        static string Q(string? s) => "\"" + Clean(s).Replace('"', '\'') + "\"";
+        var lines = new List<string>();
+        var lined = entries.Where(x => !x.TimeMarker).ToList();   // a time sync is the * or # on the line after it, not a line of its own
+        // the scheduler stamps every line of an hour with one time (the top of the hour): Scott wants a running sequence, so each line starts when the one before it ends
+        var spread = lined.Where(e => e.Hour is not null).GroupBy(e => e.Hour).Where(g => g.Count() > 1 && g.Select(x => x.ScheduledTime).Distinct().Count() == 1).Select(g => g.Key!.Value).ToHashSet();
+        var clock = new Dictionary<int, int>();
+        foreach (var e in lined)
         {
-            ";Version=2.0", $";Station={Clean(station)}", $";Date={Clean(logDate.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture))}", ";", ";CART,TITLE,ARTIST,LENGTH,TIME,CATEGORY",
-        };
-        foreach (var e in entries)
-            lines.Add($"{Clean(e.CutId, ",")},{Clean(e.Title, ",")},{Clean(e.Artist, ",")},{FmtDuration(e.DurationSec)},{FmtTime(e.ScheduledTime, "HHMM")},{Clean(e.CategoryCode, ",")}");
+            var when = FmtTime(e.ScheduledTime, "HH:MM:SS");
+            if (e.Hour is int h && spread.Contains(h) && when.Length == 8 && int.TryParse(when[..2], out var hh) && int.TryParse(when[3..5], out var mm) && int.TryParse(when[6..8], out var ss))
+            {
+                var at = clock.GetValueOrDefault(h);
+                var t = Math.Min(hh * 3600 + mm * 60 + ss + at, 86399);   // never past 23:59:59
+                when = $"{t / 3600:00}:{(t % 3600) / 60:00}:{t % 60:00}";
+                clock[h] = at + Math.Max(0, e.DurationSec);
+            }
+            if (e.Breaknote)
+            {
+                // a FAAI breaknote: category FA, its event id as the cart when it has one, length as planned; no intro, ending or year
+                var bl = Math.Max(0, e.DurationSec);
+                lines.Add(string.Join(",", when, e.SyncMark.Length > 0 ? e.SyncMark : " ", "FA", Clean(e.CutId, ","), Q(e.Title), Q(""), $"{bl / 60:00}:{bl % 60:00}", "", "", "", ""));
+                continue;
+            }
+            var cat = Clean(e.AutomationCategory.Length > 0 ? e.AutomationCategory : e.CategoryCode, ",");
+            var sync = e.SyncMark.Length > 0 ? e.SyncMark : " ";
+            var len = Math.Max(0, e.DurationSec);
+            lines.Add(string.Join(",", when, sync, cat, Clean(e.CutId, ","), Q(e.Title), Q(e.Artist),
+                $"{len / 60:00}:{len % 60:00}", Math.Clamp(e.IntroSec, 0, 99).ToString("00", CultureInfo.InvariantCulture), Clean(e.Ending, ","), e.Year > 0 ? e.Year.ToString("0000", CultureInfo.InvariantCulture) : "", ""));
+        }
         return Join(lines);
     }
 
@@ -617,7 +699,7 @@ public static class ExportEngines
     public static ExportResult Generate(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station, string fmt,
         JsonNode? customFields = null, string? delimiter = null, bool? includeHeader = null,
         string printHeader = "", JsonNode? printColumns = null, bool printPageNumbers = true, int printEntriesPerPage = 0,
-        string audioId = "cart", string musicFolder = "", bool fullLog = false)
+        string audioId = "cart", string musicFolder = "", bool fullLog = false, string filePattern = "")
     {
         if (!FormatTypes.TryGetValue(fmt, out var info)) throw new ArgumentException($"Unknown export format: {fmt}");
         string content;
@@ -650,7 +732,11 @@ public static class ExportEngines
         }
         string fileName;
         if (fmt is "playit" or "faai") fileName = logDate.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".pipl";
-        else fileName = $"{SafeFilenamePart(station)}_{logDate:yyyyMMdd}.{info.Extension}";
+        else
+        {
+            if (FilePatternProblem(filePattern) is { } bad) throw new ExportException("The export file name \"" + filePattern.Trim() + "\" cannot be used: " + bad);
+            fileName = ExpandFilePattern(filePattern.Trim().Length > 0 ? filePattern.Trim() : DefaultFilePattern(fmt), logDate, station);
+        }
         return new ExportResult(content, info.MediaType, fileName);
     }
 }
