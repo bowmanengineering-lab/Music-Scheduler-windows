@@ -206,6 +206,7 @@ public static class Schema
         ("songs", "end_style", "VARCHAR DEFAULT ''"),
         ("songs", "sync_style", "VARCHAR DEFAULT ''"),
         ("events", "sync_style", "VARCHAR DEFAULT ''"),
+        ("events", "end_style", "VARCHAR DEFAULT ''"),
         ("categories", "scheduling_order", "INTEGER DEFAULT 0"),
         ("clocks", "rules", "JSON DEFAULT NULL"),
         ("clocks", "is_hidden", "BOOLEAN DEFAULT 0"),

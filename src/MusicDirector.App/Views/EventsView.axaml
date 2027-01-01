@@ -33,10 +33,11 @@
               <TextBlock Classes="danger" Text="ID already in use" IsVisible="{Binding IdConflict}" />
             </StackPanel>
             <StackPanel Width="150" Margin="0,0,12,8"><TextBlock Classes="label" Text="Type" /><ComboBox ItemsSource="{Binding EventTypes}" SelectedItem="{Binding FormType}" HorizontalAlignment="Stretch" /></StackPanel>
-            <StackPanel Width="260" Margin="0,0,12,8"><TextBlock Classes="label" Text="Title" /><TextBox Text="{Binding FormTitle}" /></StackPanel>
+            <StackPanel Width="260" Margin="0,0,12,8"><TextBlock Classes="label" Text="Title" /><TextBox Text="{Binding FormTitle}" ToolTip.Tip="For a spot break this is sent to the Scott / SS32 and WideOrbit logs exactly as typed (for example 20:00 STOPSET 10:30): it tells the merge software which break to load." /></StackPanel>
             <StackPanel Width="120" Margin="0,0,12,8"><TextBlock Classes="label" Text="Duration (mm:ss)" /><TextBox Text="{Binding FormDuration}" Watermark="0:30" /></StackPanel>
             <StackPanel Width="190" Margin="0,0,12,8" IsVisible="{Binding FormIsSpotBreak}"><TextBlock Classes="label" Text="Starts At (MM:SS) — hard start in hour" /><TextBox Text="{Binding FormStartsAt}" Watermark="20:00 (blank = floating)" /></StackPanel>
             <StackPanel Width="120" Margin="0,0,12,8"><TextBlock Classes="label" Text="Sync" /><ComboBox ItemsSource="{Binding SyncChoices}" SelectedValue="{Binding FormSync}" SelectedValueBinding="{Binding Id}" DisplayMemberBinding="{Binding Label}" HorizontalAlignment="Stretch" ToolTip.Tip="Soft (*) or Hard (#): the element is meant to start at its scheduled time. Reset (.): written as . so the merge program restarts the hour's clock at this line's time and can match imported commercials to it. Written to the Scott / SS32 and WideOrbit logs." /></StackPanel>
+            <StackPanel Width="80" Margin="0,0,12,8"><TextBlock Classes="label" Text="Ending" /><TextBox Text="{Binding FormEnd}" MaxLength="1" Watermark="L" ToolTip.Tip="One character for the End field of the Scott / SS32 and WideOrbit logs (a spot break is L when this is empty). Type it here." /></StackPanel>
             <StackPanel Margin="0,0,12,8"><TextBlock Classes="label" Text="Active" /><CheckBox IsChecked="{Binding FormActive}" Content="Active" /></StackPanel>
           </WrapPanel>
           <TextBlock Classes="label" Text="Content (announcer cue / RDS / automation command)" />

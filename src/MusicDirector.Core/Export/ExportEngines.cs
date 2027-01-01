@@ -32,6 +32,9 @@ public sealed class ExportEntry
     /// <summary>A clock Timesync, written to the FAAI log as a Fixed Time Marker (soft, or hard when HardMarker) aimed at TargetSeconds into the hour.</summary>
     public bool TimeMarker { get; set; }
     public bool HardMarker { get; set; }
+    /// <summary>A clock spot break, for the automation logs that carry one as a STOPSET line; Title is the user's own (it tells the merge software which break to load), StartSeconds where it starts in the hour (DurationSec is its length).</summary>
+    public bool SpotBreak { get; set; }
+    public int StartSeconds { get; set; }
     /// <summary>Scott/SS32 sync field: "*" when a soft time sync comes just before this song, "#" when a hard one does, else "".</summary>
     public string SyncMark { get; set; } = "";
     /// <summary>Whole seconds of intro (0 = none), the release year (0 = none) and the automation (media) category, for the Scott log.</summary>
@@ -423,19 +426,26 @@ public static class ExportEngines
     }
 
     /// <summary>The time each line of a Scott-style log starts. The scheduler stamps every line of an hour with one time (the top of the hour); Scott wants a running sequence, so each line
-    /// starts when the one before it ends. The hour stays and the minutes run on (00:71:56, 23:79:31, up to 99), never into the next hour. A clock time sync keeps its own target time and takes no room.</summary>
-    private static string[] RunningTimes(IReadOnlyList<ExportEntry> entries)
+    /// starts when the one before it ends. The hour stays and the minutes run on (00:71:56, 23:79:31, up to 99), never into the next hour. A clock time sync keeps its own target time and takes no room;
+    /// so does a spot break when <paramref name="fixedSpots"/> (the SS32 schedule places a STOPSET at its own time for the merge program), otherwise it takes its place in the sequence.</summary>
+    private static string[] RunningTimes(IReadOnlyList<ExportEntry> entries, bool fixedSpots)
     {
         var times = entries.Select(e => FmtTime(e.ScheduledTime, "HH:MM:SS") is { Length: > 0 } w ? w : "00:00:00").ToArray();
-        var spread = entries.Where(e => !e.TimeMarker && e.Hour is not null).GroupBy(e => e.Hour).Where(g => g.Count() > 1 && g.Select(x => x.ScheduledTime).Distinct().Count() == 1).Select(g => g.Key!.Value).ToHashSet();
+        bool Own(ExportEntry e) => e.TimeMarker || (fixedSpots && e.SpotBreak);
+        // the hours whose songs all share one stamp (the top of the hour): the running clock starts from that stamp
+        var stamp = new Dictionary<int, int>();
+        foreach (var g in entries.Where(e => !e.TimeMarker && !e.SpotBreak && e.Hour is not null).GroupBy(e => e.Hour).Where(g => g.Count() > 1 && g.Select(x => x.ScheduledTime).Distinct().Count() == 1))
+        {
+            var f = FmtTime(g.First().ScheduledTime, "HH:MM:SS");
+            if (f.Length == 8 && int.TryParse(f[3..5], out var gm) && int.TryParse(f[6..8], out var gs)) stamp[g.Key!.Value] = gm * 60 + gs;
+        }
         var clock = new Dictionary<int, int>();
         for (int i = 0; i < entries.Count; i++)
         {
             var e = entries[i]; var when = times[i];
-            if (e.TimeMarker || e.Hour is not int h || !spread.Contains(h) || when.Length != 8) continue;
-            if (!int.TryParse(when[..2], out var hh) || !int.TryParse(when[3..5], out var mm) || !int.TryParse(when[6..8], out var ss)) continue;
+            if (Own(e) || e.Hour is not int h || !stamp.TryGetValue(h, out var baseSec) || when.Length != 8 || !int.TryParse(when[..2], out var hh)) continue;
             var at = clock.GetValueOrDefault(h);
-            var t = mm * 60 + ss + at;
+            var t = baseSec + at;
             times[i] = $"{hh:00}:{Math.Min(t / 60, 99):00}:{t % 60:00}";   // two digits: an hour that runs past 99 minutes stops at 99
             clock[h] = at + Math.Max(0, e.DurationSec);
         }
@@ -444,16 +454,17 @@ public static class ExportEngines
 
     private static string Quoted(string? s) => "\"" + Clean(s).Replace('"', '\'') + "\"";
     private static string Mmss(int secs) { secs = Math.Max(0, secs); return $"{secs / 60:00}:{secs % 60:00}"; }
+    private static string EndChar(string? s) => Clean(s, ",").Trim();   // the End field as typed (the element box allows one character)
 
     /// <summary>The WideOrbit automation log, laid out as the station's own WideOrbit logs are: comma-delimited, CR LF, no header, 17 fields on every line:
-    /// HH:MM:SS, sync (* soft / # hard / empty), category, cart, "title", "artist", MM:SS, intro SS, end (F, C, ! or empty), year, then seven empty fields.
-    /// A song's category is its automation category (else its category code). A non-music element has no category and ".." as its cart: a FAAI breaknote (its title as it is, e.g. [GPT]Weather)
-    /// and a clock time sync ("TOH SYNC", or "30:00 SYNC" for a later target) whose sync field holds the * or #.</summary>
+    /// HH:MM:SS, sync (* soft / # hard / . reset / empty), category, cart, "title", "artist", MM:SS, intro SS, end (one typed character or empty), year, then seven empty fields.
+    /// A song's category is its automation category (else its category code). A non-music element has no category and ".." as its cart: a FAAI breaknote (its title as it is, e.g. [GPT]Weather),
+    /// a spot break ("2:00 STOPSET") and a clock time sync ("TOH SYNC", or "30:00 SYNC" for a later target) whose sync field holds the * or #.</summary>
     public static string EngineWideOrbitLog(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station)
     {
         const string Pad = ",,,,,,,";   // fields 11 to 17
         var lines = new List<string>();
-        var times = RunningTimes(entries);
+        var times = RunningTimes(entries, fixedSpots: false);
         for (int i = 0; i < entries.Count; i++)
         {
             var e = entries[i]; var when = times[i];
@@ -463,27 +474,29 @@ public static class ExportEngines
                 lines.Add(string.Join(",", when, e.HardMarker ? "#" : "*", "", "..", Quoted(target == 0 ? "TOH SYNC" : $"{target / 60}:{target % 60:00} SYNC"), Quoted(""), "00:00", "00") + Pad + ",,");
                 continue;
             }
-            if (e.Breaknote)
+            if (e.Breaknote || e.SpotBreak)
             {
-                lines.Add(string.Join(",", when, e.SyncMark, "", "..", Quoted(e.Title), Quoted(""), Mmss(e.DurationSec), "00") + Pad + ",,");
+                var title = e.Title;   // a spot break's title is the user's own (it tells the merge software which break to load)
+                lines.Add(string.Join(",", when, e.SyncMark, "", "..", Quoted(title), Quoted(""), Mmss(e.DurationSec), "00", EndChar(e.Ending)) + Pad + ",");
                 continue;
             }
             var cat = Clean(e.AutomationCategory.Length > 0 ? e.AutomationCategory : e.CategoryCode, ",");
             lines.Add(string.Join(",", when, e.SyncMark, cat, Clean(e.CutId, ","), Quoted(e.Title), Quoted(e.Artist), Mmss(e.DurationSec),
-                Math.Clamp(e.IntroSec, 0, 99).ToString("00", CultureInfo.InvariantCulture), Clean(e.Ending, ","), e.Year > 0 ? e.Year.ToString("0000", CultureInfo.InvariantCulture) : "") + Pad);
+                Math.Clamp(e.IntroSec, 0, 99).ToString("00", CultureInfo.InvariantCulture), EndChar(e.Ending), e.Year > 0 ? e.Year.ToString("0000", CultureInfo.InvariantCulture) : "") + Pad);
         }
         return Join(lines);
     }
 
     /// <summary>The Scott Studios SS32 schedule (.ASC), laid out as the station's own SS32 logs are: comma-delimited (the fields are delimited, not fixed width), CR LF, no header:
-    /// HH:MM:SS,sync,category,cart,"title","artist",MM:SS,intro,end,,, . The sync field is * soft, # hard, . reset (restarts the hour's clock at that time so the merge program can match imported
-    /// commercials) or empty. A clock time sync is a line of its own with a "SOFT SYNC" or "HARD SYNC" title, "... !" as its artist and end M. A non-music element (a FAAI breaknote) has no category,
-    /// ".." as its cart and its title. Times run on as in the WideOrbit log.</summary>
+    /// HH:MM:SS,sync,category,cart,"title","artist",MM:SS,intro,end,,, . The sync field is * soft, # hard, . reset (restarts the hour's clock at that line's time so the merge program can match
+    /// imported commercials) or empty. A clock time sync is a line of its own with a "SOFT SYNC" or "HARD SYNC" title, "... !" as its artist and end M. A spot break is the commercial break the merge
+    /// software reads: <c>HH:MM:SS,.,COM,DALIVE,"20:00 STOPSET 10:30",,10:30,,L,</c> at its own time, with the title the user typed for the element (it tells the merge which break to load; never generated or shortened), its length, and end L unless one is typed. A FAAI breaknote has no category,
+    /// ".." as its cart and its title. Songs run on from the top of the hour as in the WideOrbit log.</summary>
     public static string EngineScott(IReadOnlyList<ExportEntry> entries, DateOnly logDate, string station)
     {
         static string Cap(string? s) { var t = Clean(s).Replace('"', '\''); if (t.Length <= 45) return t; return char.IsHighSurrogate(t[44]) ? t[..44] : t[..45]; }   // Scott shows the first 45 characters
         var lines = new List<string>();
-        var times = RunningTimes(entries);
+        var times = RunningTimes(entries, fixedSpots: true);
         for (int i = 0; i < entries.Count; i++)
         {
             var e = entries[i]; var when = times[i];
@@ -493,14 +506,22 @@ public static class ExportEngines
                 lines.Add($"{when},{(e.HardMarker ? "#" : "*")},,,\"{name}\",\"{name} !\",,,M,");
                 continue;
             }
+            if (e.SpotBreak)
+            {
+                // the title is the user's own ("20:00 STOPSET 10:30"): it tells the merge software which break to load, so it is never made up here
+                var len = Mmss(e.DurationSec);
+                var spotTitle = Clean(e.Title).Replace('"', '\'');   // as typed, whole (a quote would break the field, so it becomes an apostrophe)
+                lines.Add($"{when},{(e.SyncMark.Length > 0 ? e.SyncMark : ".")},COM,DALIVE,\"{spotTitle}\",,{len},,{(EndChar(e.Ending).Length > 0 ? EndChar(e.Ending) : "L")},");
+                continue;
+            }
             if (e.Breaknote)
             {
-                lines.Add($"{when},{e.SyncMark},,..,\"{Cap(e.Title)}\",\"\",{Mmss(e.DurationSec)}");
+                lines.Add($"{when},{e.SyncMark},,..,\"{Cap(e.Title)}\",\"\",{Mmss(e.DurationSec)}" + (EndChar(e.Ending).Length > 0 ? $",,{EndChar(e.Ending)}," : ""));
                 continue;
             }
             var cat = Clean(e.AutomationCategory.Length > 0 ? e.AutomationCategory : e.CategoryCode, ",");
             var intro = e.IntroSec > 0 ? Math.Clamp(e.IntroSec, 0, 99).ToString("00", CultureInfo.InvariantCulture) : "";
-            lines.Add($"{when},{e.SyncMark},{cat},{Clean(e.CutId, ",")},\"{Cap(e.Title)}\",\"{Cap(e.Artist)}\",{Mmss(e.DurationSec)},{intro},{Clean(e.Ending, ",")},,,");
+            lines.Add($"{when},{e.SyncMark},{cat},{Clean(e.CutId, ",")},\"{Cap(e.Title)}\",\"{Cap(e.Artist)}\",{Mmss(e.DurationSec)},{intro},{EndChar(e.Ending)},,,");
         }
         return Join(lines);
     }

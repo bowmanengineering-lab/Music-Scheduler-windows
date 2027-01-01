@@ -210,6 +210,8 @@ public sealed class Event : Entity
     [Col("content")] public string Content { get; set; } = "";
     [Col("duration_ms")] public int DurationMs { get; set; }
     [Col("starts_at_seconds")] public int? StartsAtSeconds { get; set; }
+    /// <summary>How the element ends, typed in the element setup (a spot break is "L" in the SS32 log when left empty); one character in the Scott/SS32 and WideOrbit logs.</summary>
+    [Col("end_style")] public string EndStyle { get; set; } = "";
     /// <summary>"" none, "soft" (*), "hard" (#) or "reset" (.) in the Scott/SS32 file.</summary>
     [Col("sync_style")] public string SyncStyle { get; set; } = "";
     [Col("is_active")] public bool IsActive { get; set; } = true;

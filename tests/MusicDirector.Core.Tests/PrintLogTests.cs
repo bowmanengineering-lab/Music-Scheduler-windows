@@ -66,6 +66,52 @@ public class PrintLogTests
     }
 
     [Fact]
+    public void A_spot_break_that_follows_its_element_starts_at_the_elements_time_and_keeps_its_whole_title()
+    {
+        var longTitle = "20:00 STOPSET 10:30 " + new string('x', 50);
+        var a = Pos(2, 6, "spot_break"); var b = Pos(3, 6, "spot_break"); var c = Pos(4, 6, "spot_break");
+        var view = new ScheduleService.LogView
+        {
+            Log = new ScheduleLog { ScheduleDate = D, StationName = "KFOX" },
+            Entries =
+            {
+                new ScheduleService.EntryView { Entry = a.Entry, PositionType = "spot_break", EventTitle = longTitle, BreakDurationMs = 630000, OffsetSeconds = 0, EventStartsAtSeconds = 1200 },   // follows the element: offset 0, the element says :20:00
+                new ScheduleService.EntryView { Entry = b.Entry, PositionType = "spot_break", EventTitle = "Own offset wins", BreakDurationMs = 60000, OffsetSeconds = 2700, EventStartsAtSeconds = 1200 },
+                new ScheduleService.EntryView { Entry = c.Entry, PositionType = "spot_break", EventTitle = "Floating", BreakDurationMs = 60000 },
+            },
+        };
+        var list = ScheduleService.BuildExportEntries(view, includeSpotBreaks: true);
+        Assert.Equal(new[] { "06:20:00", "06:45:00", "06:00:00" }, list.Select(e => e.ScheduledTime));
+        var lines = ExportEngines.Generate(list, D, "KFOX", "scott").Content.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.StartsWith("06:20:00,.,COM,DALIVE,\"" + longTitle + "\",,10:30,,L,", lines[0]);   // the title is never shortened
+    }
+
+    [Fact]
+    public void A_spot_break_and_a_breaknote_carry_the_Ending_typed_in_their_setup_into_the_exports_and_the_printed_log()
+    {
+        var spot = Pos(2, 6, "spot_break", "Break", breakMs: 630000, offset: 1200);
+        var brk = Pos(3, 6, "faai", "[GPT]Weather", breakMs: 20000);
+        var view = new ScheduleService.LogView
+        {
+            Log = new ScheduleLog { ScheduleDate = D, StationName = "KFOX" },
+            Entries =
+            {
+                new ScheduleService.EntryView { Entry = spot.Entry, PositionType = "spot_break", EventTitle = "20:00 STOPSET 10:30", BreakDurationMs = 630000, OffsetSeconds = 1200, EventEnd = "X" },
+                new ScheduleService.EntryView { Entry = brk.Entry, PositionType = "faai", EventTitle = "[GPT]Weather", BreakDurationMs = 20000, EventEnd = "M" },
+            },
+        };
+        Assert.Empty(ScheduleService.BuildExportEntries(view, includeBreaknotes: true, namelessBreaknotes: true).Where(e => e.SpotBreak));   // spot breaks only when asked for
+        var list = ScheduleService.BuildExportEntries(view, includeBreaknotes: true, namelessBreaknotes: true, includeSpotBreaks: true);
+        var s = list.Single(e => e.SpotBreak);
+        Assert.Equal((1200, 630, "X"), (s.StartSeconds, s.DurationSec, s.Ending));
+        Assert.Equal("M", list.Single(e => e.Breaknote).Ending);
+        Assert.Equal(new[] { "X", "M" }, ScheduleService.BuildPrintEntries(view).Select(e => e.Field("ending")));
+        var lines = ExportEngines.Generate(list, D, "KFOX", "scott").Content.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("06:20:00,.,COM,DALIVE,\"20:00 STOPSET 10:30\",,10:30,,X,", lines[0]);   // at its start in the hour (the clock offset), not the position's place in the log
+        Assert.Equal("06:03:00,,,..,\"[GPT]Weather\",\"\",00:20,,M,", lines[1]);
+    }
+
+    [Fact]
     public void A_song_or_element_can_carry_its_own_sync_and_a_hard_one_beats_a_soft_time_sync()
     {
         var mus = new Category { Name = "Music", ShortCode = "MUS" };

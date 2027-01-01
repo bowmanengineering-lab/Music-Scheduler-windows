@@ -116,6 +116,29 @@ public class ExportTests
     }
 
     [Fact]
+    public void Spot_breaks_are_STOPSET_lines_COM_DALIVE_in_SS32_at_their_own_time_and_in_the_sequence_in_WideOrbit()
+    {
+        ExportEntry Song(string time, int secs) => new() { ScheduledTime = time, Hour = 0, CutId = "DA0001", Title = "T", Artist = "A", DurationSec = secs, CategoryCode = "CLR" };
+        var entries = new List<ExportEntry>
+        {
+            Song("00:00:00", 200), Song("00:00:00", 100),
+            new() { ScheduledTime = "00:20:00", Hour = 0, SpotBreak = true, StartSeconds = 1200, DurationSec = 630, SyncMark = "", Title = "20:00 STOPSET 10:30" },
+            new() { ScheduledTime = "00:40:00", Hour = 0, SpotBreak = true, StartSeconds = 2400, DurationSec = 120, Ending = "Q", Title = "Load the morning break" },   // the title is the user's own and does not have to line up with the time
+            Song("00:00:00", 100),
+        };
+        var ss32 = ExportEngines.Generate(entries, D, Station, "scott").Content.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("00:20:00,.,COM,DALIVE,\"20:00 STOPSET 10:30\",,10:30,,L,", ss32[2]);     // the station's own line: . reset, end L by default
+        Assert.Equal("00:40:00,.,COM,DALIVE,\"Load the morning break\",,02:00,,Q,", ss32[3]);     // an Ending typed in the element setup wins
+        Assert.Equal(new[] { "00:00:00", "00:03:20", "00:20:00", "00:40:00", "00:05:00" }, ss32.Select(l => l.Split(',')[0]).ToArray());   // a spot break takes no room in the songs' running times
+        var wide = ExportEngines.Generate(entries, D, Station, "wideorbit_log").Content.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("00:05:00,,,..,\"20:00 STOPSET 10:30\",\"\",10:30,00,,,,,,,,,", wide[2]);       // in the sequence, as in the station's WideOrbit log
+        Assert.Equal("00:15:30,,,..,\"Load the morning break\",\"\",02:00,00,Q,,,,,,,,", wide[3]);
+        // nothing is made up: a spot break with no title is written with an empty one
+        var blank = ExportEngines.Generate(new[] { new ExportEntry { ScheduledTime = "00:20:00", Hour = 0, SpotBreak = true, DurationSec = 60 } }, D, Station, "scott").Content;
+        Assert.Equal("00:20:00,.,COM,DALIVE,\"\",,01:00,,L,\r\n", blank);
+    }
+
+    [Fact]
     public void SS32_and_WideOrbit_lines_survive_odd_titles_long_titles_and_a_missing_time()
     {
         var entries = new[]

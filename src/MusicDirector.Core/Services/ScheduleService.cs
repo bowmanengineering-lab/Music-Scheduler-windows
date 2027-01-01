@@ -116,6 +116,7 @@ public sealed class ScheduleService
         public string EventTitle { get; init; } = "";
         public string EventId { get; init; } = "";
         public string EventSync { get; init; } = "";
+        public string EventEnd { get; init; } = "";
         public bool IsMusic { get; init; }
     }
 
@@ -167,6 +168,7 @@ public sealed class ScheduleService
                 EventStartsAtSeconds = ev is not null && isSpotBreak ? ev.StartsAtSeconds : null,
                 EventTitle = ev?.Title ?? "",
                 EventSync = ev?.SyncStyle ?? "",
+                EventEnd = ev?.EndStyle ?? "",
                 EventId = ev?.EventId ?? "",
                 IsMusic = Engine.IsMusicEntry(e, cats) || (e.Category is null && string.IsNullOrEmpty(e.ClockPositionType) && e.ClockPositionId is not null),
             });
@@ -805,7 +807,7 @@ public sealed class ScheduleService
     /// <summary>The Scott sync mark of a song or element from its own Sync choice (* soft, # hard, . reset the hour clock to this time) (a clock time sync is a line of its own with its own mark).</summary>
     private static string Mark(string? own) => own == "hard" ? "#" : own == "soft" ? "*" : own == "reset" ? "." : "";
 
-    public static List<ExportEntry> BuildExportEntries(LogView view, bool includeBreaknotes = false, bool namelessBreaknotes = false)
+    public static List<ExportEntry> BuildExportEntries(LogView view, bool includeBreaknotes = false, bool namelessBreaknotes = false, bool includeSpotBreaks = false)
     {
         var list = new List<ExportEntry>();
         foreach (var ev in view.Entries.OrderBy(x => x.Entry.Position))
@@ -819,7 +821,13 @@ public sealed class ScheduleService
                 else if (includeBreaknotes && ev.PositionType == "faai" && (ev.EventTitle.Length > 0 || namelessBreaknotes))
                 {
                     // one with no event chosen yet is still a line in the log, named plainly
-                    list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "", Title = ev.EventTitle.Length > 0 ? ev.EventTitle : "Breaknote", CutId = ev.EventId, DurationSec = ev.BreakDurationMs / 1000, Position = e.Position, Hour = e.Hour, Breaknote = true, SyncMark = Mark(ev.EventSync) });
+                    list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "", Title = ev.EventTitle.Length > 0 ? ev.EventTitle : "Breaknote", CutId = ev.EventId, DurationSec = ev.BreakDurationMs / 1000, Position = e.Position, Hour = e.Hour, Breaknote = true, SyncMark = Mark(ev.EventSync), Ending = ev.EventEnd });
+                }
+                else if (includeSpotBreaks && ev.PositionType == "spot_break")
+                {
+                    // where the break starts in the hour: the clock position's offset, else (a break that follows its element) the element's own start, else the top of the hour
+                    var start = Math.Clamp(ev.OffsetSeconds > 0 ? ev.OffsetSeconds : ev.EventStartsAtSeconds ?? 0, 0, 3599);
+                    list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime is { } st ? st.Date.AddHours(e.Hour).AddSeconds(start).ToString("HH:mm:ss") : "", Title = ev.EventTitle, DurationSec = ev.BreakDurationMs / 1000, Position = e.Position, Hour = e.Hour, SpotBreak = true, StartSeconds = start, SyncMark = Mark(ev.EventSync), Ending = ev.EventEnd });
                 }
                 continue;
             }
@@ -881,7 +889,7 @@ public sealed class ScheduleService
             list.Add(new ExportEntry
             {
                 ScheduledTime = time, Title = title, DurationSec = timed ? ev.BreakDurationMs / 1000 : 0, Kind = kind,
-                CategoryCode = ecat?.ShortCode ?? "", CategoryName = ecat?.Name ?? "", Position = e.Position, Hour = e.Hour,
+                CategoryCode = ecat?.ShortCode ?? "", CategoryName = ecat?.Name ?? "", Position = e.Position, Hour = e.Hour, Ending = ev.EventEnd,
             });
         }
         return list;
@@ -916,7 +924,7 @@ public sealed class ScheduleService
         try
         {
             var view = GetLog(t, logId);
-            var entries = fmt == "print_html" ? BuildPrintEntries(view) : BuildExportEntries(view, includeBreaknotes: fmt is "faai" or "scott" or "wideorbit_log", namelessBreaknotes: fmt is "scott" or "wideorbit_log");   // the human-readable log lists every line; automation formats stay songs only
+            var entries = fmt == "print_html" ? BuildPrintEntries(view) : BuildExportEntries(view, includeBreaknotes: fmt is "faai" or "scott" or "wideorbit_log", namelessBreaknotes: fmt is "scott" or "wideorbit_log", includeSpotBreaks: fmt is "scott" or "wideorbit_log");   // the human-readable log lists every line; automation formats stay songs only
             var result = ExportEngines.Generate(entries, view.Log.ScheduleDate, view.Log.StationName ?? "", fmt, customFields,
                 printHeader: s.PrintHeader ?? "", printColumns: s.PrintColumns, printPageNumbers: s.PrintPageNumbersBool, printEntriesPerPage: s.PrintEntriesPerPageInt,
                 audioId: s.ExportAudioId ?? "cart", musicFolder: s.MusicFolder ?? "", fullLog: fmt == "print_html", filePattern: filePattern);
@@ -954,7 +962,7 @@ public sealed class ScheduleService
         if (outputPath.Length == 0) throw new DomainException("Export output path not configured in Settings.");
         if (!ExportEngines.FormatTypes.ContainsKey(fmt)) throw new DomainException($"Unknown export format '{fmt}'.");
         var view = GetLog(t, logId);
-        var entries = fmt == "print_html" ? BuildPrintEntries(view) : BuildExportEntries(view, includeBreaknotes: fmt is "faai" or "scott" or "wideorbit_log", namelessBreaknotes: fmt is "scott" or "wideorbit_log");
+        var entries = fmt == "print_html" ? BuildPrintEntries(view) : BuildExportEntries(view, includeBreaknotes: fmt is "faai" or "scott" or "wideorbit_log", namelessBreaknotes: fmt is "scott" or "wideorbit_log", includeSpotBreaks: fmt is "scott" or "wideorbit_log");
         var result = ExportEngines.Generate(entries, view.Log.ScheduleDate, view.Log.StationName ?? "", fmt, s.ExportCustomFields,
             printHeader: s.PrintHeader ?? "", printColumns: s.PrintColumns, printPageNumbers: s.PrintPageNumbersBool, printEntriesPerPage: s.PrintEntriesPerPageInt,
             audioId: s.ExportAudioId ?? "cart", musicFolder: s.MusicFolder ?? "", fullLog: fmt == "print_html", filePattern: s.ExportFilePattern ?? "");

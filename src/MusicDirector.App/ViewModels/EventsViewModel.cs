@@ -24,6 +24,7 @@ public sealed partial class EventsViewModel : ViewModelBase
     public ObservableCollection<EventRow> Events { get; } = new();
     public string[] EventTypes { get; } = Core.Models.EventTypes.All;
     [ObservableProperty] private string _formSync = "";
+    [ObservableProperty] private string _formEnd = "";
     public List<NamedChoice> SyncChoices { get; } = new() { new("", "(none)"), new("soft", "Soft  *"), new("hard", "Hard  #"), new("reset", "Reset  .") };
     public List<NamedChoice> FilterChoices { get; } = new[] { new NamedChoice("", "All Types") }.Concat(Core.Models.EventTypes.All.Select(t => new NamedChoice(t, t))).ToList();
     private NamedChoice? _filterChoice;
@@ -147,7 +148,7 @@ public sealed partial class EventsViewModel : ViewModelBase
     private void New()
     {
         EditingId = null; FormEventId = ""; FormType = FilterType.Length > 0 ? FilterType : "liner"; FormTitle = ""; FormDuration = ""; FormStartsAt = "";
-        FormActive = true; FormSync = ""; FormContent = ""; FormNotes = ""; Error = null; ShowForm = true;
+        FormActive = true; FormSync = ""; FormEnd = ""; FormContent = ""; FormNotes = ""; Error = null; ShowForm = true;
     }
 
     [RelayCommand]
@@ -155,7 +156,7 @@ public sealed partial class EventsViewModel : ViewModelBase
     {
         var e = row.Event;
         EditingId = e.Id; FormEventId = e.EventId; FormType = e.EventType; FormTitle = e.Title; FormDuration = Converters.Fmt.Ms(e.DurationMs);
-        FormStartsAt = e.StartsAtSeconds is int s ? Converters.Fmt.MmSs(s) : ""; FormActive = e.IsActive; FormSync = e.SyncStyle ?? ""; FormContent = e.Content; FormNotes = e.Notes; Error = null; ShowForm = true;
+        FormStartsAt = e.StartsAtSeconds is int s ? Converters.Fmt.MmSs(s) : ""; FormActive = e.IsActive; FormSync = e.SyncStyle ?? ""; FormEnd = e.EndStyle ?? ""; FormContent = e.Content; FormNotes = e.Notes; Error = null; ShowForm = true;
     }
 
     private static int ParseDur(string text)
@@ -183,7 +184,7 @@ public sealed partial class EventsViewModel : ViewModelBase
         var ev = new Event
         {
             Id = EditingId ?? Guid.NewGuid().ToString(), EventId = FormEventId.Trim(), EventType = FormType, Title = FormTitle.Trim(), Content = FormContent,
-            DurationMs = ParseDur(FormDuration), StartsAtSeconds = FormIsSpotBreak ? ParseStartsAt(FormStartsAt) : ParseStartsAt(FormStartsAt), IsActive = FormActive, SyncStyle = FormSync ?? "", Notes = FormNotes,
+            DurationMs = ParseDur(FormDuration), StartsAtSeconds = FormIsSpotBreak ? ParseStartsAt(FormStartsAt) : ParseStartsAt(FormStartsAt), IsActive = FormActive, SyncStyle = FormSync ?? "", EndStyle = (FormEnd ?? "").Trim(), Notes = FormNotes,
         };
         if (EditingId is null) _main.State.Library.CreateEvent(_main.Tenant, ev);
         else _main.State.Library.UpdateEvent(_main.Tenant, ev);
