@@ -77,6 +77,13 @@ public sealed partial class SettingsViewModel : ViewModelBase
         Both(x => { x.Busy = true; x.Error = ""; }); LicenseActivationOk = "";
         try
         {
+            // a station the server has not heard of cannot take a code: report the stations first (a license check does that)
+            if (row.Row.Kind is "group-licensed" or "group-limit")
+            {
+                if (!await _main.CheckLicenseOnceAsync()) { Both(x => x.Error = "Could not reach the licensing server. Check your internet connection and try again."); return; }
+                if (StationLicensing.LicenseRows(_main.State.Db).FirstOrDefault(x => x.StationId == row.Row.StationId) is { Kind: "licensed" })   // the check licensed it (a subscription or an admin): no seat is spent on a code
+                { Both(x => { x.Code = ""; x.Error = ""; }); LicenseActivationOk = $"{row.Name} is licensed."; return; }
+            }
             var r = await LicenseClient.RedeemAsync(_main.State.EnsureInstallId(), LicenseClient.MachineId(), row.Row.StationId, code);
             if (!r.Ok) { Both(x => x.Error = r.Message); return; }
             await Task.Run(() => _main.ApplyRedeemed(r.Decisions));
@@ -97,7 +104,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             var status = _main.State.LicensingDisabled ? "Licensing is off in this run."
                 : _main.LicenseGate ? _main.LicenseTitle : "Authorized";
             var checkedText = prefs.LicenseCheckedAt is { } at ? $"Last checked {at.ToLocalTime():yyyy-MM-dd HH:mm}" : "Not checked yet";
-            var rows = StationLicensing.LicenseRows(_main.State.Db).Select(r => new StationLicenseRow(r, StationLicensing.SourceFor(_main.StationSources, r.StationId, r.Name), ActivateAsync)).ToList();
+            var rows = StationLicensing.LicenseRows(_main.State.Db).Select(r => new StationLicenseRow(r, StationLicensing.SourceFor(_main.StationSources, r.StationId, r.Name), ActivateAsync, !_main.State.LicensingDisabled)).ToList();
             OnUi(() =>
             {
                 LicenseInstallStatus = status; LicenseCheckedText = checkedText;
@@ -184,6 +191,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         SendCodeBusy = true; SendCodeStatus = "Sending…";
         try
         {
+            if (!await _main.CheckLicenseOnceAsync()) { SendCodeStatus = "Could not reach the licensing server. Check your internet connection and try again."; return; }   // a station added since the last check is reported first, so the server knows the ones ticked
             var (_, message) = await LicenseClient.SendCodeAsync(_main.State.EnsureInstallId(), LicenseClient.MachineId(), SendCodeEmail, picked);
             SendCodeStatus = message;
         }
@@ -561,9 +569,10 @@ public sealed partial class StationLicenseRow : ObservableObject
 {
     public StationLicensing.LicenseRow Row { get; }
     private readonly string? _source;
-    public StationLicenseRow(StationLicensing.LicenseRow row, string? source = null, Func<StationLicenseRow, Task>? activate = null)
+    private readonly bool _licensingOn;
+    public StationLicenseRow(StationLicensing.LicenseRow row, string? source = null, Func<StationLicenseRow, Task>? activate = null, bool licensingOn = true)
     {
-        Row = row; _source = source;
+        Row = row; _source = source; _licensingOn = licensingOn;
         ActivateCommand = new AsyncRelayCommand(() => activate is null ? Task.CompletedTask : activate(this), () => !Busy);
     }
     [ObservableProperty] private string _code = "";
@@ -576,8 +585,9 @@ public sealed partial class StationLicenseRow : ObservableObject
     partial void OnErrorChanged(string value) => OnPropertyChanged(nameof(HasError));
     public bool HasError => Error.Length > 0;
     public string ActivateText => Busy ? "Activating…" : "Activate";
-    /// <summary>Only a station the server holds back (pending or revoked) takes a code.</summary>
-    public bool CanActivate => Row.Kind is "pending" or "revoked" or "group-limit";
+    /// <summary>Any station the server has not licensed takes a code: one it holds back (pending or revoked), one over its group's limit, and a new station the server has not heard of yet
+    /// (it reads "Licensed (group)" or "Not licensed (group limit)" until the first check reports it; activating it reports it first).</summary>
+    public bool CanActivate => _licensingOn && Row.Kind != "licensed";
     public void CarryOver(StationLicenseRow old) { Selected = old.Selected; Code = old.Code; Busy = old.Busy; Error = CanActivate ? old.Error : ""; }
     public string Name => Row.Code.Length > 0 ? $"{Row.Name} ({Row.Code})" : Row.Name;
     public string Group => Row.Group;
