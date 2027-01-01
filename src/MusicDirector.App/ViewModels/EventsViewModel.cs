@@ -24,7 +24,7 @@ public sealed partial class EventsViewModel : ViewModelBase
     public ObservableCollection<EventRow> Events { get; } = new();
     public string[] EventTypes { get; } = Core.Models.EventTypes.All;
     [ObservableProperty] private string _formSync = "";
-    public List<NamedChoice> SyncChoices { get; } = new() { new("", "(none)"), new("soft", "Soft  *"), new("hard", "Hard  #") };
+    public List<NamedChoice> SyncChoices { get; } = new() { new("", "(none)"), new("soft", "Soft  *"), new("hard", "Hard  #"), new("reset", "Reset  .") };
     public List<NamedChoice> FilterChoices { get; } = new[] { new NamedChoice("", "All Types") }.Concat(Core.Models.EventTypes.All.Select(t => new NamedChoice(t, t))).ToList();
     private NamedChoice? _filterChoice;
     public List<NamedChoice> FilterChoicesShown => FaaiConfigured ? FilterChoices : FilterChoices.Where(c => c.Id != "faai").ToList();

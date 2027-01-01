@@ -81,7 +81,7 @@ public class ExportTests
         => Assert.Throws<ExportException>(() => ExportEngines.Generate(Entries(), D, "AUX", "scott", filePattern: "STATION.DD"));
 
     [Fact]
-    public void Scott_log_follows_the_SS32_import_spec()
+    public void WideOrbit_log_follows_the_stations_own_layout()
     {
         var entries = new List<ExportEntry>
         {
@@ -89,12 +89,12 @@ public class ExportTests
             new() { ScheduledTime = "14:07:02", CutId = "DA0912", Title = "Next", Artist = "", DurationSec = 59, CategoryCode = "CLR", SyncMark = "*" },
             new() { ScheduledTime = "14:08:01", CutId = "DA0001", Title = "Hard", Artist = "X", DurationSec = 200, CategoryCode = "101", SyncMark = "#", IntroSec = 120 },
         };
-        var r = ExportEngines.Generate(entries, D, Station, "scott");
-        Assert.Equal("261218.ASC", r.FileName);
-        Assert.Equal("14:03:47, ,302,DA0507,\"Rock, 'On'\",\"Essex, David\",03:05,08,,1973,\r\n"
-                   + "14:07:02,*,CLR,DA0912,\"Next\",\"\",00:59,00,,,\r\n"
-                   + "14:08:01,#,101,DA0001,\"Hard\",\"X\",03:20,99,,,\r\n", r.Content);
-    }
+        var r = ExportEngines.Generate(entries, D, Station, "wideorbit_log");
+        Assert.Equal("261218.LOG", r.FileName);
+        // 17 fields on every line, as the station's own SS32 log (160701.log)
+        Assert.Equal("14:03:47,,302,DA0507,\"Rock, 'On'\",\"Essex, David\",03:05,08,,1973,,,,,,,\r\n"
+                   + "14:07:02,*,CLR,DA0912,\"Next\",\"\",00:59,00,,,,,,,,,\r\n"
+                   + "14:08:01,#,101,DA0001,\"Hard\",\"X\",03:20,99,,,,,,,,,\r\n", r.Content);    }
 
     [Fact]
     public void Scott_log_gives_songs_stamped_with_the_top_of_the_hour_a_running_time()
@@ -106,12 +106,47 @@ public class ExportTests
     }
 
     [Fact]
-    public void Running_times_still_apply_in_an_hour_that_has_a_time_sync_and_never_pass_2359()
+    public void Running_times_still_apply_in_an_hour_that_has_a_time_sync_and_the_minutes_stop_at_99()
     {
         ExportEntry E(int hour, string time, int secs, bool marker = false) => new() { ScheduledTime = time, Hour = hour, CutId = "DA0001", Title = "T", Artist = "A", DurationSec = secs, CategoryCode = "CLR", TimeMarker = marker };
         var lines = ExportEngines.Generate(new[] { E(6, "06:00:00", 100), E(6, "06:30:00", 0, marker: true), E(6, "06:00:00", 100), E(6, "06:00:00", 100), E(23, "23:00:00", 3000), E(23, "23:00:00", 3000), E(23, "23:00:00", 3000) }, D, Station, "scott")
-            .Content.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Select(l => l[..8]).ToArray();
-        Assert.Equal(new[] { "06:00:00", "06:01:40", "06:03:20", "23:00:00", "23:50:00", "23:59:59" }, lines);
+            .Content.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split(',')[0]).ToArray();
+        // the time sync is a line at its own time; the songs run on from the top of the hour and the minutes may pass 59 (as 00:71:56 in the station's logs), never into the next hour, and stay two digits
+        Assert.Equal(new[] { "06:00:00", "06:30:00", "06:01:40", "06:03:20", "23:00:00", "23:50:00", "23:99:00" }, lines);
+    }
+
+    [Fact]
+    public void SS32_and_WideOrbit_lines_survive_odd_titles_long_titles_and_a_missing_time()
+    {
+        var entries = new[]
+        {
+            new ExportEntry { ScheduledTime = "", CutId = "DA0001", Title = "Hello, \"World\" " + new string('x', 60), Artist = "Me, Myself", DurationSec = 61, CategoryCode = "CLR" },
+        };
+        var ss32 = ExportEngines.Generate(entries, D, Station, "scott").Content.TrimEnd().Split("\r\n");
+        var wide = ExportEngines.Generate(entries, D, Station, "wideorbit_log").Content.TrimEnd().Split("\r\n");
+        Assert.Single(ss32); Assert.Single(wide);
+        Assert.StartsWith("00:00:00,,CLR,DA0001,\"Hello, 'World' " + new string('x', 30) + "\",\"Me, Myself\",01:01,", ss32[0]);   // the title is cut at 45 characters and its quotes become apostrophes
+        Assert.StartsWith("00:00:00,,CLR,DA0001,\"Hello, 'World' " + new string('x', 60) + "\",\"Me, Myself\",01:01,", wide[0]);
+    }
+
+    [Fact]
+    public void SS32_log_is_delimited_not_fixed_width_with_sync_lines_and_the_three_marks()
+    {
+        var entries = new List<ExportEntry>
+        {
+            new() { ScheduledTime = "14:03:47", CutId = "DA0507", Title = "Rock On", Artist = "David Essex", DurationSec = 185, CategoryCode = "CLR", AutomationCategory = "302", IntroSec = 8, Ending = "F", Hour = 14 },
+            new() { ScheduledTime = "14:20:00", Hour = 14, TimeMarker = true, HardMarker = false },
+            new() { ScheduledTime = "14:06:52", CutId = "DA0912", Title = "Next", Artist = "", DurationSec = 59, CategoryCode = "CLR", SyncMark = "." , Hour = 14 },
+            new() { ScheduledTime = "14:48:30", Hour = 14, TimeMarker = true, HardMarker = true },
+            new() { ScheduledTime = "14:08:00", Title = "[GPT]Weather", DurationSec = 20, Breaknote = true, SyncMark = "#", Hour = 14 },
+        };
+        var r = ExportEngines.Generate(entries, D, Station, "scott");
+        Assert.Equal("261218.ASC", r.FileName);
+        Assert.Equal("14:03:47,,302,DA0507,\"Rock On\",\"David Essex\",03:05,08,F,,,\r\n"
+                   + "14:20:00,*,,,\"SOFT SYNC\",\"SOFT SYNC !\",,,M,\r\n"
+                   + "14:06:52,.,CLR,DA0912,\"Next\",\"\",00:59,,,,,\r\n"
+                   + "14:48:30,#,,,\"HARD SYNC\",\"HARD SYNC !\",,,M,\r\n"
+                   + "14:08:00,#,,..,\"[GPT]Weather\",\"\",00:20\r\n", r.Content);
     }
 
     [Fact]

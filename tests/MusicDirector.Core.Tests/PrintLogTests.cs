@@ -83,13 +83,14 @@ public class PrintLogTests
                 new ScheduleService.EntryView { Entry = brk.Entry, PositionType = "faai", EventTitle = "Hard Break", EventSync = "hard" },
                 Pos(6, 6, "timesync", offset: 3000, hard: true),
                 Pos(7, 6, "music", song: S("AfterHardSync", "soft"), cat: mus),
+                Pos(8, 6, "music", song: S("Anchor", "reset"), cat: mus),
             },
         };
-        Assert.Equal(new[] { "", "*", "#", "#", "#" },ScheduleService.BuildExportEntries(view, includeBreaknotes: true, namelessBreaknotes: true).Where(e => !e.TimeMarker).Select(e => e.SyncMark));
+        Assert.Equal(new[] { "", "*", "#", "#", "*", "." },ScheduleService.BuildExportEntries(view, includeBreaknotes: true, namelessBreaknotes: true).Where(e => !e.TimeMarker).Select(e => e.SyncMark));
     }
 
     [Fact]
-    public void Scott_log_has_the_ending_and_the_breaknotes_and_a_sync_can_fall_on_a_breaknote()
+    public void WideOrbit_log_has_the_ending_and_the_breaknotes_and_time_syncs_as_lines()
     {
         var mus = new Category { Name = "Music", ShortCode = "MUS" };
         Song S(string t, string cart, string end) => new() { Title = t, CutId = cart, DurationMs = 180000, EndStyle = end, Artist = new Artist { Name = "A" }, Category = mus };
@@ -106,12 +107,13 @@ public class PrintLogTests
             },
         };
         var list = ScheduleService.BuildExportEntries(view, includeBreaknotes: true, namelessBreaknotes: true);
-        var lines = ExportEngines.Generate(list, D, "KFOX", "scott").Content.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(4, lines.Length);   // the time sync is not a line of its own
-        Assert.Equal("06:01:00, ,MUS,DA0001,\"One\",\"A\",03:00,00,F,,", lines[0]);
-        Assert.Equal("06:03:00,#,FA,,\"Weather Break\",\"\",00:20,,,,", lines[1]);
-        Assert.Equal("06:04:00, ,FA,,\"Breaknote\",\"\",00:00,,,,", lines[2]);
-        Assert.Equal("06:05:00, ,MUS,DA0002,\"Two\",\"A\",03:00,00,C,,", lines[3]);
+        var lines = ExportEngines.Generate(list, D, "KFOX", "wideorbit_log").Content.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(5, lines.Length);   // the time sync is a line of its own
+        Assert.Equal("06:01:00,,MUS,DA0001,\"One\",\"A\",03:00,00,F,,,,,,,,", lines[0]);
+        Assert.Equal("06:02:00,#,,..,\"30:00 SYNC\",\"\",00:00,00,,,,,,,,,", lines[1]);
+        Assert.Equal("06:03:00,,,..,\"Weather Break\",\"\",00:20,00,,,,,,,,,", lines[2]);   // a breaknote: no category, ".." as its cart, its own title
+        Assert.Equal("06:04:00,,,..,\"Breaknote\",\"\",00:00,00,,,,,,,,,", lines[3]);
+        Assert.Equal("06:05:00,,MUS,DA0002,\"Two\",\"A\",03:00,00,C,,,,,,,,", lines[4]);
         // FAAI's own log still leaves a breaknote with no event out, and the printed log carries the ending column
         Assert.DoesNotContain(ScheduleService.BuildExportEntries(view, includeBreaknotes: true), e => e.Breaknote && e.Title == "Breaknote");
         Assert.Equal("F", ScheduleService.BuildPrintEntries(view).First(e => e.IsSong).Field("ending"));
@@ -119,7 +121,7 @@ public class PrintLogTests
     }
 
     [Fact]
-    public void A_time_sync_marks_the_next_song_in_the_Scott_log_soft_star_hard_hash()
+    public void A_time_sync_is_a_line_of_its_own_in_the_WideOrbit_log_soft_star_hard_hash()
     {
         var mus = new Category { Name = "Music", ShortCode = "MUS" };
         Song S(string t, string cart) => new() { Title = t, CutId = cart, DurationMs = 180000, IntroDurationMs = 7400, ReleaseYear = 1984, AutomationCategory = "302", Artist = new Artist { Name = "A" }, Category = mus };
@@ -137,13 +139,16 @@ public class PrintLogTests
                 Pos(7, 6, "music", song: S("Four", "DA0004"), cat: mus),
             },
         };
-        var list = ScheduleService.BuildExportEntries(view);
-        Assert.Equal(new[] { "", "*", "#", "" }, list.Select(e => e.SyncMark));
-        var lines = ExportEngines.Generate(list, D, "KFOX", "scott").Content.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal("06:01:00, ,302,DA0001,\"One\",\"A\",03:00,07,,1984,", lines[0]);
-        Assert.StartsWith("06:03:00,*,302,DA0002,", lines[1]);
-        Assert.StartsWith("06:06:00,#,302,DA0003,", lines[2]);
-        Assert.StartsWith("06:07:00, ,302,DA0004,", lines[3]);
+        var list = ScheduleService.BuildExportEntries(view, includeBreaknotes: true, namelessBreaknotes: true);
+        var lines = ExportEngines.Generate(list, D, "KFOX", "wideorbit_log").Content.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(7, lines.Length);   // two time syncs and a breaknote are lines of their own
+        Assert.Equal("06:01:00,,302,DA0001,\"One\",\"A\",03:00,07,,1984,,,,,,,", lines[0]);
+        Assert.Equal("06:02:00,*,,..,\"30:00 SYNC\",\"\",00:00,00,,,,,,,,,", lines[1]);   // soft time sync: its own line, * in the sync field
+        Assert.StartsWith("06:03:00,,302,DA0002,", lines[2]);
+        Assert.Equal("06:04:00,#,,..,\"50:00 SYNC\",\"\",00:00,00,,,,,,,,,", lines[3]);   // hard: #
+        Assert.Equal("06:05:00,,,..,\"Break\",\"\",00:20,00,,,,,,,,,", lines[4]);
+        Assert.StartsWith("06:06:00,,302,DA0003,", lines[5]);
+        Assert.StartsWith("06:07:00,,302,DA0004,", lines[6]);
     }
 
     [Fact]

@@ -125,7 +125,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
     [ObservableProperty] private string _mood = "neutral";
     [ObservableProperty] private string _endStyle = "";
     [ObservableProperty] private string _syncStyle = "";
-    public List<NamedChoice> SyncChoices { get; } = new() { new("", "(none)"), new("soft", "Soft  *"), new("hard", "Hard  #") };
+    public List<NamedChoice> SyncChoices { get; } = new() { new("", "(none)"), new("soft", "Soft  *"), new("hard", "Hard  #"), new("reset", "Reset  .") };
     public List<NamedChoice> EndStyleChoices { get; } = new() { new("", "(not set)"), new("F", "F — fade"), new("C", "C — cold"), new("!", "!") };
     [ObservableProperty] private string _gender = "";
     [ObservableProperty] private string _key = "";

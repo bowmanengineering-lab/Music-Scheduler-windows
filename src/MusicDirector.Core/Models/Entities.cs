@@ -118,7 +118,7 @@ public sealed class Song : Entity
     [Col("segue_point_ms")] public int SeguePointMs { get; set; }
     /// <summary>How the song ends, as the scheduler/automation log wants it: "F" fade, "C" cold, "!" , or "" when not set. Printed on the log and written to the Scott/SS32 file.</summary>
     [Col("end_style")] public string EndStyle { get; set; } = "";
-    /// <summary>"" none, "soft" (written * in the Scott/SS32 file) or "hard" (#): the song is meant to start at its scheduled time.</summary>
+    /// <summary>"" none, "soft" (written * in the Scott/SS32 file), "hard" (#) or "reset" (.): the song is meant to start at its scheduled time; reset is written as . so the merge program restarts the hour's clock at this line's time and can match imported commercials to it.</summary>
     [Col("sync_style")] public string SyncStyle { get; set; } = "";
     [Col("cut_id")] public string CutId { get; set; } = "";
     [Col("automation_category")] public string AutomationCategory { get; set; } = "";
@@ -210,7 +210,7 @@ public sealed class Event : Entity
     [Col("content")] public string Content { get; set; } = "";
     [Col("duration_ms")] public int DurationMs { get; set; }
     [Col("starts_at_seconds")] public int? StartsAtSeconds { get; set; }
-    /// <summary>"" none, "soft" (*) or "hard" (#) in the Scott/SS32 file.</summary>
+    /// <summary>"" none, "soft" (*), "hard" (#) or "reset" (.) in the Scott/SS32 file.</summary>
     [Col("sync_style")] public string SyncStyle { get; set; } = "";
     [Col("is_active")] public bool IsActive { get; set; } = true;
     [Col("notes")] public string Notes { get; set; } = "";
