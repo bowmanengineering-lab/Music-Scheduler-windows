@@ -317,7 +317,7 @@
         </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
           <TextBox Text="{Binding SendCodeEmail}" Watermark="Email you bought with" Width="280" />
-          <Button Classes="sm" Content="Send me my code again" Command="{Binding SendCodeCommand}" IsEnabled="{Binding !SendCodeBusy}" />
+          <Button Classes="sm" Content="Send new code" Command="{Binding SendCodeCommand}" IsEnabled="{Binding !SendCodeBusy}" ToolTip.Tip="Emails a new activation code to the address the subscription was bought with. It authorizes only the stations ticked below; the old code stops working." />
         </StackPanel>
         <TextBlock Text="{Binding SendCodeStatus}" TextWrapping="Wrap" Classes="muted" IsVisible="{Binding SendCodeStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         <TextBlock Text="{Binding LicenseInstallStatus, StringFormat='Installation: {0}'}" Margin="0,6,0,0" />
@@ -325,18 +325,19 @@
         <TextBlock Classes="label" Text="STATIONS" Margin="0,8,0,0" />
         <TextBlock Classes="muted" Text="Need a license? scheduleradio.com/#pricing" />
         <TextBlock Classes="success" Text="{Binding LicenseActivationOk}" IsVisible="{Binding HasActivationOk}" TextWrapping="Wrap" />
-        <Grid ColumnDefinitions="2*,1.4*,1.3*,3*" ColumnSpacing="10">
-          <TextBlock Classes="muted" Text="Station" /><TextBlock Grid.Column="1" Classes="muted" Text="Group" /><TextBlock Grid.Column="2" Classes="muted" Text="Status" /><TextBlock Grid.Column="3" Classes="muted" Text="Detail" />
+        <Grid ColumnDefinitions="Auto,2*,1.4*,1.3*,3*" ColumnSpacing="10">
+          <TextBlock Classes="muted" Text="Code" ToolTip.Tip="Tick the stations the next code from Send new code should authorize." /><TextBlock Grid.Column="1" Classes="muted" Text="Station" /><TextBlock Grid.Column="2" Classes="muted" Text="Group" /><TextBlock Grid.Column="3" Classes="muted" Text="Status" /><TextBlock Grid.Column="4" Classes="muted" Text="Detail" />
         </Grid>
         <ItemsControl ItemsSource="{Binding LicenseRows}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:StationLicenseRow">
               <StackPanel Margin="0,2" Spacing="4">
-                <Grid ColumnDefinitions="2*,1.4*,1.3*,3*" ColumnSpacing="10">
-                  <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
-                  <TextBlock Grid.Column="1" Text="{Binding Group}" TextWrapping="Wrap" />
-                  <TextBlock Grid.Column="2" Text="{Binding Status}" Foreground="{Binding Color}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                  <TextBlock Grid.Column="3" Classes="muted" Text="{Binding Detail}" TextWrapping="Wrap" />
+                <Grid ColumnDefinitions="Auto,2*,1.4*,1.3*,3*" ColumnSpacing="10">
+                  <CheckBox IsChecked="{Binding Selected}" MinWidth="0" ToolTip.Tip="Tick the stations the next code from Send new code should authorize." />
+                  <TextBlock Grid.Column="1" Text="{Binding Name}" TextWrapping="Wrap" />
+                  <TextBlock Grid.Column="2" Text="{Binding Group}" TextWrapping="Wrap" />
+                  <TextBlock Grid.Column="3" Text="{Binding Status}" Foreground="{Binding Color}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Grid.Column="4" Classes="muted" Text="{Binding Detail}" TextWrapping="Wrap" />
                 </Grid>
                 <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanActivate}">
                   <TextBox Width="260" Watermark="Activation code" Text="{Binding Code}" IsEnabled="{Binding !Busy}" />

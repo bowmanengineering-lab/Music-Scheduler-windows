@@ -32,16 +32,28 @@ public static class LicenseRedeem
 
     public const string SendCodePath = "/api/install/send-code";
 
-    /// <summary>"Send me my code again": asks the server to email a fresh activation code to the address the subscription was bought with. The same reply whatever the address,
+    /// <summary>"Send new code": asks the server to email a fresh activation code (for only the stations ticked, when any) to the address the subscription was bought with. The same reply whatever the address,
     /// so the message only says what happens when it is a known one. Never throws except on cancellation.</summary>
-    public static async Task<(bool Ok, string Message)> SendCodeAsync(HttpClient http, string baseUrl, string product, string installId, string machineId, string? email, CancellationToken ct = default)
+    public static async Task<(bool Ok, string Message)> SendCodeAsync(HttpClient http, string baseUrl, string product, string installId, string machineId, string? email, IReadOnlyList<string>? stationIds = null, CancellationToken ct = default)
     {
         email = (email ?? "").Trim();
         if (email.Length == 0 || !email.Contains('@')) return (false, "Enter the email address you bought with.");
         try
         {
-            using var resp = await http.PostAsJsonAsync(baseUrl.TrimEnd('/') + SendCodePath, new { product, installId, machineId, email }, ct);
-            if (resp.IsSuccessStatusCode) return (true, "If that address has a Music Director subscription, a new activation code is on its way. The old code no longer works.");
+            using var resp = await http.PostAsJsonAsync(baseUrl.TrimEnd('/') + SendCodePath, stationIds is { Count: > 0 } ? new { product, installId, machineId, email, stationIds } : (object)new { product, installId, machineId, email }, ct);
+            if (resp.IsSuccessStatusCode)
+            {
+                const string sent = "If that address has a Music Director subscription, a new activation code is on its way";
+                if (stationIds is not { Count: > 0 }) return (true, sent + ". The old code no longer works.");
+                // the server says how many of the ticked stations it knows (scopedCount); an older server says nothing and then the code is for any station
+                int? scoped = null;
+                try { using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct)); if (doc.RootElement.TryGetProperty("scopedCount", out var sc) && sc.ValueKind == JsonValueKind.Number) scoped = sc.GetInt32(); } catch (JsonException) { }
+                int n = stationIds.Count;
+                if (scoped is null) return (true, sent + ". This licensing server cannot limit a code to chosen stations, so the new code will work for any station. The old code no longer works.");
+                if (scoped == 0) return (true, "None of the ticked stations are known to the licensing server yet, so no code was sent. Press Check license now, then try again.");
+                var which = scoped == n ? $"the {n} station{(n == 1 ? "" : "s")} you ticked" : $"{scoped} of the {n} stations you ticked (the others have not checked in yet: press Check license now, then send another code in an hour)";
+                return (true, sent + $", for only {which}. The old code no longer works; one new code can be sent an hour.");
+            }
             return (false, $"The licensing server answered {(int)resp.StatusCode}. Try again in a few minutes.");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }

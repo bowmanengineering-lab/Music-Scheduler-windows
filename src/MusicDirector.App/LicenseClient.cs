@@ -86,8 +86,8 @@ public sealed class LicenseClient
     /// <summary>The licensing server's page that sells a license for this station (it carries the station, so the payment unlocks it by itself).</summary>
     public static string BuyUrl(string installId, string stationId) => $"{BaseUrl}/buy?i={Uri.EscapeDataString(installId)}&s={Uri.EscapeDataString(stationId)}";
 
-    public static Task<(bool Ok, string Message)> SendCodeAsync(string installId, string machineId, string? email, CancellationToken ct = default)
-        => LicenseRedeem.SendCodeAsync(Http, BaseUrl, Product, installId, machineId, email, ct);
+    public static Task<(bool Ok, string Message)> SendCodeAsync(string installId, string machineId, string? email, IReadOnlyList<string>? stationIds = null, CancellationToken ct = default)
+        => LicenseRedeem.SendCodeAsync(Http, BaseUrl, Product, installId, machineId, email, stationIds, ct);
 
     private sealed class Reply
     {

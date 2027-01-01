@@ -171,7 +171,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     partial void OnMailgunKeyChangeModeChanged(bool value) => OnPropertyChanged(nameof(MailgunButton));
     partial void OnMailgunKeyMaskedChanged(string value) => OnPropertyChanged(nameof(MailgunDisplay));
 
-    // ── "Send me my code again" ──
+    // ── "Send new code": the code authorizes only the stations ticked ──
     [ObservableProperty] private string _sendCodeEmail = "";
     [ObservableProperty] private string _sendCodeStatus = "";
     [ObservableProperty] private bool _sendCodeBusy;
@@ -179,10 +179,12 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     private async Task SendCode()
     {
+        var picked = LicenseRows.Where(r => r.Selected).Select(r => r.Row.StationId).ToList();
+        if (LicenseRows.Count > 0 && picked.Count == 0) { SendCodeStatus = "Tick at least one station: the new code authorizes only the stations you tick."; return; }
         SendCodeBusy = true; SendCodeStatus = "Sending…";
         try
         {
-            var (_, message) = await LicenseClient.SendCodeAsync(_main.State.EnsureInstallId(), LicenseClient.MachineId(), SendCodeEmail);
+            var (_, message) = await LicenseClient.SendCodeAsync(_main.State.EnsureInstallId(), LicenseClient.MachineId(), SendCodeEmail, picked);
             SendCodeStatus = message;
         }
         finally { SendCodeBusy = false; }
@@ -565,6 +567,8 @@ public sealed partial class StationLicenseRow : ObservableObject
         ActivateCommand = new AsyncRelayCommand(() => activate is null ? Task.CompletedTask : activate(this), () => !Busy);
     }
     [ObservableProperty] private string _code = "";
+    /// <summary>Ticked: the next "Send new code" authorizes this station.</summary>
+    [ObservableProperty] private bool _selected = true;
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private string _error = "";
     public IAsyncRelayCommand ActivateCommand { get; }
@@ -574,7 +578,7 @@ public sealed partial class StationLicenseRow : ObservableObject
     public string ActivateText => Busy ? "Activating…" : "Activate";
     /// <summary>Only a station the server holds back (pending or revoked) takes a code.</summary>
     public bool CanActivate => Row.Kind is "pending" or "revoked" or "group-limit";
-    public void CarryOver(StationLicenseRow old) { Code = old.Code; Busy = old.Busy; Error = CanActivate ? old.Error : ""; }
+    public void CarryOver(StationLicenseRow old) { Selected = old.Selected; Code = old.Code; Busy = old.Busy; Error = CanActivate ? old.Error : ""; }
     public string Name => Row.Code.Length > 0 ? $"{Row.Name} ({Row.Code})" : Row.Name;
     public string Group => Row.Group;
     public string Status => Row.Status;
