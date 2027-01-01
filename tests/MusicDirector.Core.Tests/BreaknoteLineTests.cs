@@ -16,6 +16,7 @@ public class BreaknoteLineTests
     [InlineData("57:30,,,News,,,,,,,02:00", 3450, "", "News", 120, "news")]
     [InlineData("57:30,,,:57:30 News,,,,,,,02:00", 3450, "", ":57:30 News", 120, "news")]
     [InlineData("10:00, ,,Promo,,,,,,,30", 600, "", "Promo", 30, "faai")]
+    [InlineData("12:00,*,..,clip-test-1943098211,,,,,,,00:30", 720, "soft", "clip-test-1943098211", 30, "faai")]   // a breaknote's category can read ".." (none)
     [InlineData("05:00,*,,Title,,,,,,,", 300, "soft", "Title", 0, "faai")]
     [InlineData("05:00,*,ignored,Title", 300, "soft", "Title", 0, "faai")]
     [InlineData("00:00,,,Hello, World,,,,,,,00:30", 0, "", "Hello, World", 30, "faai")]
