@@ -821,7 +821,7 @@ public sealed class ScheduleService
                 else if (includeBreaknotes && ev.PositionType == "faai" && (ev.EventTitle.Length > 0 || namelessBreaknotes))
                 {
                     // one with no event chosen yet is still a line in the log, named plainly
-                    list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "", Title = ev.EventTitle.Length > 0 ? ev.EventTitle : "Breaknote", CutId = ev.EventId, DurationSec = ev.BreakDurationMs / 1000, Position = e.Position, Hour = e.Hour, Breaknote = true, SyncMark = Mark(ev.EventSync), Ending = ev.EventEnd });
+                    list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "", Title = string.IsNullOrWhiteSpace(ev.EventTitle) ? "Breaknote" : ev.EventTitle.Trim(), CutId = ev.EventId, DurationSec = ev.BreakDurationMs / 1000, Position = e.Position, Hour = e.Hour, Breaknote = true, NamelessBreaknote = string.IsNullOrWhiteSpace(ev.EventTitle), SyncMark = Mark(ev.EventSync), Ending = ev.EventEnd });
                 }
                 else if (includeSpotBreaks && ev.PositionType == "spot_break")
                 {

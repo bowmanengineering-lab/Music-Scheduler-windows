@@ -29,6 +29,8 @@ public sealed class ExportEntry
     public int? Hour { get; set; }
     /// <summary>A FAAI breaknote placeholder: Title is the breaknote's name, DurationSec its estimated length.</summary>
     public bool Breaknote { get; set; }
+    /// <summary>A breaknote slot with no event chosen yet: its title is the plain word "Breaknote", not a real breaknote name.</summary>
+    public bool NamelessBreaknote { get; set; }
     /// <summary>A clock Timesync, written to the FAAI log as a Fixed Time Marker (soft, or hard when HardMarker) aimed at TargetSeconds into the hour.</summary>
     public bool TimeMarker { get; set; }
     public bool HardMarker { get; set; }
@@ -454,6 +456,9 @@ public static class ExportEngines
 
     private static string Quoted(string? s) => "\"" + Clean(s).Replace('"', '\'') + "\"";
     private static string Mmss(int secs) { secs = Math.Max(0, secs); return $"{secs / 60:00}:{secs % 60:00}"; }
+    /// <summary>A FAAI breaknote goes into the Scott/SS32 and WideOrbit logs as [GPT]name, whether or not its name already carries the prefix (the FAAI backend hands them over without it).</summary>
+    private static string GptTitle(ExportEntry e) => e.NamelessBreaknote || e.Title.StartsWith("[GPT]", StringComparison.OrdinalIgnoreCase) ? e.Title : "[GPT]" + e.Title;
+
     private static string EndChar(string? s) => Clean(s, ",").Trim();   // the End field as typed (the element box allows one character)
 
     /// <summary>The WideOrbit automation log, laid out as the station's own WideOrbit logs are: comma-delimited, CR LF, no header, 17 fields on every line:
@@ -476,7 +481,7 @@ public static class ExportEngines
             }
             if (e.Breaknote || e.SpotBreak)
             {
-                var title = e.Title;   // a spot break's title is the user's own (it tells the merge software which break to load)
+                var title = e.Breaknote ? GptTitle(e) : e.Title;   // a spot break's title is the user's own (it tells the merge software which break to load)
                 lines.Add(string.Join(",", when, e.SyncMark, "", "..", Quoted(title), Quoted(""), Mmss(e.DurationSec), "00", EndChar(e.Ending)) + Pad + ",");
                 continue;
             }
@@ -516,7 +521,7 @@ public static class ExportEngines
             }
             if (e.Breaknote)
             {
-                lines.Add($"{when},{e.SyncMark},,..,\"{Cap(e.Title)}\",\"\",{Mmss(e.DurationSec)}" + (EndChar(e.Ending).Length > 0 ? $",,{EndChar(e.Ending)}," : ""));
+                lines.Add($"{when},{e.SyncMark},,..,\"{Cap(GptTitle(e))}\",\"\",{Mmss(e.DurationSec)}" + (EndChar(e.Ending).Length > 0 ? $",,{EndChar(e.Ending)}," : ""));
                 continue;
             }
             var cat = Clean(e.AutomationCategory.Length > 0 ? e.AutomationCategory : e.CategoryCode, ",");

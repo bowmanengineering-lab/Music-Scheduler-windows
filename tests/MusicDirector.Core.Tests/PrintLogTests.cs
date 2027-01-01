@@ -157,7 +157,7 @@ public class PrintLogTests
         Assert.Equal(5, lines.Length);   // the time sync is a line of its own
         Assert.Equal("06:01:00,,MUS,DA0001,\"One\",\"A\",03:00,00,F,,,,,,,,", lines[0]);
         Assert.Equal("06:02:00,#,,..,\"30:00 SYNC\",\"\",00:00,00,,,,,,,,,", lines[1]);
-        Assert.Equal("06:03:00,,,..,\"Weather Break\",\"\",00:20,00,,,,,,,,,", lines[2]);   // a breaknote: no category, ".." as its cart, its own title
+        Assert.Equal("06:03:00,,,..,\"[GPT]Weather Break\",\"\",00:20,00,,,,,,,,,", lines[2]);   // a breaknote: no category, ".." as its cart, its own title
         Assert.Equal("06:04:00,,,..,\"Breaknote\",\"\",00:00,00,,,,,,,,,", lines[3]);
         Assert.Equal("06:05:00,,MUS,DA0002,\"Two\",\"A\",03:00,00,C,,,,,,,,", lines[4]);
         // FAAI's own log still leaves a breaknote with no event out, and the printed log carries the ending column
@@ -192,7 +192,7 @@ public class PrintLogTests
         Assert.Equal("06:02:00,*,,..,\"30:00 SYNC\",\"\",00:00,00,,,,,,,,,", lines[1]);   // soft time sync: its own line, * in the sync field
         Assert.StartsWith("06:03:00,,302,DA0002,", lines[2]);
         Assert.Equal("06:04:00,#,,..,\"50:00 SYNC\",\"\",00:00,00,,,,,,,,,", lines[3]);   // hard: #
-        Assert.Equal("06:05:00,,,..,\"Break\",\"\",00:20,00,,,,,,,,,", lines[4]);
+        Assert.Equal("06:05:00,,,..,\"[GPT]Break\",\"\",00:20,00,,,,,,,,,", lines[4]);
         Assert.StartsWith("06:06:00,,302,DA0003,", lines[5]);
         Assert.StartsWith("06:07:00,,302,DA0004,", lines[6]);
     }

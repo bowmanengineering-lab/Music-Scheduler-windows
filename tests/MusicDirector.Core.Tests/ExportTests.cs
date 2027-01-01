@@ -139,6 +139,23 @@ public class ExportTests
     }
 
     [Fact]
+    public void A_FAAI_breaknote_goes_out_as_GPT_name_once_and_a_nameless_slot_is_left_alone()
+    {
+        var entries = new[]
+        {
+            new ExportEntry { ScheduledTime = "06:01:00", Hour = 6, Title = "Weather", Breaknote = true, DurationSec = 20 },               // as the FAAI backend hands it over
+            new ExportEntry { ScheduledTime = "06:02:00", Hour = 6, Title = "[GPT]Back-front", Breaknote = true, DurationSec = 20 },        // already carries it
+            new ExportEntry { ScheduledTime = "06:03:00", Hour = 6, Title = "Breaknote", Breaknote = true, NamelessBreaknote = true },       // no event chosen yet
+            new ExportEntry { ScheduledTime = "06:20:00", Hour = 6, Title = "20:00 STOPSET 10:30", SpotBreak = true, DurationSec = 630 },    // a spot break title is the user's own: never prefixed
+        };
+        foreach (var fmt in new[] { "scott", "wideorbit_log" })
+        {
+            var lines = ExportEngines.Generate(entries, D, Station, fmt).Content.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            Assert.Contains("\"[GPT]Weather\"", lines[0]); Assert.Contains("\"[GPT]Back-front\"", lines[1]); Assert.DoesNotContain("[GPT][GPT]", lines[1]); Assert.Contains("\"Breaknote\"", lines[2]); Assert.DoesNotContain("[GPT]", lines[2]); Assert.Contains("\"20:00 STOPSET 10:30\"", lines[3]); Assert.DoesNotContain("[GPT]", lines[3]);
+        }
+    }
+
+    [Fact]
     public void SS32_and_WideOrbit_lines_survive_odd_titles_long_titles_and_a_missing_time()
     {
         var entries = new[]
