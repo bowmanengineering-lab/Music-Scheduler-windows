@@ -193,11 +193,23 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             // the stations must be known to the server first (a license check reports them)
             if (!await _main.CheckLicenseOnceAsync()) { ActivationStatus = "Could not reach the licensing server. Check your internet connection and try again."; return; }
+            // a fresh PC does not hold the stations yet (they arrive with a restore): the code adds the stations it was made for to this PC, so their backups can be listed
+            var localKeys = StationLicensing.LicenseRows(_main.State.Db).Select(x => x.StationId).ToHashSet();
+            var tickedNow = LicenseRows.Where(r => r.Selected).Select(r => r.Row.StationId).ToHashSet();
+            var wantsLocal = StationLicensing.LicenseRows(_main.State.Db).Any(r => r.Kind != "licensed" && tickedNow.Contains(r.StationId));   // stations ticked here take the code as before; only a PC with none ticked claims
+            var claim = wantsLocal ? new RedeemResult(false, "") : await LicenseClient.RedeemAsync(_main.State.EnsureInstallId(), LicenseClient.MachineId(), "", code);
+            string claimNote = "";
+            if (claim.Ok && claim.Decisions is { } claimed)
+            {
+                await Task.Run(() => _main.ApplyRedeemed(claimed));
+                var fresh = claimed.Where(d => d.Id is not null && !localKeys.Contains(d.Id)).Select(d => d.Name).ToList();
+                if (fresh.Count > 0) claimNote = $" The code covers {string.Join(", ", fresh)}, which {(fresh.Count == 1 ? "is" : "are")} not on this PC yet: open Utils and restore the cloud backup to bring {(fresh.Count == 1 ? "it" : "them")} here.";
+            }
             var ticked = LicenseRows.Where(r => r.Selected).Select(r => r.Row.StationId).ToHashSet();
             var unlicensed = StationLicensing.LicenseRows(_main.State.Db).Where(r => r.Kind != "licensed").ToList();
-            if (unlicensed.Count == 0) { ActivationStatus = "Every station on this PC is already licensed. If you added a station on another PC, enter the code there."; return; }
+            if (unlicensed.Count == 0) { ActivationStatus = claimNote.Length > 0 ? "Code accepted." + claimNote : "Every station on this PC is already licensed. If you added a station on another PC, enter the code there."; return; }
             var targets = unlicensed.Where(r => LicenseRows.Count == 0 || ticked.Contains(r.StationId)).ToList();   // only the stations ticked below take the code (and its seat)
-            if (targets.Count == 0) { ActivationStatus = "Tick the station(s) this code is for in the list below, then press Activate."; return; }
+            if (targets.Count == 0) { ActivationStatus = claimNote.Length > 0 ? "Code accepted." + claimNote : "Tick the station(s) this code is for in the list below, then press Activate."; return; }
             var done = new List<string>(); var refused = new List<string>(); string? last = null;
             foreach (var t in targets)
             {
@@ -208,7 +220,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             var live = StationLicensing.LicenseRows(_main.State.Db).Where(x => x.Kind == "licensed").Select(x => x.Name).ToHashSet();
             done = done.Where(live.Contains).ToList();
             ActivationStatus = (done.Count > 0 ? $"Activated: {string.Join(", ", done)}." : "No station was activated.")
-                + (refused.Count > 0 ? $" Not accepted: {string.Join(", ", refused)} (the code does not cover them, or it is wrong or expired)." : "") + (last ?? "");
+                + (refused.Count > 0 ? $" Not accepted: {string.Join(", ", refused)} (the code does not cover them, or it is wrong or expired)." : "") + (last ?? "") + claimNote;
             if (done.Count > 0) ActivationCode = "";
         }
         catch (Exception e) { ActivationStatus = "Activation failed: " + e.Message; }
