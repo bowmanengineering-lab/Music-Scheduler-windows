@@ -227,6 +227,21 @@ public class GridAssignmentTests
     }
 
     [Fact]
+    public void Deleting_a_station_with_data_removes_its_clocks_grids_and_assignments_in_one_go()
+    {
+        using var w = new World();
+        w.Clocks.AddAssignment(w.Env.T, w.Normal.Id, D("2026-12-20"), D("2026-12-31"), false, null);
+        var other = w.Env.OtherStation("Other", "OTH");
+        new StationService(w.Env.Db).DeleteStationWithData(w.Env.T.StationId);
+        using var c = w.Env.Db.Open();
+        foreach (var table in new[] { "clocks", "week_grids", "grid_assignments", "schedule_logs" })
+            Assert.Equal(0, Db.ScalarLong(c, $"SELECT COUNT(*) FROM {table} WHERE station_id = @s", new { s = w.Env.T.StationId }));
+        Assert.Equal(0, Db.ScalarLong(c, "SELECT COUNT(*) FROM clock_positions WHERE clock_id NOT IN (SELECT id FROM clocks)"));
+        Assert.Equal(0, Db.ScalarLong(c, "SELECT COUNT(*) FROM stations WHERE id = @s", new { s = w.Env.T.StationId }));
+        Assert.Equal(1, Db.ScalarLong(c, "SELECT COUNT(*) FROM stations WHERE id = @s", new { s = other.StationId }));
+    }
+
+    [Fact]
     public void An_older_database_gets_the_table_and_its_indexes_on_startup_and_keeps_its_rows()
     {
         using var w = new World();

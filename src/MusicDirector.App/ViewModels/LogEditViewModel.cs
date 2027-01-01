@@ -42,7 +42,7 @@ public sealed partial class EntryRow : ObservableObject
     public bool IsTimesync => View.PositionType == "timesync";
     public string Title => HasSong ? Entry.Song!.Title : IsUnscheduled ? "UNSCHEDULED POSITION" : IsTimesync ? "⏱ TIMESYNC — next hour starts at :00"
         : IsSpotBreak ? (View.EventTitle.Length > 0 ? View.EventTitle : View.EventId.Length > 0 ? View.EventId : "Spot Break") + (View.EventStartsAtSeconds is int s ? $"  @ {s / 60:00}:{s % 60:00}" : "")
-        : IsEventItem ? $"{EventKind}: {EventLabel}"
+        : IsEventItem ? (View.PositionType == "faai" ? EventLabel : $"{EventKind}: {EventLabel}")   // a FAAI breaknote shows its own title as it is, e.g. [GPT]Weather
         : View.Notes.Length > 0 ? View.Notes : Category?.Name ?? "—";
     public string TitleColor => IsUnscheduled ? Converters.Ink.Danger : IsTimesync ? Converters.Ink.Muted : IsSpotBreak ? Converters.Ink.Warn : HasSong || IsEventItem ? Converters.Ink.Text : Converters.Ink.Muted;
     public bool TitleItalic => !HasSong && !IsUnscheduled && !IsSpotBreak && View.Notes.Length > 0;

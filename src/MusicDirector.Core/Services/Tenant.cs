@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using MusicDirector.Core.Data;
 using MusicDirector.Core.Models;
+using MusicDirector.Core.Scheduler;
 
 namespace MusicDirector.Core.Services;
 
@@ -248,6 +249,30 @@ public sealed class StationService
         ["schedule logs"] = Db.ScalarLong(c, "SELECT COUNT(*) FROM schedule_logs WHERE station_id = @s", new { s = stationId }),
         ["unscheduled plays"] = Db.ScalarLong(c, "SELECT COUNT(*) FROM air_extras WHERE station_id = @s", new { s = stationId }),
     };
+
+    /// <summary>Deletes the station and everything that belongs to it, in one transaction (all or nothing): its schedule logs and their entries, week grids and their
+    /// assignments, clocks and their positions, rules, imports and unscheduled plays. The group's library (songs, artists, categories, events) stays; the play history of the
+    /// songs the station had scheduled or played is recomputed from what is left.</summary>
+    public void DeleteStationWithData(string stationId)
+    {
+        using var c = _db.Open();
+        using var tx = c.BeginTransaction();
+        var songIds = Db.Rows(c, "SELECT DISTINCT song_id FROM schedule_entries WHERE song_id IS NOT NULL AND log_id IN (SELECT id FROM schedule_logs WHERE station_id = @s) " +
+                "UNION SELECT DISTINCT song_id FROM air_extras WHERE station_id = @s AND song_id IS NOT NULL", new { s = stationId }, tx).Select(r => r[0]!.ToString()!).ToList();
+        Db.Execute(c, "DELETE FROM schedule_entries WHERE log_id IN (SELECT id FROM schedule_logs WHERE station_id = @s)", new { s = stationId }, tx);
+        Db.Execute(c, "DELETE FROM schedule_logs WHERE station_id = @s", new { s = stationId }, tx);
+        Db.Execute(c, "DELETE FROM grid_assignments WHERE station_id = @s", new { s = stationId }, tx);
+        Db.Execute(c, "DELETE FROM week_grids WHERE station_id = @s", new { s = stationId }, tx);
+        Db.Execute(c, "DELETE FROM clock_positions WHERE clock_id IN (SELECT id FROM clocks WHERE station_id = @s)", new { s = stationId }, tx);
+        Db.Execute(c, "DELETE FROM clocks WHERE station_id = @s", new { s = stationId }, tx);
+        Db.Execute(c, "DELETE FROM air_extras WHERE station_id = @s", new { s = stationId }, tx);
+        Db.Execute(c, "DELETE FROM station_rules WHERE station_id = @s", new { s = stationId }, tx);
+        Db.Execute(c, "DELETE FROM import_keys WHERE station_id = @s", new { s = stationId }, tx);
+        Db.Execute(c, "DELETE FROM import_sources WHERE station_id = @s", new { s = stationId }, tx);
+        Db.Execute(c, "DELETE FROM stations WHERE id = @s", new { s = stationId }, tx);
+        if (songIds.Count > 0) Engine.RecomputeSongHistory(c, songIds, tx: tx);
+        tx.Commit();
+    }
 
     public void DeleteStation(string stationId)
     {

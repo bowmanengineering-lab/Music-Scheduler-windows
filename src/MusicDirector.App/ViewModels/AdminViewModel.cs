@@ -114,11 +114,16 @@ public sealed partial class AdminViewModel : ViewModelBase
     [RelayCommand]
     private async Task DeleteStation(StationRow row)
     {
-        if (!await Dialogs.ConfirmAsync($"Delete station \"{row.Station.Name}\"? Its clocks, grids and logs must be gone first.", "Delete station", "Delete")) return;
+        var st = _main.State;
+        var tenant = st.Stations.TenantFor(row.Station.Id);
+        int logs = 0, grids = 0, clocks = 0;
+        if (tenant is not null) { logs = st.Schedule.ListLogs(tenant).Count; grids = st.Clocks.ListGrids(tenant).Count; clocks = st.Clocks.ListClocks(tenant).Count; }
+        var what = logs + grids + clocks == 0 ? "" : $" This also deletes its {logs} schedule log(s), {grids} week grid(s) and {clocks} clock(s). The songs, artists and categories stay (the group's library is shared).";
+        if (!await Dialogs.ConfirmAsync($"Delete station \"{row.Station.Name}\"?{what} This cannot be undone.", "Delete station", "Delete")) return;
         await RunAsync(() =>
         {
-            _main.State.Stations.DeleteStation(row.Station.Id);
-            if (row.Station.Id == _main.State.Tenant?.StationId) _main.State.SetStation(_main.State.Stations.ListStations().FirstOrDefault()?.Station.Id);
+            st.Stations.DeleteStationWithData(row.Station.Id);
+            if (row.Station.Id == st.Tenant?.StationId) st.SetStation(st.Stations.ListStations().FirstOrDefault()?.Station.Id);
             OnUi(() => _main.RefreshStations());
             Load();
         });
