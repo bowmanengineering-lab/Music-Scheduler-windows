@@ -37,17 +37,28 @@ public static class LicenseRedeem
     public static async Task<(bool Ok, string Message)> SendCodeAsync(HttpClient http, string baseUrl, string product, string installId, string machineId, string? email, IReadOnlyList<string>? stationIds = null, CancellationToken ct = default)
     {
         email = (email ?? "").Trim();
-        if (email.Length == 0 || !email.Contains('@')) return (false, "Enter the email address you bought with.");
+        if (email.Length > 0 && !email.Contains('@')) return (false, "That is not an email address. Leave it blank to use the address the licensing server has on file.");
         try
         {
             using var resp = await http.PostAsJsonAsync(baseUrl.TrimEnd('/') + SendCodePath, stationIds is { Count: > 0 } ? new { product, installId, machineId, email, stationIds } : (object)new { product, installId, machineId, email }, ct);
             if (resp.IsSuccessStatusCode)
             {
-                const string sent = "If that address has a Music Director subscription, a new activation code is on its way";
+                // the server says how many of the ticked stations it knows (scopedCount) and, when no address was typed, whether it holds one for this PC (onFile); an older server says neither
+                int? scoped = null, claimedCount = null; bool? onFile = null;
+                try
+                {
+                    using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+                    if (doc.RootElement.TryGetProperty("scopedCount", out var sc) && sc.ValueKind == JsonValueKind.Number) scoped = sc.GetInt32();
+                    if (doc.RootElement.TryGetProperty("claimedCount", out var cc) && cc.ValueKind == JsonValueKind.Number) claimedCount = cc.GetInt32();
+                    if (doc.RootElement.TryGetProperty("onFile", out var of) && of.ValueKind is JsonValueKind.True or JsonValueKind.False) onFile = of.GetBoolean();
+                }
+                catch (JsonException) { }
+                if (stationIds is { Count: > 0 } && scoped == 0) return (true, "None of the ticked stations are known to the licensing server yet, so no code was sent. Press Check license now, then try again.");
+                if (email.Length == 0 && onFile is null) return (false, "This licensing server cannot look up your address. Type the email you bought with and send again.");
+                if (email.Length == 0 && onFile == false) return (false, "The licensing server has no email address on file for this PC. Type the email you bought with and send again.");
+                if (email.Length == 0 && claimedCount == 0) return (true, "A code was already sent in the last hour to the address on file. Use that one (only the newest code works), or try again later.");
+                var sent = email.Length == 0 ? "A new activation code is on its way to the address on file for your subscription" : "If that address has a Music Director subscription, a new activation code is on its way";
                 if (stationIds is not { Count: > 0 }) return (true, sent + ". The old code no longer works.");
-                // the server says how many of the ticked stations it knows (scopedCount); an older server says nothing and then the code is for any station
-                int? scoped = null;
-                try { using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct)); if (doc.RootElement.TryGetProperty("scopedCount", out var sc) && sc.ValueKind == JsonValueKind.Number) scoped = sc.GetInt32(); } catch (JsonException) { }
                 int n = stationIds.Count;
                 if (scoped is null) return (true, sent + ". This licensing server cannot limit a code to chosen stations, so the new code will work for any station. The old code no longer works.");
                 if (scoped == 0) return (true, "None of the ticked stations are known to the licensing server yet, so no code was sent. Press Check license now, then try again.");

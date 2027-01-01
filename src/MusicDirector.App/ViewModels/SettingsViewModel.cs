@@ -178,6 +178,43 @@ public sealed partial class SettingsViewModel : ViewModelBase
     partial void OnMailgunKeyChangeModeChanged(bool value) => OnPropertyChanged(nameof(MailgunButton));
     partial void OnMailgunKeyMaskedChanged(string value) => OnPropertyChanged(nameof(MailgunDisplay));
 
+    // ── one Activation code box for the whole PC: the code goes to every station here that is not licensed, and the server takes the ones it was made for ──
+    [ObservableProperty] private string _activationCode = "";
+    [ObservableProperty] private string _activationStatus = "";
+    [ObservableProperty] private bool _activationBusy;
+
+    [RelayCommand]
+    private async Task ActivateAll()
+    {
+        var code = (ActivationCode ?? "").Trim();
+        if (code.Length == 0) { ActivationStatus = "Enter the activation code from your email."; return; }
+        ActivationBusy = true; ActivationStatus = "Activating…";
+        try
+        {
+            // the stations must be known to the server first (a license check reports them)
+            if (!await _main.CheckLicenseOnceAsync()) { ActivationStatus = "Could not reach the licensing server. Check your internet connection and try again."; return; }
+            var ticked = LicenseRows.Where(r => r.Selected).Select(r => r.Row.StationId).ToHashSet();
+            var unlicensed = StationLicensing.LicenseRows(_main.State.Db).Where(r => r.Kind != "licensed").ToList();
+            if (unlicensed.Count == 0) { ActivationStatus = "Every station on this PC is already licensed. If you added a station on another PC, enter the code there."; return; }
+            var targets = unlicensed.Where(r => LicenseRows.Count == 0 || ticked.Contains(r.StationId)).ToList();   // only the stations ticked below take the code (and its seat)
+            if (targets.Count == 0) { ActivationStatus = "Tick the station(s) this code is for in the list below, then press Activate."; return; }
+            var done = new List<string>(); var refused = new List<string>(); string? last = null;
+            foreach (var t in targets)
+            {
+                var r = await LicenseClient.RedeemAsync(_main.State.EnsureInstallId(), LicenseClient.MachineId(), t.StationId, code);
+                if (r.Ok) { await Task.Run(() => _main.ApplyRedeemed(r.Decisions)); done.Add(t.Name); if (r.Seats is int s && r.SeatsUsed is int u) last = $" Subscription stations used: {u} of {s}."; }
+                else { if (r.Message.StartsWith("Could not reach", StringComparison.Ordinal) || targets.Count == 1) { ActivationStatus = r.Message; return; } refused.Add(t.Name); last ??= ""; }
+            }
+            var live = StationLicensing.LicenseRows(_main.State.Db).Where(x => x.Kind == "licensed").Select(x => x.Name).ToHashSet();
+            done = done.Where(live.Contains).ToList();
+            ActivationStatus = (done.Count > 0 ? $"Activated: {string.Join(", ", done)}." : "No station was activated.")
+                + (refused.Count > 0 ? $" Not accepted: {string.Join(", ", refused)} (the code does not cover them, or it is wrong or expired)." : "") + (last ?? "");
+            if (done.Count > 0) ActivationCode = "";
+        }
+        catch (Exception e) { ActivationStatus = "Activation failed: " + e.Message; }
+        finally { ActivationBusy = false; RefreshLicensing(); }
+    }
+
     // ── "Send new code": the code authorizes only the stations ticked ──
     [ObservableProperty] private string _sendCodeEmail = "";
     [ObservableProperty] private string _sendCodeStatus = "";
