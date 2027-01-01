@@ -56,13 +56,36 @@ public class PrintLogTests
         Assert.Equal("Jingle", list[4].Title);
         Assert.Equal("Sweep A", list[5].Title);
         Assert.Equal("Morning Show", list[6].Title);
-        Assert.Equal("Breaknote — Weather Break", list[7].Title); Assert.Equal(45, list[7].DurationSec);
+        Assert.Equal("Weather Break", list[7].Title); Assert.Equal(45, list[7].DurationSec);
         Assert.Equal("— unscheduled —", list[8].Title);
         Assert.Equal("Time sync :30:00 (soft)", list[9].Title);
         Assert.Equal("Time sync :60:05 (hard)", list[10].Title);
         Assert.Equal("Live read here", list[11].Title);
         Assert.All(list.Skip(1), e => Assert.Equal("", e.Artist));
         Assert.Equal("06:01:00", list[0].ScheduledTime);
+    }
+
+    [Fact]
+    public void A_song_or_element_can_carry_its_own_sync_and_a_hard_one_beats_a_soft_time_sync()
+    {
+        var mus = new Category { Name = "Music", ShortCode = "MUS" };
+        Song S(string t, string sync) => new() { Title = t, CutId = "DA1", DurationMs = 60000, SyncStyle = sync, Artist = new Artist { Name = "A" }, Category = mus };
+        var brk = Pos(5, 6, "faai", "Hard Break");
+        var view = new ScheduleService.LogView
+        {
+            Log = new ScheduleLog { ScheduleDate = D, StationName = "KFOX" },
+            Entries =
+            {
+                Pos(1, 6, "music", song: S("Plain", ""), cat: mus),
+                Pos(2, 6, "music", song: S("Soft", "soft"), cat: mus),
+                Pos(3, 6, "timesync", offset: 1800, hard: false),
+                Pos(4, 6, "music", song: S("HardOwn", "hard"), cat: mus),
+                new ScheduleService.EntryView { Entry = brk.Entry, PositionType = "faai", EventTitle = "Hard Break", EventSync = "hard" },
+                Pos(6, 6, "timesync", offset: 3000, hard: true),
+                Pos(7, 6, "music", song: S("AfterHardSync", "soft"), cat: mus),
+            },
+        };
+        Assert.Equal(new[] { "", "*", "#", "#", "#" },ScheduleService.BuildExportEntries(view, includeBreaknotes: true, namelessBreaknotes: true).Where(e => !e.TimeMarker).Select(e => e.SyncMark));
     }
 
     [Fact]

@@ -204,6 +204,8 @@ public static class Schema
         ("station_rules", "keyword_separation_minutes", "INTEGER DEFAULT 0"),
         ("songs", "automation_category", "VARCHAR DEFAULT ''"),
         ("songs", "end_style", "VARCHAR DEFAULT ''"),
+        ("songs", "sync_style", "VARCHAR DEFAULT ''"),
+        ("events", "sync_style", "VARCHAR DEFAULT ''"),
         ("categories", "scheduling_order", "INTEGER DEFAULT 0"),
         ("clocks", "rules", "JSON DEFAULT NULL"),
         ("clocks", "is_hidden", "BOOLEAN DEFAULT 0"),

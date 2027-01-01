@@ -115,6 +115,7 @@ public sealed class ScheduleService
         public int? EventStartsAtSeconds { get; init; }
         public string EventTitle { get; init; } = "";
         public string EventId { get; init; } = "";
+        public string EventSync { get; init; } = "";
         public bool IsMusic { get; init; }
     }
 
@@ -165,6 +166,7 @@ public sealed class ScheduleService
                 HardSync = cp?.HardSync ?? false,
                 EventStartsAtSeconds = ev is not null && isSpotBreak ? ev.StartsAtSeconds : null,
                 EventTitle = ev?.Title ?? "",
+                EventSync = ev?.SyncStyle ?? "",
                 EventId = ev?.EventId ?? "",
                 IsMusic = Engine.IsMusicEntry(e, cats) || (e.Category is null && string.IsNullOrEmpty(e.ClockPositionType) && e.ClockPositionId is not null),
             });
@@ -800,6 +802,9 @@ public sealed class ScheduleService
 
     // ── Export ────────────────────────────────────────────────────────────────
 
+    /// <summary>The Scott sync mark of a line: its own choice and a time sync before it, the hard one winning.</summary>
+    private static string Mark(string pending, string? own) => pending == "#" || own == "hard" ? "#" : pending == "*" || own == "soft" ? "*" : "";
+
     public static List<ExportEntry> BuildExportEntries(LogView view, bool includeBreaknotes = false, bool namelessBreaknotes = false)
     {
         var list = new List<ExportEntry>();
@@ -816,7 +821,7 @@ public sealed class ScheduleService
                 else if (includeBreaknotes && ev.PositionType == "faai" && (ev.EventTitle.Length > 0 || namelessBreaknotes))
                 {
                     // one with no event chosen yet is still a line in the log, named plainly
-                    list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "", Title = ev.EventTitle.Length > 0 ? ev.EventTitle : "Breaknote", CutId = ev.EventId, DurationSec = ev.BreakDurationMs / 1000, Position = e.Position, Hour = e.Hour, Breaknote = true, SyncMark = pendingSync });
+                    list.Add(new ExportEntry { ScheduledTime = e.ScheduledTime?.ToString("HH:mm:ss") ?? "", Title = ev.EventTitle.Length > 0 ? ev.EventTitle : "Breaknote", CutId = ev.EventId, DurationSec = ev.BreakDurationMs / 1000, Position = e.Position, Hour = e.Hour, Breaknote = true, SyncMark = Mark(pendingSync, ev.EventSync) });
                     pendingSync = "";
                 }
                 continue;
@@ -828,7 +833,7 @@ public sealed class ScheduleService
                 CutId = e.Song.CutId ?? "", Title = e.Song.Title ?? "", Artist = e.Song.Artist?.Name ?? "",
                 DurationSec = e.Song.DurationMs / 1000, CategoryCode = cat?.ShortCode ?? "", CategoryName = cat?.Name ?? "",
                 Bpm = e.Song.Bpm > 0 ? e.Song.Bpm : null, Key = e.Song.Key ?? "", FilePath = e.Song.FilePath ?? "", Position = e.Position, Hour = e.Hour,
-                SyncMark = pendingSync, IntroSec = (e.Song.IntroDurationMs ?? 0) / 1000, Year = e.Song.ReleaseYear, AutomationCategory = e.Song.AutomationCategory ?? "", Ending = e.Song.EndStyle ?? "",
+                SyncMark = Mark(pendingSync, e.Song.SyncStyle), IntroSec = (e.Song.IntroDurationMs ?? 0) / 1000, Year = e.Song.ReleaseYear, AutomationCategory = e.Song.AutomationCategory ?? "", Ending = e.Song.EndStyle ?? "",
             });
             pendingSync = "";
         }
@@ -866,7 +871,7 @@ public sealed class ScheduleService
                 case "jingle": kind = ExportKind.Jingle; title = Label("Jingle"); break;
                 case "sweeper": kind = ExportKind.Sweeper; title = Label("Sweeper"); break;
                 case "promo": kind = ExportKind.Promo; title = Label("Promo"); break;
-                case "faai": kind = ExportKind.Faai; title = ev.EventTitle.Length > 0 ? "Breaknote — " + ev.EventTitle : "Breaknote"; break;
+                case "faai": kind = ExportKind.Faai; title = ev.EventTitle.Length > 0 ? ev.EventTitle : "Breaknote"; break;   // the breaknote's own title, as it is (e.g. [GPT]Weather)
                 case "timesync":
                     kind = ExportKind.Timesync;
                     var off = Math.Max(0, ev.OffsetSeconds);

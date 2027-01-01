@@ -124,6 +124,8 @@ public sealed partial class SongEditViewModel : ViewModelBase
     [ObservableProperty] private int _energy = 5;
     [ObservableProperty] private string _mood = "neutral";
     [ObservableProperty] private string _endStyle = "";
+    [ObservableProperty] private string _syncStyle = "";
+    public List<NamedChoice> SyncChoices { get; } = new() { new("", "(none)"), new("soft", "Soft  *"), new("hard", "Hard  #") };
     public List<NamedChoice> EndStyleChoices { get; } = new() { new("", "(not set)"), new("F", "F — fade"), new("C", "C — cold"), new("!", "!") };
     [ObservableProperty] private string _gender = "";
     [ObservableProperty] private string _key = "";
@@ -241,7 +243,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
     {
         _original = s;
         Title = s.Title; Album = s.Album; ReleaseYear = s.ReleaseYear; CutId = s.CutId; AutomationCategory = s.AutomationCategory; FilePath = s.FilePath;
-        Tempo = s.Tempo ?? "medium"; Bpm = s.Bpm; Energy = s.Energy; Mood = s.Mood ?? "neutral"; EndStyle = s.EndStyle ?? ""; Gender = s.Gender ?? ""; Key = s.Key ?? ""; Notes = s.Notes; IsActive = s.IsActive; IsHoldback = s.IsHoldback;
+        Tempo = s.Tempo ?? "medium"; Bpm = s.Bpm; Energy = s.Energy; Mood = s.Mood ?? "neutral"; EndStyle = s.EndStyle ?? ""; SyncStyle = s.SyncStyle ?? ""; Gender = s.Gender ?? ""; Key = s.Key ?? ""; Notes = s.Notes; IsActive = s.IsActive; IsHoldback = s.IsHoldback;
         foreach (var p in new[] { nameof(TempoChoices), nameof(MoodChoices), nameof(GenderChoices), nameof(KeyChoices) }) OnPropertyChanged(p);
         Artist = ArtistChoices.FirstOrDefault(a => a.Id == s.ArtistId) ?? ArtistChoices[0];
         SecondaryArtists.Clear();
@@ -263,7 +265,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
     private string FormSignature() => string.Join("\u001f", new object?[]
     {
         Title, Artist?.Id, MusicDirector.Core.Services.LibraryService.ArtistNameKey(ArtistText), string.Join("|", SecondaryArtists.Select(a => a.Id)), Category?.Id, Album, ReleaseYear, DurationText, IntroText, IntroMsValue, EomMs, CutId, AutomationCategory, FilePath,
-        Tempo, Bpm, Energy, Mood, EndStyle, Gender, Key, Notes, IsActive, IsHoldback, string.Join("|", Keywords),
+        Tempo, Bpm, Energy, Mood, EndStyle, SyncStyle, Gender, Key, Notes, IsActive, IsHoldback, string.Join("|", Keywords),
         string.Join("|", Dayparts.Select(d => $"{d.Day}/{d.Hour}").OrderBy(x => x)),
     });
     public bool HasUnsavedChanges => _original is not null && FormSignature() != _baseline;
@@ -366,7 +368,7 @@ public sealed partial class SongEditViewModel : ViewModelBase
         song.Title = Title.Trim(); song.ArtistId = Artist?.Id ?? ""; song.SecondaryArtistIds = SecondaryArtists.Select(a => a.Id).Where(id => id != song.ArtistId).Distinct().ToList(); song.CategoryId = Category?.Id ?? ""; song.Album = Album; song.ReleaseYear = ReleaseYear;
         song.DurationMs = durMs; song.IntroDurationMs = introMs; song.CutId = CutId.Trim(); song.AutomationCategory = AutomationCategory.Trim(); song.FilePath = FilePath.Trim();
         song.Tempo = Tempo ?? _original?.Tempo ?? "medium"; song.Bpm = Math.Max(0, Bpm); song.Energy = Energy; song.Mood = Mood ?? _original?.Mood ?? "neutral";
-        song.EndStyle = EndStyle ?? ""; song.Gender = Gender ?? _original?.Gender ?? ""; song.Key = Key ?? _original?.Key ?? ""; song.Notes = Notes;
+        song.EndStyle = EndStyle ?? ""; song.SyncStyle = SyncStyle ?? ""; song.Gender = Gender ?? _original?.Gender ?? ""; song.Key = Key ?? _original?.Key ?? ""; song.Notes = Notes;
         song.IsActive = IsActive; song.IsHoldback = IsHoldback; song.Keywords = Keywords.ToList(); song.DaypartRestrictions = Dayparts.ToList();
         song.SeguePointMs = EomMs ?? 0;
         Saving = true;
